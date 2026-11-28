@@ -50,7 +50,7 @@ func TestMarkFlag(t *testing.T) {
 		{name: "ANSI16 uses indexed slot", theme: palette(1 << 1), mode: terminalcap.ANSI16, entry: mono, color: domain.MarkColorRed, count: 1, wantSlot: 1},
 		{name: "monochrome keeps entry", theme: palette(1 << 1), mode: terminalcap.Monochrome, entry: mono, color: domain.MarkColorRed, count: 1, wantSlot: -1},
 		{name: "inverse entry keeps entry", theme: palette(1 << 1), mode: terminalcap.TrueColor, entry: inverse, color: domain.MarkColorRed, count: 1, wantRGB: true, wantFG: light},
-		{name: "low contrast keeps entry fg", theme: palette(1 << 6), mode: terminalcap.TrueColor, entry: entry(light, cyan), color: domain.MarkColorCyan, count: 1, wantRGB: true, wantFG: light},
+		{name: "low contrast keeps the chosen color", theme: palette(1 << 6), mode: terminalcap.TrueColor, entry: entry(light, cyan), color: domain.MarkColorCyan, count: 1, wantRGB: true, wantFG: cyan},
 		{name: "none keeps entry", theme: palette(1 << 1), mode: terminalcap.TrueColor, entry: base, color: domain.MarkColorNone, count: 1, wantRGB: true, wantFG: light},
 	}
 	for _, tt := range tests {
@@ -151,43 +151,23 @@ func TestMarkFlagFadesLikeMRUEntries(t *testing.T) {
 	}
 }
 
-func TestMarkFlagBrightVariantFallback(t *testing.T) {
-	bg := renderer.RGB{R: 0x30, G: 0x30, B: 0x30}
-	title := renderer.RGB{R: 0xe0, G: 0xe0, B: 0xe0}
-	passing := renderer.RGB{R: 0xff, G: 0x80, B: 0x80}
-	failing := renderer.RGB{R: 0x60, G: 0x10, B: 0x10}
-	alsoFailing := renderer.RGB{R: 0x50, G: 0x20, B: 0x20}
-	tests := []struct {
-		name         string
-		normal       renderer.RGB
-		bright       renderer.RGB
-		brightKnown  bool
-		want         renderer.RGB
-		wantPrecheck bool // normal passes contrast
-	}{
-		{"normal passes", passing, alsoFailing, true, passing, true},
-		{"normal fails and bright passes", failing, passing, true, passing, false},
-		{"both fail falls back to the title", failing, alsoFailing, true, title, false},
-		{"normal fails and no bright known falls back to the title", failing, renderer.RGB{}, false, title, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			th := rampTheme(false)
-			th.Palette[1], th.Palette[9] = tt.normal, tt.bright
-			th.PaletteKnown = 1 << 1
-			if tt.brightKnown {
-				th.PaletteKnown |= 1 << 9
-			}
-			require.Equal(t, tt.wantPrecheck, ContrastRatio(tt.normal, bg) >= accentContrastMin)
-			entry := renderer.DefaultStyle()
-			entry.HasForegroundRGB, entry.ForegroundRGB = true, title
-			entry.HasBackgroundRGB, entry.BackgroundRGB = true, bg
-			styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
-			got := styles.MarkFlag(entry, domain.MarkColorRed, 0, 0)
-			require.True(t, got.HasForegroundRGB)
-			require.Equal(t, tt.want, got.ForegroundRGB)
-			require.True(t, got.Bold)
-		})
+// TestMarkFlagKeepsLowContrastColors pins the chosen palette color on the
+// newest (unfaded) MRU entry even when it contrasts poorly with the entry:
+// here the noctalia red (#fd4663) on its teal accent surface, about 2:1.
+func TestMarkFlagKeepsLowContrastColors(t *testing.T) {
+	red := renderer.RGB{R: 0xfd, G: 0x46, B: 0x63}
+	brightRed := renderer.RGB{R: 0xff, G: 0x6a, B: 0x7b}
+	th := Theme{Foreground: renderer.RGB{R: 0xf2, G: 0xf3, B: 0xf3}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+	th.Palette[1], th.Palette[9] = red, brightRed
+	th.PaletteKnown = 1<<1 | 1<<9
+	styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentRGB, RGB: [3]uint8{0x74, 0xe7, 0xd4}}).Styles
+	for _, count := range []int{1, 3} {
+		entry := styles.MRUStyle(0, count)
+		require.Less(t, ContrastRatio(red, entry.BackgroundRGB), accentContrastMin)
+		got := styles.MarkFlag(entry, domain.MarkColorRed, 0, count)
+		require.True(t, got.HasForegroundRGB)
+		require.Equal(t, red, got.ForegroundRGB, "count %d", count)
+		require.True(t, got.Bold)
 	}
 }
 
@@ -204,7 +184,7 @@ func TestMarkFlagFadeKeepsMidContrastColors(t *testing.T) {
 		base   renderer.RGB // the color expected before fading
 	}{
 		{"mid-contrast normal color", mid, renderer.RGB{}, false, mid},
-		{"faded bright variant", dark, mid, true, mid},
+		{"bright variant is ignored", mid, dark, true, mid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

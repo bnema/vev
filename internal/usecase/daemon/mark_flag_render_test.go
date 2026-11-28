@@ -111,10 +111,10 @@ func TestMarkFlagRendering(t *testing.T) {
 			{"none keeps the name color", full, false, domain.MarkColorNone, func(t *testing.T, flag renderer.Style, s themeui.Styles) {
 				require.Equal(t, s.TabInactive.ForegroundRGB, flag.ForegroundRGB)
 			}},
-			{"red active tab falls back to the name color without contrast", full, true, domain.MarkColorRed, func(t *testing.T, flag renderer.Style, s themeui.Styles) {
-				// red lacks 3:1 contrast on the accent surface and the theme has no bright red.
+			{"red active tab stays red without contrast", full, true, domain.MarkColorRed, func(t *testing.T, flag renderer.Style, s themeui.Styles) {
+				// red lacks 3:1 contrast on the accent surface; the flag keeps it anyway.
 				require.Less(t, themeui.ContrastRatio(red, s.SurfaceActive.BackgroundRGB), 3.0)
-				require.Equal(t, s.TabActive.ForegroundRGB, flag.ForegroundRGB)
+				require.Equal(t, red, flag.ForegroundRGB)
 				require.Equal(t, s.SurfaceActive.BackgroundRGB, flag.BackgroundRGB)
 				require.True(t, flag.Bold)
 			}},
