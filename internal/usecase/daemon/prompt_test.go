@@ -16,7 +16,19 @@ import (
 func TestPromptModalGeometry(t *testing.T) {
 	base := domain.Size{Cols: 100, Rows: 40}
 
-	require.Equal(t, domain.Rect{X: 0, Y: 35, Width: 100, Height: 4}, promptModalFor(" Prompt ", false).Resolve(base).Bounds)
+	tests := []struct {
+		name    string
+		choices bool
+		want    domain.Rect
+	}{
+		{"without choices", false, domain.Rect{X: 0, Y: 35, Width: 100, Height: 4}},
+		{"with choices", true, domain.Rect{X: 0, Y: 34, Width: 100, Height: 5}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, promptModalFor(" Prompt ", tt.choices).Resolve(base).Bounds)
+		})
+	}
 }
 
 func TestEnterPromptRendersTitleAndPrefill(t *testing.T) {

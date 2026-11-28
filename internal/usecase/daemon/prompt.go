@@ -30,6 +30,7 @@ func (d *Daemon) enterPrompt(sess *session, ac *attachedClient, title, initial s
 
 // enterMarkPrompt opens a prompt with a note and a row of mark colors.
 func (d *Daemon) enterMarkPrompt(sess *session, ac *attachedClient, title, note string, color domain.MarkColor, submit func(string, domain.MarkColor) error) {
+	// The choice index equals the MarkColor value; Enter maps Selected() back.
 	glyphs := d.glyphsFor(ac).OrNerd()
 	choices := make([]promptui.Choice, 0, domain.MarkColorCount)
 	for c := domain.MarkColorNone; c < domain.MarkColorCount; c++ {

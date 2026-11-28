@@ -150,3 +150,44 @@ func TestMarkFlagFadesLikeMRUEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkFlagBrightVariantFallback(t *testing.T) {
+	bg := renderer.RGB{R: 0x30, G: 0x30, B: 0x30}
+	title := renderer.RGB{R: 0xe0, G: 0xe0, B: 0xe0}
+	passing := renderer.RGB{R: 0xff, G: 0x80, B: 0x80}
+	failing := renderer.RGB{R: 0x60, G: 0x10, B: 0x10}
+	alsoFailing := renderer.RGB{R: 0x50, G: 0x20, B: 0x20}
+	tests := []struct {
+		name          string
+		normal        renderer.RGB
+		bright        renderer.RGB
+		brightKnown   bool
+		want          renderer.RGB
+		wantPrecheck  bool // normal passes contrast
+		wantBrightRGB bool
+	}{
+		{"normal passes", passing, alsoFailing, true, passing, true, false},
+		{"normal fails and bright passes", failing, passing, true, passing, false, true},
+		{"both fail falls back to the title", failing, alsoFailing, true, title, false, false},
+		{"normal fails and no bright known falls back to the title", failing, renderer.RGB{}, false, title, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			th := rampTheme(false)
+			th.Palette[1], th.Palette[9] = tt.normal, tt.bright
+			th.PaletteKnown = 1 << 1
+			if tt.brightKnown {
+				th.PaletteKnown |= 1 << 9
+			}
+			require.Equal(t, tt.wantPrecheck, ContrastRatio(tt.normal, bg) >= accentContrastMin)
+			entry := renderer.DefaultStyle()
+			entry.HasForegroundRGB, entry.ForegroundRGB = true, title
+			entry.HasBackgroundRGB, entry.BackgroundRGB = true, bg
+			styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
+			got := styles.MarkFlag(entry, domain.MarkColorRed, 0, 0)
+			require.True(t, got.HasForegroundRGB)
+			require.Equal(t, tt.want, got.ForegroundRGB)
+			require.True(t, got.Bold)
+		})
+	}
+}

@@ -8,26 +8,40 @@ import (
 
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
+	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/keys"
 	"bnema.dev/vev/internal/usecase/ui"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
 func TestResolveLocalSessionMarks(t *testing.T) {
-	for _, marked := range []bool{false, true} {
-		t.Run(fmt.Sprint(marked), func(t *testing.T) {
+	tests := []struct {
+		name   string
+		marked bool
+		color  domain.MarkColor
+	}{
+		{"unmarked", false, domain.MarkColorNone},
+		{"marked uncolored", true, domain.MarkColorNone},
+		{"marked red", true, domain.MarkColorRed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			lifecycle := newTestLifecycle(t)
-			sess := &session{sessionCore: sessionCore{incarnation: lifecycle}, tabs: []*tab{{}, {marked: marked}}}
+			sess := &session{sessionCore: sessionCore{incarnation: lifecycle}, tabs: []*tab{{}, {marked: tt.marked}}}
 			d := &Daemon{sessions: map[domain.SessionID]*session{"work": sess}}
 			entries := []recentRouteDisplay{{lifecycle: lifecycle}, {kind: recentRouteRemote, lifecycle: lifecycle}, {lifecycle: newTestLifecycle(t)}}
-			if marked {
-				d.sessionMarks.Store(lifecycle, domain.MarkColorNone)
+			if tt.marked {
+				d.sessionMarks.Store(lifecycle, tt.color)
 			}
 			d.resolveSessionMarks(entries)
-			require.Equal(t, marked, entries[0].marked)
-			require.False(t, entries[1].marked)
-			require.False(t, entries[2].marked)
+			require.Equal(t, tt.marked, entries[0].marked)
+			require.Equal(t, tt.color, entries[0].markColor)
+			for _, other := range entries[1:] {
+				require.False(t, other.marked)
+				require.Equal(t, domain.MarkColorNone, other.markColor)
+			}
 		})
 	}
 }
@@ -122,45 +136,112 @@ func TestSessionMarkRemoval(t *testing.T) {
 }
 
 func TestSessionMarkColorAggregate(t *testing.T) {
+	base := time.Unix(100, 0)
+	type mark struct {
+		marked    bool
+		color     domain.MarkColor
+		coloredAt time.Time
+	}
+	tests := []struct {
+		name      string
+		marks     [3]mark
+		wantOK    bool
+		wantColor domain.MarkColor
+	}{
+		{"latest wins", [3]mark{{true, domain.MarkColorRed, base}, {true, domain.MarkColorBlue, base.Add(time.Second)}}, true, domain.MarkColorBlue},
+		{"unmarking latest falls back", [3]mark{{true, domain.MarkColorRed, base}, {false, domain.MarkColorNone, time.Time{}}}, true, domain.MarkColorRed},
+		{"tie picks lowest index", [3]mark{{true, domain.MarkColorGreen, base}, {true, domain.MarkColorCyan, base}}, true, domain.MarkColorGreen},
+		{"older colored beats uncolored", [3]mark{{true, domain.MarkColorRed, base}, {true, domain.MarkColorNone, time.Time{}}}, true, domain.MarkColorRed},
+		{"all uncolored is none but marked", [3]mark{{true, domain.MarkColorNone, time.Time{}}, {true, domain.MarkColorNone, time.Time{}}}, true, domain.MarkColorNone},
+		{"none marked removes session", [3]mark{}, false, domain.MarkColorNone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d, sess, _, _, releases := newManualTabSession(t, 3)
+				for _, release := range releases {
+					defer release()
+				}
+				sess.mu.Lock()
+				for i, m := range tt.marks {
+					sess.tabs[i].marked, sess.tabs[i].markColor, sess.tabs[i].markColoredAt = m.marked, m.color, m.coloredAt
+				}
+				d.publishSessionMarkLocked(sess)
+				sess.mu.Unlock()
+				view := sess.snapshotView(viewOptions{})
+				value, ok := d.sessionMarks.Load(sess.incarnation)
+				require.Equal(t, tt.wantOK, ok)
+				require.Equal(t, tt.wantOK, view.marked)
+				require.Equal(t, tt.wantColor, view.markColor)
+				if ok {
+					require.Equal(t, tt.wantColor, value)
+				}
+			})
+		})
+	}
+}
+
+// setMarkClock gives d a clock whose Now reads *now.
+func setMarkClock(t *testing.T, d *Daemon, now *time.Time) {
+	t.Helper()
+	clock := portsmocks.NewMockClock(t)
+	clock.EXPECT().Now().RunAndReturn(func() time.Time { return *now }).Maybe()
+	clock.EXPECT().NewTimer(mock.Anything).Return(newStubTimer(t)).Maybe()
+	d.clock = clock
+}
+
+func TestSessionMarkRecolor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		d, sess, _, _, releases := newManualTabSession(t, 3)
+		d, sess, _, _, releases := newManualTabSession(t, 2)
 		for _, release := range releases {
 			defer release()
 		}
-		base := time.Unix(100, 0)
-		type mark struct {
-			marked bool
-			color  domain.MarkColor
-			at     time.Time
-		}
-		tests := []struct {
-			name      string
-			marks     [3]mark
-			wantOK    bool
-			wantColor domain.MarkColor
-		}{
-			{"latest wins", [3]mark{{true, domain.MarkColorRed, base}, {true, domain.MarkColorBlue, base.Add(time.Second)}}, true, domain.MarkColorBlue},
-			{"unmarking latest falls back", [3]mark{{true, domain.MarkColorRed, base}, {false, domain.MarkColorNone, time.Time{}}}, true, domain.MarkColorRed},
-			{"tie picks lowest index", [3]mark{{true, domain.MarkColorGreen, base}, {true, domain.MarkColorCyan, base}}, true, domain.MarkColorGreen},
-			{"older colored beats newer uncolored", [3]mark{{true, domain.MarkColorRed, base}, {true, domain.MarkColorNone, base.Add(time.Second)}}, true, domain.MarkColorRed},
-			{"all uncolored is none but marked", [3]mark{{true, domain.MarkColorNone, base}, {true, domain.MarkColorNone, base.Add(time.Second)}}, true, domain.MarkColorNone},
-			{"none marked removes session", [3]mark{}, false, domain.MarkColorNone},
-		}
-		for _, tt := range tests {
-			sess.mu.Lock()
-			for i, m := range tt.marks {
-				sess.tabs[i].marked, sess.tabs[i].markColor, sess.tabs[i].markedAt = m.marked, m.color, m.at
-			}
-			d.publishSessionMarkLocked(sess)
-			sess.mu.Unlock()
-			view := sess.snapshotView(viewOptions{})
+		now := time.Unix(1000, 0)
+		setMarkClock(t, d, &now)
+		a, b := sess.tabs[0], sess.tabs[1]
+		aggregate := func() domain.MarkColor {
 			value, ok := d.sessionMarks.Load(sess.incarnation)
-			require.Equal(t, tt.wantOK, ok, tt.name)
-			require.Equal(t, tt.wantOK, view.marked)
-			require.Equal(t, tt.wantColor, view.markColor, tt.name)
-			if ok {
-				require.Equal(t, tt.wantColor, value)
-			}
+			require.True(t, ok)
+			return value.(domain.MarkColor)
 		}
+		require.NoError(t, d.toggleMark(sess, a, "", domain.MarkColorRed))
+		now = now.Add(time.Second)
+		require.NoError(t, d.toggleMark(sess, b, "", domain.MarkColorBlue))
+		require.Equal(t, domain.MarkColorBlue, aggregate())
+
+		now = now.Add(time.Second)
+		require.NoError(t, d.saveMark(sess, a, "", domain.MarkColorGreen))
+		require.Equal(t, domain.MarkColorGreen, aggregate(), "recoloring the older tab makes its color the latest")
+		require.NotEqual(t, a.markedAt, a.markColoredAt, "markedAt keeps the jump-mark order")
+
+		now = now.Add(time.Second)
+		require.NoError(t, d.saveMark(sess, b, "note", domain.MarkColorBlue))
+		require.Equal(t, domain.MarkColorGreen, aggregate(), "saving an unchanged color does not reorder")
+
+		now = now.Add(time.Second)
+		require.NoError(t, d.saveMark(sess, a, "", domain.MarkColorNone))
+		require.True(t, a.markColoredAt.IsZero())
+		require.Equal(t, domain.MarkColorBlue, aggregate(), "an uncolored tab falls back to the other color")
+	})
+}
+
+func TestUnmarkClearsColor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, sess, ac, _, releases := newManualTabSession(t, 1)
+		defer releases[0]()
+		stopOverlayTimersAtCleanup(t, ac)
+		exec := paletteExec{d: d, sess: sess, ac: ac}
+		require.NoError(t, exec.ToggleMark())
+		d.handlePromptInput(ac, []byte("\t\r"))
+		tb := sess.tabs[0]
+		require.Equal(t, domain.MarkColorRed, tb.markColor)
+		require.False(t, tb.markColoredAt.IsZero())
+
+		require.NoError(t, exec.ToggleMark())
+		require.False(t, tb.marked)
+		require.Equal(t, domain.MarkColorNone, tb.markColor)
+		require.True(t, tb.markColoredAt.IsZero())
+		_, ok := d.sessionMarks.Load(sess.incarnation)
+		require.False(t, ok)
 	})
 }

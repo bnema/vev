@@ -32,6 +32,7 @@ func TestMoveTabPreservesWholeTabAndActivatesLogicalNeighbor(t *testing.T) {
 				moved.marked = true
 				moved.markNote = "keep me"
 				moved.markedAt = time.Unix(123, 0)
+				moved.markColor, moved.markColoredAt = domain.MarkColorBlue, time.Unix(124, 0)
 				source.mu.Lock()
 				d.publishSessionMarkLocked(source)
 				source.mu.Unlock()
@@ -82,11 +83,13 @@ func TestMoveTabPreservesWholeTabAndActivatesLogicalNeighbor(t *testing.T) {
 				require.True(t, moved.marked)
 				require.Equal(t, "keep me", moved.markNote)
 				require.Equal(t, time.Unix(123, 0), moved.markedAt)
+				require.Equal(t, domain.MarkColorBlue, moved.markColor)
+				require.Equal(t, time.Unix(124, 0), moved.markColoredAt)
 				_, sourceMarked := d.sessionMarks.Load(source.incarnation)
 				require.False(t, sourceMarked)
 				destinationMarked, ok := d.sessionMarks.Load(destination.incarnation)
 				require.True(t, ok)
-				require.Equal(t, true, destinationMarked)
+				require.Equal(t, domain.MarkColorBlue, destinationMarked)
 				require.Same(t, oldTree, moved.tree)
 				require.Equal(t, oldPanes, moved.panes)
 				require.Same(t, movedPTY, tiled.pty)

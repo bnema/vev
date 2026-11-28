@@ -80,7 +80,7 @@ var defaultSize = domain.Size{Cols: 80, Rows: 24}
 
 type Daemon struct {
 	// sessionMarks publishes local mark aggregates for lock-free bar composition.
-	sessionMarks sync.Map // domain.SessionLifecycleID -> bool
+	sessionMarks sync.Map // domain.SessionLifecycleID -> domain.MarkColor (presence = marked)
 	mu           sync.Mutex
 	sessions     map[domain.SessionID]*session
 	inactive     map[string]inactiveSession

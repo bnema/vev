@@ -28,14 +28,24 @@ func (d *Daemon) toggleMark(sess *session, tb *tab, note string, color domain.Ma
 		tb.markedAt = d.daemonNow()
 		tb.markNote = sanitizeMarkNote(note)
 		tb.markColor = validMarkColor(color)
+		tb.markColoredAt = coloredAt(tb.markColor, tb.markedAt)
 	} else {
 		tb.markNote = ""
 		tb.markColor = domain.MarkColorNone
+		tb.markColoredAt = time.Time{}
 		tb.markedAt = time.Time{}
 	}
 	d.publishSessionMarkLocked(sess)
 	sess.invalidateViewsLocked()
 	return nil
+}
+
+// coloredAt is the markColoredAt for color: zero for None, else now.
+func coloredAt(color domain.MarkColor, now time.Time) time.Time {
+	if color == domain.MarkColorNone {
+		return time.Time{}
+	}
+	return now
 }
 
 // validMarkColor maps an undefined color to None.
@@ -141,7 +151,10 @@ func (d *Daemon) saveMark(sess *session, tb *tab, note string, color domain.Mark
 	}
 	if tb.marked {
 		tb.markNote = sanitizeMarkNote(note)
-		tb.markColor = validMarkColor(color)
+		if color = validMarkColor(color); color != tb.markColor {
+			tb.markColor = color
+			tb.markColoredAt = coloredAt(color, d.daemonNow())
+		}
 		d.publishSessionMarkLocked(sess)
 		sess.invalidateViewsLocked()
 	}
@@ -165,7 +178,7 @@ func (d *Daemon) resolveSessionMarks(entries []recentRouteDisplay) {
 }
 
 // sessionMarkColor is the color of the colored marked tab with the latest
-// markedAt (lowest index on a tie); None when every marked tab is uncolored.
+// markColoredAt (lowest index on a tie); None when every marked tab is uncolored.
 // ok is false when no tab is marked.
 func sessionMarkColor(tabs []*tab) (color domain.MarkColor, ok bool) {
 	var latest time.Time
@@ -175,8 +188,8 @@ func sessionMarkColor(tabs []*tab) (color domain.MarkColor, ok bool) {
 			continue
 		}
 		ok = true
-		if tb.markColor != domain.MarkColorNone && (!colored || tb.markedAt.After(latest)) {
-			color, latest, colored = tb.markColor, tb.markedAt, true
+		if tb.markColor != domain.MarkColorNone && (!colored || tb.markColoredAt.After(latest)) {
+			color, latest, colored = tb.markColor, tb.markColoredAt, true
 		}
 	}
 	return color, ok

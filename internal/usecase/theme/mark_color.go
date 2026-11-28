@@ -6,13 +6,17 @@ import (
 )
 
 // withMarkColors resolves every mark color to a foreground-only style: the
-// terminal palette RGB when known, else the indexed slot. fade records
+// terminal palette RGB when known (with its bright variant), else the
+// indexed slot. fade records
 // whether MRU entry text is faded, which MarkFlag mirrors.
 func withMarkColors(s Styles, t Theme, fade bool) Styles {
 	for c := domain.MarkColorRed; c < domain.MarkColorCount; c++ {
 		slot := c.Slot()
 		if rgb, ok := t.PaletteColor(slot); ok {
 			s.markColors[c] = foregroundStyle(rgb)
+			if bright, ok := t.PaletteColor(slot + 8); ok {
+				s.markBright[c] = markBrightColor{rgb: bright, known: true}
+			}
 			continue
 		}
 		style := renderer.DefaultStyle()
@@ -23,12 +27,19 @@ func withMarkColors(s Styles, t Theme, fade bool) Styles {
 	return s
 }
 
+// markBrightColor is a mark color's bright palette variant, when known.
+type markBrightColor struct {
+	rgb   renderer.RGB
+	known bool
+}
+
 func hasForeground(s renderer.Style) bool { return s.HasForegroundRGB || s.Foreground >= 0 }
 
 // MarkFlag returns the style of a tab mark flag drawn next to an entry's name.
 // None, monochrome and inverse entries keep the entry colors. In RGB mode a
-// color that lacks contrast against the entry background falls back to the
-// entry foreground (checked before fading). Faded MRU entries fade the flag
+// color that lacks contrast against the entry background falls back to its
+// bright palette variant, then to the entry foreground (checked before
+// fading). Faded MRU entries fade the flag
 // like their text (see MRUStyle): dimText toward the entry background by
 // mruTextDim, only for counts MRUStyle caches and only on the ramp path.
 func (s Styles) MarkFlag(entry renderer.Style, c domain.MarkColor, mruIndex, mruCount int) renderer.Style {
@@ -42,7 +53,11 @@ func (s Styles) MarkFlag(entry renderer.Style, c domain.MarkColor, mruIndex, mru
 	}
 	if color.HasForegroundRGB {
 		if entry.HasBackgroundRGB && ContrastRatio(color.ForegroundRGB, entry.BackgroundRGB) < accentContrastMin {
-			return entry
+			bright := s.markBright[c]
+			if !bright.known || ContrastRatio(bright.rgb, entry.BackgroundRGB) < accentContrastMin {
+				return entry
+			}
+			color.ForegroundRGB = bright.rgb
 		}
 		if s.markFade && mruCount > 1 && mruCount <= len(s.mruStyles) && entry.HasBackgroundRGB {
 			color.ForegroundRGB = dimText(color.ForegroundRGB, entry.BackgroundRGB, mruTextDim(mruIndex, mruCount))

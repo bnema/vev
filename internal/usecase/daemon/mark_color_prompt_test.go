@@ -65,8 +65,9 @@ func TestEditMarkPromptPreselects(t *testing.T) {
 				d.handlePromptInput(ac, []byte(tt.input))
 				require.Equal(t, tt.wantNote, sess.tabs[0].markNote)
 				require.Equal(t, tt.wantColor, sess.tabs[0].markColor)
-				_, ok := d.sessionMarks.Load(sess.incarnation)
+				value, ok := d.sessionMarks.Load(sess.incarnation)
 				require.True(t, ok)
+				require.Equal(t, tt.wantColor, value)
 			})
 		})
 	}
@@ -83,13 +84,4 @@ func TestPlainPromptIgnoresTab(t *testing.T) {
 		require.Equal(t, 0, ac.overlays.prompt.Selected())
 		require.Equal(t, "x", ac.overlays.prompt.Value())
 	})
-}
-
-func TestPromptModalHeight(t *testing.T) {
-	for _, tt := range []struct {
-		choices bool
-		want    int
-	}{{false, 4}, {true, 5}} {
-		require.Equal(t, tt.want, promptModalFor(" p ", tt.choices).FixedHeight)
-	}
 }

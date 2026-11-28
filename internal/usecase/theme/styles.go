@@ -150,6 +150,9 @@ type Styles struct {
 	// fades the flag the same way; the neutral path leaves MRU text unfaded.
 	markColors [domain.MarkColorCount]renderer.Style
 	markFade   bool
+	// markBright holds each color's bright palette variant (slot+8), used when
+	// the normal color lacks contrast with its entry.
+	markBright [domain.MarkColorCount]markBrightColor
 
 	SurfaceBar      renderer.Style
 	SurfaceInactive renderer.Style

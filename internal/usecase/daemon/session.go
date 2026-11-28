@@ -172,7 +172,10 @@ type tab struct {
 	marked    bool
 	markNote  string
 	markColor domain.MarkColor
-	markedAt  time.Time
+	// markColoredAt is when the tab last got a non-None color; it orders the
+	// session aggregate color. markedAt stays the jump-mark order.
+	markColoredAt time.Time
+	markedAt      time.Time
 
 	// attention fields are guarded by the owning session.mu.
 	attention             bool
