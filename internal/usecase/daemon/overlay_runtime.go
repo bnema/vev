@@ -84,6 +84,7 @@ type overlayRuntime struct {
 	promptMu               sync.Mutex
 	prompt                 *promptui.Model
 	promptSubmit           func(string) error
+	promptMarkSubmit       func(string, domain.MarkColor) error
 	promptTransitionSubmit func(string, *attachmentEffect) error
 	promptPending          []byte
 

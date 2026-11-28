@@ -208,7 +208,8 @@ func TestSessionMarkColorAggregate(t *testing.T) {
 			{"latest wins", [3]mark{{true, domain.MarkColorRed, base}, {true, domain.MarkColorBlue, base.Add(time.Second)}}, true, domain.MarkColorBlue},
 			{"unmarking latest falls back", [3]mark{{true, domain.MarkColorRed, base}, {false, domain.MarkColorNone, time.Time{}}}, true, domain.MarkColorRed},
 			{"tie picks lowest index", [3]mark{{true, domain.MarkColorGreen, base}, {true, domain.MarkColorCyan, base}}, true, domain.MarkColorGreen},
-			{"uncolored latest wins", [3]mark{{true, domain.MarkColorRed, base}, {true, domain.MarkColorNone, base.Add(time.Second)}}, true, domain.MarkColorNone},
+			{"older colored beats newer uncolored", [3]mark{{true, domain.MarkColorRed, base}, {true, domain.MarkColorNone, base.Add(time.Second)}}, true, domain.MarkColorRed},
+			{"all uncolored is none but marked", [3]mark{{true, domain.MarkColorNone, base}, {true, domain.MarkColorNone, base.Add(time.Second)}}, true, domain.MarkColorNone},
 			{"none marked removes session", [3]mark{}, false, domain.MarkColorNone},
 		}
 		for _, tt := range tests {

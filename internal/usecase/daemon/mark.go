@@ -78,7 +78,7 @@ func (e paletteExec) ToggleMark() error {
 	if marked {
 		return e.runAction(daemonActionRequest{kind: daemonActionToggleMark, target: target})
 	}
-	e.d.enterPrompt(e.sess, e.ac, " Mark note (optional) ", "", func(note string) error {
+	e.d.enterMarkPrompt(e.sess, e.ac, " Mark tab ", "", domain.MarkColorNone, func(note string, color domain.MarkColor) error {
 		return e.sess.runMutation(func() error {
 			e.sess.mu.Lock()
 			if !slices.Contains(e.sess.tabs, tb) {
@@ -90,7 +90,7 @@ func (e paletteExec) ToggleMark() error {
 			if marked {
 				return nil
 			}
-			return e.runAction(daemonActionRequest{kind: daemonActionToggleMark, target: target, name: note, markColor: domain.MarkColorNone})
+			return e.runAction(daemonActionRequest{kind: daemonActionToggleMark, target: target, name: note, markColor: color})
 		})
 	})
 	return nil
@@ -120,7 +120,7 @@ func (e paletteExec) EditMark() error {
 		e.d.repaintForNotice(e.ac)
 		return nil
 	}
-	e.d.enterPrompt(e.sess, e.ac, " Edit tab mark ", note, func(note string) error {
+	e.d.enterMarkPrompt(e.sess, e.ac, " Edit tab mark ", note, color, func(note string, color domain.MarkColor) error {
 		return e.sess.runMutation(func() error {
 			return e.runAction(daemonActionRequest{kind: daemonActionSaveMark, target: daemonActionTarget{session: e.sess, tab: tb, attachment: e.ac}, name: note, markColor: color})
 		})
@@ -164,13 +164,19 @@ func (d *Daemon) resolveSessionMarks(entries []recentRouteDisplay) {
 	}
 }
 
-// sessionMarkColor is the color of the marked tab with the latest markedAt
-// (lowest index on a tie); ok is false when no tab is marked.
+// sessionMarkColor is the color of the colored marked tab with the latest
+// markedAt (lowest index on a tie); None when every marked tab is uncolored.
+// ok is false when no tab is marked.
 func sessionMarkColor(tabs []*tab) (color domain.MarkColor, ok bool) {
 	var latest time.Time
+	colored := false
 	for _, tb := range tabs {
-		if tb.marked && (!ok || tb.markedAt.After(latest)) {
-			color, latest, ok = tb.markColor, tb.markedAt, true
+		if !tb.marked {
+			continue
+		}
+		ok = true
+		if tb.markColor != domain.MarkColorNone && (!colored || tb.markedAt.After(latest)) {
+			color, latest, colored = tb.markColor, tb.markedAt, true
 		}
 	}
 	return color, ok

@@ -16,7 +16,7 @@ import (
 func TestPromptModalGeometry(t *testing.T) {
 	base := domain.Size{Cols: 100, Rows: 40}
 
-	require.Equal(t, domain.Rect{X: 0, Y: 35, Width: 100, Height: 4}, promptModalFor(" Prompt ").Resolve(base).Bounds)
+	require.Equal(t, domain.Rect{X: 0, Y: 35, Width: 100, Height: 4}, promptModalFor(" Prompt ", false).Resolve(base).Bounds)
 }
 
 func TestEnterPromptRendersTitleAndPrefill(t *testing.T) {

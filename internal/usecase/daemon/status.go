@@ -140,8 +140,7 @@ func drawTopBarActivity(row []renderer.Cell, status statusSnapshot, frame int, t
 			markStyle.Foreground = nameStyle.Foreground
 			markStyle.HasForegroundRGB = nameStyle.HasForegroundRGB
 			markStyle.ForegroundRGB = nameStyle.ForegroundRGB
-			markStyle.Bold = true
-			writeStatusCell(row, &x, glyphs.OrNerd().Mark, markStyle)
+			writeStatusCell(row, &x, glyphs.OrNerd().Mark, styles.MarkFlag(markStyle, w.markColor, 0, 0))
 		}
 		writeStatusText(row, &x, label.text[label.nameLen:], titleStyle)
 		writeStatusText(row, &x, " ", baseStyle)
@@ -154,7 +153,7 @@ func drawStatusBarState(row []renderer.Cell, state barState, styles themeui.Styl
 	x := 0
 	rightText := composeBottomRightText(state.bottomRight, state.statusFeedback)
 	writeStatusText(row, &x, " "+state.status.session+" ", styles.SurfaceActive)
-	cell := sessionCellPaint{frame: state.attentionFrame, tick: state.animTick, spinner: state.spinner, glyphs: state.glyphs, done: styles.AgentDone, reduced: styles.Reduced}
+	cell := sessionCellPaint{frame: state.attentionFrame, tick: state.animTick, spinner: state.spinner, glyphs: state.glyphs, done: styles.AgentDone, reduced: styles.Reduced, markFlag: styles.MarkFlag}
 	if state.rankedRecent != nil {
 		for _, sess := range fitRankedRecent(state.rankedRecent, len(row), x, rightText) {
 			style := styles.SurfaceInactive // contextual ranks deliberately do not fade.
@@ -167,6 +166,7 @@ func drawStatusBarState(row []renderer.Cell, state barState, styles themeui.Styl
 		fittedMRU := fitMRU(state.mru, len(row), x, rightText, state.showRanks)
 		for i, sess := range fittedMRU {
 			style := styles.MRUStyle(i, len(fittedMRU))
+			cell.mruIndex, cell.mruCount = i, len(fittedMRU)
 			if state.showRanks && i < maxMRUSessions {
 				drawRankedStatusSessionEntry(row, &x, rankedRecent{rank: i + 1, name: sess.name, attention: sess.attention, marked: sess.marked, markColor: sess.markColor, activity: sess.activity}, style, cell)
 				continue
@@ -200,6 +200,10 @@ type sessionCellPaint struct {
 	// done is the agent Done color (themeui.Styles.AgentDone).
 	done    renderer.Style
 	reduced bool
+	// markFlag styles a mark flag (themeui.Styles.MarkFlag); nil keeps the
+	// entry style. mruIndex/mruCount locate a faded MRU entry (0, 0: no fade).
+	markFlag           func(entry renderer.Style, c domain.MarkColor, mruIndex, mruCount int) renderer.Style
+	mruIndex, mruCount int
 }
 
 // sessionEntryActivity selects a session entry's agent cell from the
@@ -229,14 +233,14 @@ func drawRankedStatusSessionEntry(row []renderer.Cell, x *int, sess rankedRecent
 	writeStatusText(row, x, " "+strconv.Itoa(sess.rank)+":", prefixStyle)
 	writeStatusText(row, x, sess.name, style)
 	writeSessionCell(row, x, entryCell(sess.attention, sess.activity), style, cell)
-	writeSessionMark(row, x, sess.marked, style, cell)
+	writeSessionMark(row, x, sess.marked, sess.markColor, style, cell)
 	writeStatusText(row, x, " ", style)
 }
 
 func drawStatusSessionEntry(row []renderer.Cell, x *int, entry recentRouteDisplay, style renderer.Style, cell sessionCellPaint) {
 	writeStatusText(row, x, " "+entry.name, style)
 	writeSessionCell(row, x, entryCell(entry.attention, entry.activity), style, cell)
-	writeSessionMark(row, x, entry.marked, style, cell)
+	writeSessionMark(row, x, entry.marked, entry.markColor, style, cell)
 	writeStatusText(row, x, " ", style)
 }
 
@@ -249,11 +253,14 @@ func writeSessionCell(row []renderer.Cell, x *int, activity statusActivity, styl
 	writeActivityCell(row, x, activity, cell.frame, cell.tick, cell.spinner, cell.glyphs, style, cell.done, cell.reduced)
 }
 
-func writeSessionMark(row []renderer.Cell, x *int, marked bool, style renderer.Style, cell sessionCellPaint) {
+func writeSessionMark(row []renderer.Cell, x *int, marked bool, color domain.MarkColor, style renderer.Style, cell sessionCellPaint) {
 	if marked {
 		writeStatusText(row, x, " ", style)
 		markStyle := style
 		markStyle.Bold = true
+		if cell.markFlag != nil {
+			markStyle = cell.markFlag(style, color, cell.mruIndex, cell.mruCount)
+		}
 		writeStatusCell(row, x, cell.glyphs.OrNerd().Mark, markStyle)
 	}
 }

@@ -9,8 +9,13 @@ import (
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
-func promptModalFor(title string) ui.Modal {
-	return ui.Modal{WidthPct: 100, MinWidth: 32, FixedHeight: 4, Title: title, Anchor: domain.AnchorBottom, Margins: ui.Margins{Bottom: 1}}
+// promptModalFor sizes the prompt: input, optional choice row, error row.
+func promptModalFor(title string, choices bool) ui.Modal {
+	height := 4
+	if choices {
+		height = 5
+	}
+	return ui.Modal{WidthPct: 100, MinWidth: 32, FixedHeight: height, Title: title, Anchor: domain.AnchorBottom, Margins: ui.Margins{Bottom: 1}}
 }
 
 func (d *Daemon) enterPrompt(sess *session, ac *attachedClient, title, initial string, submit func(string) error) {
@@ -18,6 +23,26 @@ func (d *Daemon) enterPrompt(sess *session, ac *attachedClient, title, initial s
 	ac.overlays.promptMu.Lock()
 	ac.overlays.prompt = promptui.New(title, initial)
 	ac.overlays.promptSubmit = submit
+	ac.overlays.promptPending = nil
+	ac.overlays.promptMu.Unlock()
+	d.invalidateRender(sess, ac, true, "prompt.go")
+}
+
+// enterMarkPrompt opens a prompt with a note and a row of mark colors.
+func (d *Daemon) enterMarkPrompt(sess *session, ac *attachedClient, title, note string, color domain.MarkColor, submit func(string, domain.MarkColor) error) {
+	glyphs := d.glyphsFor(ac).OrNerd()
+	choices := make([]promptui.Choice, 0, domain.MarkColorCount)
+	for c := domain.MarkColorNone; c < domain.MarkColorCount; c++ {
+		if c == domain.MarkColorNone {
+			choices = append(choices, promptui.Choice{Glyph: glyphs.SwatchNone, Label: "theme color"})
+			continue
+		}
+		choices = append(choices, promptui.Choice{Glyph: glyphs.Swatch, Label: c.String()})
+	}
+	d.closePrompt(ac)
+	ac.overlays.promptMu.Lock()
+	ac.overlays.prompt = promptui.NewWithChoices(title, note, choices, int(validMarkColor(color)))
+	ac.overlays.promptMarkSubmit = submit
 	ac.overlays.promptPending = nil
 	ac.overlays.promptMu.Unlock()
 	d.invalidateRender(sess, ac, true, "prompt.go")
@@ -37,6 +62,7 @@ func (d *Daemon) closePrompt(ac *attachedClient) {
 	ac.overlays.promptMu.Lock()
 	ac.overlays.prompt = nil
 	ac.overlays.promptSubmit = nil
+	ac.overlays.promptMarkSubmit = nil
 	ac.overlays.promptTransitionSubmit = nil
 	ac.overlays.promptPending = nil
 	ac.overlays.promptMu.Unlock()
@@ -81,9 +107,25 @@ func (d *Daemon) handlePromptInput(ac *attachedClient, data []byte, effects ...*
 		},
 		enter: func() {
 			submit = ac.overlays.promptSubmit
+			if markSubmit := ac.overlays.promptMarkSubmit; markSubmit != nil {
+				color := domain.MarkColor(ac.overlays.prompt.Selected())
+				submit = func(note string) error { return markSubmit(note, color) }
+			}
 			transitionSubmit = ac.overlays.promptTransitionSubmit
 			submittedPrompt = ac.overlays.prompt
 			value = strings.TrimSpace(ac.overlays.prompt.Value())
+		},
+		tab: func() {
+			if ac.overlays.prompt.HasChoices() {
+				ac.overlays.prompt.CycleChoice(1)
+				changed = true
+			}
+		},
+		backtab: func() {
+			if ac.overlays.prompt.HasChoices() {
+				ac.overlays.prompt.CycleChoice(-1)
+				changed = true
+			}
 		},
 		cancel: func() { exit = true },
 		up:     func() {},

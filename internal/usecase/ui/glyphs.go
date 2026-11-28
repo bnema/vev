@@ -18,7 +18,10 @@ type GlyphSet struct {
 	Attention rune
 	Done      rune
 	Mark      rune
-	Spinner   []rune
+	// Swatch is the color picker swatch; SwatchNone stands for no color.
+	Swatch     rune
+	SwatchNone rune
+	Spinner    []rune
 }
 
 var (
@@ -29,17 +32,17 @@ var (
 
 // NerdGlyphs draws Nerd Font glyphs and the "circle" slice spinner.
 func NerdGlyphs() GlyphSet {
-	return GlyphSet{Mode: domain.GlyphsNerd, Attention: AttentionGlyph, Done: DoneGlyph, Mark: '\U000F023B', Spinner: nerdSpinner}
+	return GlyphSet{Mode: domain.GlyphsNerd, Attention: AttentionGlyph, Done: DoneGlyph, Mark: '\U000F023B', Swatch: '■', SwatchNone: '·', Spinner: nerdSpinner}
 }
 
 // UnicodeGlyphs needs neither a Nerd Font nor braille.
 func UnicodeGlyphs() GlyphSet {
-	return GlyphSet{Mode: domain.GlyphsUnicode, Attention: '•', Done: '✓', Mark: '⚑', Spinner: unicodeSpinner}
+	return GlyphSet{Mode: domain.GlyphsUnicode, Attention: '•', Done: '✓', Mark: '⚑', Swatch: '■', SwatchNone: '·', Spinner: unicodeSpinner}
 }
 
 // ASCIIGlyphs is safe on the Linux console.
 func ASCIIGlyphs() GlyphSet {
-	return GlyphSet{Mode: domain.GlyphsASCII, Attention: '!', Done: '*', Mark: '#', Spinner: asciiSpinner}
+	return GlyphSet{Mode: domain.GlyphsASCII, Attention: '!', Done: '*', Mark: '#', Swatch: '#', SwatchNone: '.', Spinner: asciiSpinner}
 }
 
 // ResolveGlyphs selects the set for mode. Auto uses ASCII when console

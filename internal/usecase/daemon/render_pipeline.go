@@ -410,7 +410,7 @@ func captureOverlayLayers(state *capturedRenderState, snap *overlayRenderSnapsho
 		o.palette.caretCol, o.palette.hasCaret = snap.paletteModel.Caret(rectSize(presentation.Inner))
 	}
 	if snap.promptActive && snap.promptModel != nil {
-		modal := promptModalFor(snap.promptModel.Title())
+		modal := promptModalFor(snap.promptModel.Title(), snap.promptModel.HasChoices())
 		presentation := modal.Resolve(size)
 		o.prompt = capturedModal{active: true, title: modal.Title, presentation: presentation, focused: true}
 		selection := styles.Selection
@@ -418,7 +418,7 @@ func captureOverlayLayers(state *capturedRenderState, snap *overlayRenderSnapsho
 		if styles.Reduced {
 			selection = styles.SurfaceActive
 		}
-		o.prompt.inner = snap.promptModel.RenderStyled(rectSize(presentation.Inner), prompt.RenderStyles{Base: styles.PromptBase, Selection: selection})
+		o.prompt.inner = snap.promptModel.RenderStyled(rectSize(presentation.Inner), prompt.RenderStyles{Base: styles.PromptBase, Selection: selection, Choices: markSwatches(styles)})
 		o.prompt.caretCol, o.prompt.hasCaret = snap.promptModel.Caret(rectSize(presentation.Inner))
 	}
 }
@@ -784,4 +784,13 @@ func (d *Daemon) settleFrame(entry *session, ac *attachedClient, marks *runtimeM
 			launchCleanup()
 		}
 	}
+}
+
+// markSwatches are the prompt choice styles, one per mark color in order.
+func markSwatches(styles themeui.Styles) []renderer.Style {
+	swatches := make([]renderer.Style, domain.MarkColorCount)
+	for c := range swatches {
+		swatches[c] = styles.MarkSwatch(domain.MarkColor(c))
+	}
+	return swatches
 }
