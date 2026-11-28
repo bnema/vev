@@ -10,6 +10,7 @@ type overlayEvents struct {
 	backspace func()
 	enter     func()
 	tab       func()
+	backtab   func()
 	cancel    func()
 	up        func()
 	down      func()
@@ -107,6 +108,8 @@ func routeOverlayEscape(data []byte, ev overlayEvents) (consumed int, incomplete
 			}
 			if i == 2 {
 				switch data[i] {
+				case 'Z':
+					call(ev.backtab)
 				case 'A':
 					call(ev.up)
 				case 'B':

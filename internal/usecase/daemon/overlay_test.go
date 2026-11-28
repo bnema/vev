@@ -21,6 +21,8 @@ func TestRouteOverlayBytes(t *testing.T) {
 		wantDown      int
 		wantTab       int
 		callback      bool
+		backtab       bool
+		wantBacktab   int
 	}{
 		{
 			name:        "text and split utf8",
@@ -85,6 +87,35 @@ func TestRouteOverlayBytes(t *testing.T) {
 			callback: true,
 		},
 		{
+			name:        "shift-tab routes to backtab",
+			chunks:      [][]byte{[]byte("\x1b[Z")},
+			wantBacktab: 1,
+			backtab:     true,
+		},
+		{
+			name:        "shift-tab split across chunks",
+			chunks:      [][]byte{[]byte("\x1b["), []byte("Z")},
+			wantBacktab: 1,
+			backtab:     true,
+		},
+		{
+			name:        "truncated escape waits and does not fire",
+			chunks:      [][]byte{[]byte("\x1b[")},
+			wantPending: []byte("\x1b["),
+			backtab:     true,
+		},
+		{
+			name:      "shift-tab without callback is consumed",
+			chunks:    [][]byte{[]byte("a\x1b[Zb")},
+			wantRunes: []rune{'a', 'b'},
+		},
+		{
+			name:      "parameterized Z is not backtab",
+			chunks:    [][]byte{[]byte("\x1b[1;2Za")},
+			wantRunes: []rune{'a'},
+			backtab:   true,
+		},
+		{
 			name:   "tab without callback is consumed",
 			chunks: [][]byte{{0x09}},
 		},
@@ -94,7 +125,7 @@ func TestRouteOverlayBytes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var pending []byte
 			var gotRunes []rune
-			var gotBackspace, gotEnter, gotCancel, gotUp, gotDown, gotTab int
+			var gotBackspace, gotEnter, gotCancel, gotUp, gotDown, gotTab, gotBacktab int
 			ev := overlayEvents{
 				rune:      func(r rune) { gotRunes = append(gotRunes, r) },
 				backspace: func() { gotBackspace++ },
@@ -102,6 +133,9 @@ func TestRouteOverlayBytes(t *testing.T) {
 				cancel:    func() { gotCancel++ },
 				up:        func() { gotUp++ },
 				down:      func() { gotDown++ },
+			}
+			if tt.backtab {
+				ev.backtab = func() { gotBacktab++ }
 			}
 			if tt.callback {
 				ev.tab = func() { gotTab++ }
@@ -119,6 +153,7 @@ func TestRouteOverlayBytes(t *testing.T) {
 			require.Equal(t, tt.wantUp, gotUp)
 			require.Equal(t, tt.wantDown, gotDown)
 			require.Equal(t, tt.wantTab, gotTab)
+			require.Equal(t, tt.wantBacktab, gotBacktab)
 		})
 	}
 }
