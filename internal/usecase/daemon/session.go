@@ -169,9 +169,10 @@ type tab struct {
 	paneVisibilitySeq uint64
 
 	// Mark fields are guarded by the owning session.mu.
-	marked   bool
-	markNote string
-	markedAt time.Time
+	marked    bool
+	markNote  string
+	markColor domain.MarkColor
+	markedAt  time.Time
 
 	// attention fields are guarded by the owning session.mu.
 	attention             bool

@@ -168,7 +168,7 @@ func drawStatusBarState(row []renderer.Cell, state barState, styles themeui.Styl
 		for i, sess := range fittedMRU {
 			style := styles.MRUStyle(i, len(fittedMRU))
 			if state.showRanks && i < maxMRUSessions {
-				drawRankedStatusSessionEntry(row, &x, rankedRecent{rank: i + 1, name: sess.name, attention: sess.attention, marked: sess.marked, activity: sess.activity}, style, cell)
+				drawRankedStatusSessionEntry(row, &x, rankedRecent{rank: i + 1, name: sess.name, attention: sess.attention, marked: sess.marked, markColor: sess.markColor, activity: sess.activity}, style, cell)
 				continue
 			}
 			drawStatusSessionEntry(row, &x, sess, style, cell)
@@ -179,6 +179,7 @@ func drawStatusBarState(row []renderer.Cell, state barState, styles themeui.Styl
 
 type rankedRecent struct {
 	marked    bool
+	markColor domain.MarkColor
 	rank      int
 	name      string
 	kind      recentRouteKind
@@ -330,6 +331,7 @@ type statusTab struct {
 	paneTitle string // formatPaneTitle output of the focused pane
 	active    bool
 	marked    bool
+	markColor domain.MarkColor
 	attention bool
 	// activity is the cell selected by tabActivity; attention alone (as
 	// built by tests and session-entry callers) still draws the bell.
@@ -410,7 +412,7 @@ func (s *session) statusSegmentsWithAgents(ac *attachedClient, includeTerminalTi
 			}
 		}
 		activity := tabActivityWith(attention, indicator, working, active, doneSeen)
-		snap.tabs[i] = statusTab{name: name, paneTitle: tb.focusedPaneTitle(includeTerminalTitle), active: active, attention: attention, marked: tb.marked, activity: activity}
+		snap.tabs[i] = statusTab{name: name, paneTitle: tb.focusedPaneTitle(includeTerminalTitle), active: active, attention: attention, marked: tb.marked, markColor: tb.markColor, activity: activity}
 	}
 	return snap
 }
@@ -455,6 +457,7 @@ func rankedRecentForHints(hints *palette.ContextualHints, formatted []recentRout
 			ephemeral: display.ephemeral,
 			attention: display.attention,
 			marked:    display.marked,
+			markColor: display.markColor,
 			activity:  display.activity,
 			selected:  hint.Rank == hints.SelectedRank,
 		})

@@ -307,7 +307,7 @@ const (
 	daemonActionRenameSession
 	daemonActionRenameTab
 	daemonActionToggleMark
-	daemonActionSaveMarkNote
+	daemonActionSaveMark
 	daemonActionResizePane
 	daemonActionEqualizePanes
 	daemonActionConsumeOrExpelPane
@@ -329,6 +329,7 @@ type daemonActionRequest struct {
 	delta     int
 	viewport  domain.Size
 	name      string
+	markColor domain.MarkColor
 }
 
 type daemonActionRunner interface {
@@ -409,9 +410,9 @@ func (a daemonActions) Run(request daemonActionRequest) error {
 	case daemonActionRenameSession:
 		return a.d.renameSession(target.session, request.name)
 	case daemonActionToggleMark:
-		return a.d.toggleMarkWithNote(target.session, target.tab, request.name)
-	case daemonActionSaveMarkNote:
-		return a.d.saveMarkNote(target.session, target.tab, request.name)
+		return a.d.toggleMark(target.session, target.tab, request.name, request.markColor)
+	case daemonActionSaveMark:
+		return a.d.saveMark(target.session, target.tab, request.name, request.markColor)
 	case daemonActionRenameTab:
 		return a.d.renameTab(target.session, target.tab, request.name)
 	case daemonActionResizePane:
@@ -530,7 +531,7 @@ func (d *Daemon) dispatchAction(x daemonActionDispatch) (bool, error) {
 }
 
 func finishDaemonActionForClient(d *Daemon, request daemonActionRequest, ac *attachedClient, producer string) {
-	if d != nil && (request.kind == daemonActionToggleMark || request.kind == daemonActionSaveMarkNote) && request.target.session != nil {
+	if d != nil && (request.kind == daemonActionToggleMark || request.kind == daemonActionSaveMark) && request.target.session != nil {
 		d.repaintSessionMarkViewers(request.target.session)
 		for _, attachment := range request.target.session.snapshotAttachments() {
 			d.invalidateRender(request.target.session, attachment, true, producer)
@@ -748,6 +749,7 @@ func (e controlExec) ListSessions(asJSON bool) (string, error) {
 	type row struct {
 		Name      string `json:"name"`
 		Marked    bool   `json:"marked"`
+		MarkColor string `json:"mark_color,omitempty"`
 		Ephemeral bool   `json:"ephemeral"`
 		Tabs      int    `json:"tabs"`
 		Attached  bool   `json:"attached"`
@@ -768,7 +770,7 @@ func (e controlExec) ListSessions(asJSON bool) (string, error) {
 	}
 	rows := make([]row, 0, len(snaps))
 	for i, snap := range snaps {
-		rows = append(rows, row{Name: snap.name, Marked: snap.marked, Ephemeral: snap.ephemeral, Tabs: snap.tabCount, Attached: snap.attached, Active: i == activeIdx})
+		rows = append(rows, row{Name: snap.name, Marked: snap.marked, MarkColor: snap.markColor.String(), Ephemeral: snap.ephemeral, Tabs: snap.tabCount, Attached: snap.attached, Active: i == activeIdx})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	if asJSON {
@@ -783,6 +785,9 @@ func (e controlExec) ListSessions(asJSON bool) (string, error) {
 		}
 		if row.Marked {
 			state += " marked"
+			if row.MarkColor != "" {
+				state += " " + row.MarkColor
+			}
 		}
 		fmt.Fprintf(&out, "%s\t%s\t%d\t%t\t%t\n", row.Name, state, row.Tabs, row.Attached, row.Active)
 	}

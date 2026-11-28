@@ -31,6 +31,7 @@ type recentRoutePresentation struct {
 // source value is never mutated while duplicate names are qualified.
 type recentRouteDisplay struct {
 	marked    bool
+	markColor domain.MarkColor
 	name      string
 	kind      recentRouteKind
 	ephemeral bool

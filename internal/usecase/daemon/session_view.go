@@ -22,6 +22,7 @@ type tabView struct {
 	name         string
 	focusedTitle string
 	marked       bool
+	markColor    domain.MarkColor
 	attention    bool
 	attentionAt  time.Time
 }
@@ -41,6 +42,7 @@ type sessionView struct {
 	attached     bool
 	tabCount     int
 	marked       bool
+	markColor    domain.MarkColor
 	hasAttention bool
 	tabs         []tabView
 }
@@ -93,12 +95,12 @@ func (s *session) snapshotView(opts viewOptions) sessionView {
 	if opts.tabDetails {
 		view.tabs = make([]tabView, 0, len(s.tabs))
 	}
+	view.markColor, view.marked = sessionMarkColor(s.tabs)
 	for i, tb := range s.tabs {
 		if tb.attention {
 			view.hasAttention = true
 
 		}
-		view.marked = view.marked || tb.marked
 		if !opts.tabDetails {
 			continue
 		}
@@ -106,6 +108,7 @@ func (s *session) snapshotView(opts viewOptions) sessionView {
 			id:          domain.TabStableID(tb.stableID),
 			name:        tabDisplayName(tb, i),
 			marked:      tb.marked,
+			markColor:   tb.markColor,
 			attention:   tb.attention,
 			attentionAt: tb.attentionAt,
 		}

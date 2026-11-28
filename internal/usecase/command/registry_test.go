@@ -395,7 +395,7 @@ func TestCommandRunCallsMatchingContextMethod(t *testing.T) {
 		{code: "RNT", expect: func(ctx *MockContext) { ctx.EXPECT().RenameTab().Return(nil).Once() }},
 		{code: "MRK", expect: func(ctx *MockContext) { ctx.EXPECT().ToggleMark().Return(nil).Once() }},
 		{code: "JMK", expect: func(ctx *MockContext) { ctx.EXPECT().JumpMark().Return(nil).Once() }},
-		{code: "EMN", expect: func(ctx *MockContext) { ctx.EXPECT().EditMarkNote().Return(nil).Once() }},
+		{code: "EMN", expect: func(ctx *MockContext) { ctx.EXPECT().EditMark().Return(nil).Once() }},
 		{code: "DET", expect: func(ctx *MockContext) { ctx.EXPECT().Detach().Return(nil).Once() }},
 	}
 

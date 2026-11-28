@@ -89,7 +89,7 @@ func TestUnmarkedEditNoticeIsAttachmentOnly(t *testing.T) {
 		stopOverlayTimersAtCleanup(t, ac)
 		peer := addMultiplexTestAttachment(t, sess, ac.geometrySnapshot())
 		stopOverlayTimersAtCleanup(t, peer)
-		require.NoError(t, (paletteExec{d: d, sess: sess, ac: ac}).EditMarkNote())
+		require.NoError(t, (paletteExec{d: d, sess: sess, ac: ac}).EditMark())
 		toasts, _ := visibleToasts(ac)
 		require.Len(t, toasts, 1)
 		require.Equal(t, "Tab is not marked", toasts[0].Message)

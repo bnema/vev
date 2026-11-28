@@ -491,12 +491,12 @@ func (_c *MockContext_Detach_Call) RunAndReturn(run func() error) *MockContext_D
 	return _c
 }
 
-// EditMarkNote provides a mock function for the type MockContext
-func (_mock *MockContext) EditMarkNote() error {
+// EditMark provides a mock function for the type MockContext
+func (_mock *MockContext) EditMark() error {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
-		panic("no return value specified for EditMarkNote")
+		panic("no return value specified for EditMark")
 	}
 
 	var r0 error
@@ -508,29 +508,29 @@ func (_mock *MockContext) EditMarkNote() error {
 	return r0
 }
 
-// MockContext_EditMarkNote_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'EditMarkNote'
-type MockContext_EditMarkNote_Call struct {
+// MockContext_EditMark_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'EditMark'
+type MockContext_EditMark_Call struct {
 	*mock.Call
 }
 
-// EditMarkNote is a helper method to define mock.On call
-func (_e *MockContext_Expecter) EditMarkNote() *MockContext_EditMarkNote_Call {
-	return &MockContext_EditMarkNote_Call{Call: _e.mock.On("EditMarkNote")}
+// EditMark is a helper method to define mock.On call
+func (_e *MockContext_Expecter) EditMark() *MockContext_EditMark_Call {
+	return &MockContext_EditMark_Call{Call: _e.mock.On("EditMark")}
 }
 
-func (_c *MockContext_EditMarkNote_Call) Run(run func()) *MockContext_EditMarkNote_Call {
+func (_c *MockContext_EditMark_Call) Run(run func()) *MockContext_EditMark_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		run()
 	})
 	return _c
 }
 
-func (_c *MockContext_EditMarkNote_Call) Return(err error) *MockContext_EditMarkNote_Call {
+func (_c *MockContext_EditMark_Call) Return(err error) *MockContext_EditMark_Call {
 	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *MockContext_EditMarkNote_Call) RunAndReturn(run func() error) *MockContext_EditMarkNote_Call {
+func (_c *MockContext_EditMark_Call) RunAndReturn(run func() error) *MockContext_EditMark_Call {
 	_c.Call.Return(run)
 	return _c
 }

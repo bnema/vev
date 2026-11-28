@@ -73,7 +73,7 @@ type Context interface {
 	RenameSessionTo(name string) error
 	ToggleMark() error
 	JumpMark() error
-	EditMarkNote() error
+	EditMark() error
 	RenameTab() error
 	RenameTabTo(name string) error
 	OpenSessionPicker() error

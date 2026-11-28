@@ -9,7 +9,7 @@ import (
 	"bnema.dev/vev/internal/domain"
 )
 
-func (d *Daemon) toggleMarkWithNote(sess *session, tb *tab, note string) error {
+func (d *Daemon) toggleMark(sess *session, tb *tab, note string, color domain.MarkColor) error {
 	if tb == nil {
 		return errors.New("tab required")
 	}
@@ -27,13 +27,23 @@ func (d *Daemon) toggleMarkWithNote(sess *session, tb *tab, note string) error {
 	if tb.marked {
 		tb.markedAt = d.daemonNow()
 		tb.markNote = sanitizeMarkNote(note)
+		tb.markColor = validMarkColor(color)
 	} else {
 		tb.markNote = ""
+		tb.markColor = domain.MarkColorNone
 		tb.markedAt = time.Time{}
 	}
 	d.publishSessionMarkLocked(sess)
 	sess.invalidateViewsLocked()
 	return nil
+}
+
+// validMarkColor maps an undefined color to None.
+func validMarkColor(c domain.MarkColor) domain.MarkColor {
+	if !c.Valid() {
+		return domain.MarkColorNone
+	}
+	return c
 }
 
 func sanitizeMarkNote(note string) string {
@@ -80,7 +90,7 @@ func (e paletteExec) ToggleMark() error {
 			if marked {
 				return nil
 			}
-			return e.runAction(daemonActionRequest{kind: daemonActionToggleMark, target: target, name: note})
+			return e.runAction(daemonActionRequest{kind: daemonActionToggleMark, target: target, name: note, markColor: domain.MarkColorNone})
 		})
 	})
 	return nil
@@ -93,7 +103,7 @@ func (e paletteExec) JumpMark() error {
 	return e.d.jumpMark(e.sess, e.ac, e.effect)
 }
 
-func (e paletteExec) EditMarkNote() error {
+func (e paletteExec) EditMark() error {
 	tb := e.markTab()
 	if tb == nil {
 		return nil
@@ -103,22 +113,22 @@ func (e paletteExec) EditMarkNote() error {
 		e.sess.mu.Unlock()
 		return errMoveStaleTarget
 	}
-	marked, note := tb.marked, tb.markNote
+	marked, note, color := tb.marked, tb.markNote, tb.markColor
 	e.sess.mu.Unlock()
 	if !marked {
 		e.d.publishAttachmentInfo(e.sess, e.ac, "Tab is not marked")
 		e.d.repaintForNotice(e.ac)
 		return nil
 	}
-	e.d.enterPrompt(e.sess, e.ac, " Edit mark note ", note, func(note string) error {
+	e.d.enterPrompt(e.sess, e.ac, " Edit tab mark ", note, func(note string) error {
 		return e.sess.runMutation(func() error {
-			return e.runAction(daemonActionRequest{kind: daemonActionSaveMarkNote, target: daemonActionTarget{session: e.sess, tab: tb, attachment: e.ac}, name: note})
+			return e.runAction(daemonActionRequest{kind: daemonActionSaveMark, target: daemonActionTarget{session: e.sess, tab: tb, attachment: e.ac}, name: note, markColor: color})
 		})
 	})
 	return nil
 }
 
-func (d *Daemon) saveMarkNote(sess *session, tb *tab, note string) error {
+func (d *Daemon) saveMark(sess *session, tb *tab, note string, color domain.MarkColor) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.sessions[sess.id] != sess {
@@ -131,6 +141,8 @@ func (d *Daemon) saveMarkNote(sess *session, tb *tab, note string) error {
 	}
 	if tb.marked {
 		tb.markNote = sanitizeMarkNote(note)
+		tb.markColor = validMarkColor(color)
+		d.publishSessionMarkLocked(sess)
 		sess.invalidateViewsLocked()
 	}
 	return nil
@@ -142,18 +154,33 @@ func (d *Daemon) resolveSessionMarks(entries []recentRouteDisplay) {
 		return
 	}
 	for i := range entries {
-		marked, _ := d.sessionMarks.Load(entries[i].lifecycle)
-		entries[i].marked = entries[i].kind == recentRouteLocal && marked == true
+		value, ok := d.sessionMarks.Load(entries[i].lifecycle)
+		color, _ := value.(domain.MarkColor)
+		entries[i].marked = entries[i].kind == recentRouteLocal && ok
+		entries[i].markColor = domain.MarkColorNone
+		if entries[i].marked {
+			entries[i].markColor = color
+		}
 	}
+}
+
+// sessionMarkColor is the color of the marked tab with the latest markedAt
+// (lowest index on a tie); ok is false when no tab is marked.
+func sessionMarkColor(tabs []*tab) (color domain.MarkColor, ok bool) {
+	var latest time.Time
+	for _, tb := range tabs {
+		if tb.marked && (!ok || tb.markedAt.After(latest)) {
+			color, latest, ok = tb.markColor, tb.markedAt, true
+		}
+	}
+	return color, ok
 }
 
 // publishSessionMarkLocked publishes the local aggregate. Caller holds sess.mu.
 func (d *Daemon) publishSessionMarkLocked(sess *session) {
-	for _, tb := range sess.tabs {
-		if tb.marked {
-			d.sessionMarks.Store(sess.incarnation, true)
-			return
-		}
+	if color, ok := sessionMarkColor(sess.tabs); ok {
+		d.sessionMarks.Store(sess.incarnation, color)
+		return
 	}
 	d.sessionMarks.Delete(sess.incarnation)
 }

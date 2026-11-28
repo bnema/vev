@@ -47,7 +47,7 @@ func TestMarkNotePromptEntryPoints(t *testing.T) {
 	}
 }
 
-func TestEditMarkNote(t *testing.T) {
+func TestEditMark(t *testing.T) {
 	for _, tt := range []struct {
 		name, input, want string
 		marked            bool
@@ -61,7 +61,7 @@ func TestEditMarkNote(t *testing.T) {
 				stopOverlayTimersAtCleanup(t, ac)
 				sess.tabs[0].marked = tt.marked
 				sess.tabs[0].markNote = "old"
-				require.NoError(t, (paletteExec{d: d, sess: sess, ac: ac}).EditMarkNote())
+				require.NoError(t, (paletteExec{d: d, sess: sess, ac: ac}).EditMark())
 				if !tt.marked {
 					require.Nil(t, ac.overlays.prompt)
 					toasts, _ := visibleToasts(ac)

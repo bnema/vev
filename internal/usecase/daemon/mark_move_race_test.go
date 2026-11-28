@@ -31,7 +31,7 @@ func TestMarkPromptRejectsMovedTab(t *testing.T) {
 				moved.markNote = "original"
 				exec := paletteExec{d: d, sess: source, ac: ac}
 				if edit {
-					require.NoError(t, exec.EditMarkNote())
+					require.NoError(t, exec.EditMark())
 				} else {
 					require.NoError(t, exec.ToggleMark())
 				}
