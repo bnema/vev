@@ -43,7 +43,6 @@ func TestMarkFlag(t *testing.T) {
 		wantFG   renderer.RGB // used when wantRGB
 		wantRGB  bool
 		wantSlot int // used when !wantRGB
-		wantBold bool
 	}{
 		{name: "known slot uses palette RGB", theme: palette(1<<1 | 1<<6), mode: terminalcap.TrueColor, entry: base, color: domain.MarkColorRed, count: 1, wantRGB: true, wantFG: red},
 		{name: "unknown slot falls back to indexed", theme: palette(0), mode: terminalcap.TrueColor, entry: base, color: domain.MarkColorRed, count: 1, wantSlot: 1},
@@ -152,21 +151,23 @@ func TestMarkFlagFadesLikeMRUEntries(t *testing.T) {
 }
 
 // TestMarkFlagKeepsLowContrastColors pins the chosen palette color on the
-// newest (unfaded) MRU entry even when it contrasts poorly with the entry:
-// here the noctalia red (#fd4663) on its teal accent surface, about 2:1.
+// newest (unfaded) MRU entry even when it contrasts poorly with the entry
+// (a red near 2:1 on a teal accent surface) and its bright variant would pass.
 func TestMarkFlagKeepsLowContrastColors(t *testing.T) {
 	red := renderer.RGB{R: 0xfd, G: 0x46, B: 0x63}
-	brightRed := renderer.RGB{R: 0xff, G: 0x6a, B: 0x7b}
+	brightRed := renderer.RGB{R: 0xff, G: 0xe0, B: 0xe4}
 	th := Theme{Foreground: renderer.RGB{R: 0xf2, G: 0xf3, B: 0xf3}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
 	th.Palette[1], th.Palette[9] = red, brightRed
 	th.PaletteKnown = 1<<1 | 1<<9
 	styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentRGB, RGB: [3]uint8{0x74, 0xe7, 0xd4}}).Styles
-	for _, count := range []int{1, 3} {
-		entry := styles.MRUStyle(0, count)
-		require.Less(t, ContrastRatio(red, entry.BackgroundRGB), accentContrastMin)
-		got := styles.MarkFlag(entry, domain.MarkColorRed, 0, count)
+	require.True(t, styles.markFade)
+	for _, pos := range []struct{ index, count int }{{0, 1}, {0, 3}} {
+		entry := styles.MRUStyle(pos.index, pos.count)
+		require.Less(t, ContrastRatio(red, entry.BackgroundRGB), accentContrastMin, "%v", pos)
+		require.GreaterOrEqual(t, ContrastRatio(brightRed, entry.BackgroundRGB), accentContrastMin, "%v", pos)
+		got := styles.MarkFlag(entry, domain.MarkColorRed, pos.index, pos.count)
 		require.True(t, got.HasForegroundRGB)
-		require.Equal(t, red, got.ForegroundRGB, "count %d", count)
+		require.Equal(t, red, got.ForegroundRGB, "%v", pos)
 		require.True(t, got.Bold)
 	}
 }
@@ -175,37 +176,19 @@ func TestMarkFlagFadeKeepsMidContrastColors(t *testing.T) {
 	// Contrast against the (2, 3) MRU entry is 3.56: above accentContrastMin,
 	// below normalTextContrast, so dimText would leave it unfaded.
 	mid := renderer.RGB{R: 0xb0, G: 0x60, B: 0x60}
-	dark := renderer.RGB{R: 0x60, G: 0x10, B: 0x10}
-	tests := []struct {
-		name   string
-		normal renderer.RGB
-		bright renderer.RGB
-		known  bool
-		base   renderer.RGB // the color expected before fading
-	}{
-		{"mid-contrast normal color", mid, renderer.RGB{}, false, mid},
-		{"bright variant is ignored", mid, dark, true, mid},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			th := rampTheme(false)
-			th.Palette[1], th.Palette[4], th.Palette[9] = tt.normal, renderer.RGB{R: 0x40, G: 0x80, B: 0xff}, tt.bright
-			th.PaletteKnown = 1<<1 | 1<<4
-			if tt.known {
-				th.PaletteKnown |= 1 << 9
-			}
-			styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}).Styles
-			require.True(t, styles.markFade)
-			entry := styles.MRUStyle(2, 3)
-			ratio := ContrastRatio(tt.base, entry.BackgroundRGB)
-			require.GreaterOrEqual(t, ratio, accentContrastMin)
-			require.Less(t, ratio, normalTextContrast)
-			require.Equal(t, tt.base, dimText(tt.base, entry.BackgroundRGB, mruTextDim(2, 3)), "dimText alone would not fade")
+	th := rampTheme(false)
+	th.Palette[1], th.Palette[4] = mid, renderer.RGB{R: 0x40, G: 0x80, B: 0xff}
+	th.PaletteKnown = 1<<1 | 1<<4
+	styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}).Styles
+	require.True(t, styles.markFade)
+	entry := styles.MRUStyle(2, 3)
+	ratio := ContrastRatio(mid, entry.BackgroundRGB)
+	require.GreaterOrEqual(t, ratio, accentContrastMin)
+	require.Less(t, ratio, normalTextContrast)
+	require.Equal(t, mid, dimText(mid, entry.BackgroundRGB, mruTextDim(2, 3)), "dimText alone would not fade")
 
-			got := styles.MarkFlag(entry, domain.MarkColorRed, 2, 3).ForegroundRGB
-			require.Equal(t, dimTo(tt.base, entry.BackgroundRGB, mruTextDim(2, 3), accentContrastMin), got)
-			require.NotEqual(t, tt.base, got, "the flag fades")
-			require.GreaterOrEqual(t, ContrastRatio(got, entry.BackgroundRGB), accentContrastMin)
-		})
-	}
+	got := styles.MarkFlag(entry, domain.MarkColorRed, 2, 3).ForegroundRGB
+	require.Equal(t, dimTo(mid, entry.BackgroundRGB, mruTextDim(2, 3), accentContrastMin), got)
+	require.NotEqual(t, mid, got, "the flag fades")
+	require.GreaterOrEqual(t, ContrastRatio(got, entry.BackgroundRGB), accentContrastMin)
 }
