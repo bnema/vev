@@ -88,7 +88,7 @@ func (e paletteExec) ToggleMark() error {
 	if marked {
 		return e.runAction(daemonActionRequest{kind: daemonActionToggleMark, target: target})
 	}
-	e.d.enterMarkPrompt(e.sess, e.ac, " Mark tab ", "", domain.MarkColorNone, func(note string, color domain.MarkColor) error {
+	e.d.enterMarkPrompt(e.sess, e.ac, " Mark tab (note optional) ", "", domain.MarkColorNone, func(note string, color domain.MarkColor) error {
 		return e.sess.runMutation(func() error {
 			e.sess.mu.Lock()
 			if !slices.Contains(e.sess.tabs, tb) {
