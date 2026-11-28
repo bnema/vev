@@ -245,3 +245,18 @@ func TestUnmarkClearsColor(t *testing.T) {
 		require.False(t, ok)
 	})
 }
+
+func TestSaveMarkOnUnmarkedTabChangesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, sess, _, _, releases := newManualTabSession(t, 1)
+		defer releases[0]()
+		tb := sess.tabs[0]
+		require.NoError(t, d.saveMark(sess, tb, "note", domain.MarkColorRed))
+		require.False(t, tb.marked)
+		require.Empty(t, tb.markNote)
+		require.Equal(t, domain.MarkColorNone, tb.markColor)
+		require.True(t, tb.markColoredAt.IsZero())
+		_, ok := d.sessionMarks.Load(sess.incarnation)
+		require.False(t, ok)
+	})
+}

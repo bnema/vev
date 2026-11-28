@@ -206,9 +206,14 @@ func mruTextDim(index, count int) float64 {
 // dimText fades text toward its surface by up to weight, never below
 // normal-text contrast unless the undimmed text was already below it.
 func dimText(text, surface renderer.RGB, weight float64) renderer.RGB {
+	return dimTo(text, surface, weight, normalTextContrast)
+}
+
+// dimTo is dimText with an explicit contrast floor.
+func dimTo(text, surface renderer.RGB, weight, floor float64) renderer.RGB {
 	for step := int(math.Round(weight * 100)); step > 0; step-- {
 		candidate := okLabLerp(text, surface, float64(step)/100)
-		if ContrastRatio(candidate, surface) >= normalTextContrast {
+		if ContrastRatio(candidate, surface) >= floor {
 			return candidate
 		}
 	}

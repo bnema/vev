@@ -6,9 +6,8 @@ import (
 )
 
 // withMarkColors resolves every mark color to a foreground-only style: the
-// terminal palette RGB when known (with its bright variant), else the
-// indexed slot. fade records
-// whether MRU entry text is faded, which MarkFlag mirrors.
+// terminal palette RGB when known (with its bright variant), else the indexed
+// slot. fade records whether MRU entry text is faded, which MarkFlag mirrors.
 func withMarkColors(s Styles, t Theme, fade bool) Styles {
 	for c := domain.MarkColorRed; c < domain.MarkColorCount; c++ {
 		slot := c.Slot()
@@ -39,9 +38,9 @@ func hasForeground(s renderer.Style) bool { return s.HasForegroundRGB || s.Foreg
 // None, monochrome and inverse entries keep the entry colors. In RGB mode a
 // color that lacks contrast against the entry background falls back to its
 // bright palette variant, then to the entry foreground (checked before
-// fading). Faded MRU entries fade the flag
-// like their text (see MRUStyle): dimText toward the entry background by
-// mruTextDim, only for counts MRUStyle caches and only on the ramp path.
+// fading). Faded MRU entries fade the flag like their text (see MRUStyle):
+// toward the entry background by mruTextDim, never below accentContrastMin,
+// only for counts MRUStyle caches and only on the ramp path.
 func (s Styles) MarkFlag(entry renderer.Style, c domain.MarkColor, mruIndex, mruCount int) renderer.Style {
 	entry.Bold = true
 	if !c.Valid() || c == domain.MarkColorNone || entry.Inverse {
@@ -60,7 +59,7 @@ func (s Styles) MarkFlag(entry renderer.Style, c domain.MarkColor, mruIndex, mru
 			color.ForegroundRGB = bright.rgb
 		}
 		if s.markFade && mruCount > 1 && mruCount <= len(s.mruStyles) && entry.HasBackgroundRGB {
-			color.ForegroundRGB = dimText(color.ForegroundRGB, entry.BackgroundRGB, mruTextDim(mruIndex, mruCount))
+			color.ForegroundRGB = dimTo(color.ForegroundRGB, entry.BackgroundRGB, mruTextDim(mruIndex, mruCount), accentContrastMin)
 		}
 	}
 	entry.Foreground = color.Foreground

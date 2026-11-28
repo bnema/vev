@@ -124,7 +124,8 @@ func indexedForeground(style renderer.Style, slot uint8) renderer.Style {
 
 // neutralStyles uses full-strength session surfaces and softer overlay selections.
 // It is used for palette-off, forced themes, incomplete defaults, and RGB-less
-// indexed fallbacks; it never performs a palette slot lookup.
+// indexed fallbacks; it never uses a palette slot for chrome (mark colors
+// still read the palette).
 func neutralStyles(t Theme) Styles {
 	status := renderer.DefaultStyle()
 	accent := inverseStyle()

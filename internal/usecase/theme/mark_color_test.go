@@ -158,18 +158,17 @@ func TestMarkFlagBrightVariantFallback(t *testing.T) {
 	failing := renderer.RGB{R: 0x60, G: 0x10, B: 0x10}
 	alsoFailing := renderer.RGB{R: 0x50, G: 0x20, B: 0x20}
 	tests := []struct {
-		name          string
-		normal        renderer.RGB
-		bright        renderer.RGB
-		brightKnown   bool
-		want          renderer.RGB
-		wantPrecheck  bool // normal passes contrast
-		wantBrightRGB bool
+		name         string
+		normal       renderer.RGB
+		bright       renderer.RGB
+		brightKnown  bool
+		want         renderer.RGB
+		wantPrecheck bool // normal passes contrast
 	}{
-		{"normal passes", passing, alsoFailing, true, passing, true, false},
-		{"normal fails and bright passes", failing, passing, true, passing, false, true},
-		{"both fail falls back to the title", failing, alsoFailing, true, title, false, false},
-		{"normal fails and no bright known falls back to the title", failing, renderer.RGB{}, false, title, false, false},
+		{"normal passes", passing, alsoFailing, true, passing, true},
+		{"normal fails and bright passes", failing, passing, true, passing, false},
+		{"both fail falls back to the title", failing, alsoFailing, true, title, false},
+		{"normal fails and no bright known falls back to the title", failing, renderer.RGB{}, false, title, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,6 +187,45 @@ func TestMarkFlagBrightVariantFallback(t *testing.T) {
 			require.True(t, got.HasForegroundRGB)
 			require.Equal(t, tt.want, got.ForegroundRGB)
 			require.True(t, got.Bold)
+		})
+	}
+}
+
+func TestMarkFlagFadeKeepsMidContrastColors(t *testing.T) {
+	// Contrast against the (2, 3) MRU entry is 3.56: above accentContrastMin,
+	// below normalTextContrast, so dimText would leave it unfaded.
+	mid := renderer.RGB{R: 0xb0, G: 0x60, B: 0x60}
+	dark := renderer.RGB{R: 0x60, G: 0x10, B: 0x10}
+	tests := []struct {
+		name   string
+		normal renderer.RGB
+		bright renderer.RGB
+		known  bool
+		base   renderer.RGB // the color expected before fading
+	}{
+		{"mid-contrast normal color", mid, renderer.RGB{}, false, mid},
+		{"faded bright variant", dark, mid, true, mid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			th := rampTheme(false)
+			th.Palette[1], th.Palette[4], th.Palette[9] = tt.normal, renderer.RGB{R: 0x40, G: 0x80, B: 0xff}, tt.bright
+			th.PaletteKnown = 1<<1 | 1<<4
+			if tt.known {
+				th.PaletteKnown |= 1 << 9
+			}
+			styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}).Styles
+			require.True(t, styles.markFade)
+			entry := styles.MRUStyle(2, 3)
+			ratio := ContrastRatio(tt.base, entry.BackgroundRGB)
+			require.GreaterOrEqual(t, ratio, accentContrastMin)
+			require.Less(t, ratio, normalTextContrast)
+			require.Equal(t, tt.base, dimText(tt.base, entry.BackgroundRGB, mruTextDim(2, 3)), "dimText alone would not fade")
+
+			got := styles.MarkFlag(entry, domain.MarkColorRed, 2, 3).ForegroundRGB
+			require.Equal(t, dimTo(tt.base, entry.BackgroundRGB, mruTextDim(2, 3), accentContrastMin), got)
+			require.NotEqual(t, tt.base, got, "the flag fades")
+			require.GreaterOrEqual(t, ContrastRatio(got, entry.BackgroundRGB), accentContrastMin)
 		})
 	}
 }
