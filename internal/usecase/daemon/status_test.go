@@ -1626,12 +1626,13 @@ func TestDrawTopBarMark(t *testing.T) {
 									require.Equal(t, base.HasBackgroundRGB, cell.Style.HasBackgroundRGB)
 									require.Equal(t, base.BackgroundRGB, cell.Style.BackgroundRGB)
 									require.Equal(t, base.Background, cell.Style.Background)
-									require.Equal(t, styles.Accent.HasForegroundRGB, cell.Style.HasForegroundRGB)
-									if styles.Accent.HasForegroundRGB {
-										require.Equal(t, styles.Accent.ForegroundRGB, cell.Style.ForegroundRGB)
-									} else if styles.Accent.Foreground >= 0 {
-										require.Equal(t, styles.Accent.Foreground, cell.Style.Foreground)
+									name := styles.TabInactive
+									if active {
+										name = styles.TabActive
 									}
+									require.Equal(t, name.HasForegroundRGB, cell.Style.HasForegroundRGB)
+									require.Equal(t, name.ForegroundRGB, cell.Style.ForegroundRGB)
+									require.Equal(t, name.Foreground, cell.Style.Foreground)
 								}
 							}
 						})

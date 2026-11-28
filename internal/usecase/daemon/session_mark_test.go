@@ -35,7 +35,7 @@ func TestSessionMarkCellsAndWidths(t *testing.T) {
 			t.Run(fmt.Sprintf("%t/%d", ranked, activity), func(t *testing.T) {
 				glyphs := ui.ASCIIGlyphs()
 				styles := resolveStyles(nil)
-				cell := sessionCellPaint{frame: pulseFrameCount / 2, spinner: glyphs.Spinner, glyphs: glyphs, done: styles.AgentDone, accent: styles.Accent}
+				cell := sessionCellPaint{frame: pulseFrameCount / 2, spinner: glyphs.Spinner, glyphs: glyphs, done: styles.AgentDone}
 				row := make([]renderer.Cell, 30)
 				x := 0
 				entry := recentRouteDisplay{name: "work", marked: true, activity: activity}
@@ -114,6 +114,72 @@ func TestSessionMarkRemoval(t *testing.T) {
 				_, ok = d.sessionMarks.Load(sess.incarnation)
 				require.False(t, ok)
 			})
+		})
+	}
+}
+
+func TestMarkFlagFollowsTitleColor(t *testing.T) {
+	styles := resolveStyles(nil)
+	glyphs := ui.ASCIIGlyphs()
+	faded := styles.SurfaceInactive
+	faded.ForegroundRGB.R, faded.ForegroundRGB.G, faded.ForegroundRGB.B = 10, 20, 30
+	faded.HasForegroundRGB = true
+	tests := []struct {
+		name  string
+		style renderer.Style
+	}{
+		{"active MRU entry", styles.SurfaceActive},
+		{"faded MRU entry", faded},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			row := make([]renderer.Cell, 30)
+			x := 0
+			cell := sessionCellPaint{glyphs: glyphs, done: styles.AgentDone}
+			drawStatusSessionEntry(row, &x, recentRouteDisplay{name: "work", marked: true}, tt.style, cell)
+			var name, flag *renderer.Cell
+			for i := range row {
+				switch row[i].Rune {
+				case 'w':
+					name = &row[i]
+				case glyphs.Mark:
+					flag = &row[i]
+				}
+			}
+			require.NotNil(t, name)
+			require.NotNil(t, flag)
+			require.True(t, flag.Style.Bold)
+			require.Equal(t, name.Style.Foreground, flag.Style.Foreground)
+			require.Equal(t, name.Style.HasForegroundRGB, flag.Style.HasForegroundRGB)
+			require.Equal(t, name.Style.ForegroundRGB, flag.Style.ForegroundRGB)
+			require.Equal(t, name.Style.BackgroundRGB, flag.Style.BackgroundRGB)
+		})
+	}
+}
+
+func TestTopBarMarkFlagMatchesName(t *testing.T) {
+	styles := resolveStyles(nil)
+	glyphs := ui.ASCIIGlyphs()
+	for _, active := range []bool{false, true} {
+		t.Run(fmt.Sprintf("active=%t", active), func(t *testing.T) {
+			row := make([]renderer.Cell, 30)
+			drawTopBarActivity(row, statusSnapshot{tabs: []statusTab{{name: "tab", active: active, marked: true}}}, 0, 0, nil, glyphs, "", styles)
+			surface, nameStyle := styles.SurfaceInactive, styles.TabInactive
+			if active {
+				surface, nameStyle = styles.SurfaceActive, styles.TabActive
+			}
+			var flag *renderer.Cell
+			for i := range row {
+				if row[i].Rune == glyphs.Mark {
+					flag = &row[i]
+				}
+			}
+			require.NotNil(t, flag)
+			require.True(t, flag.Style.Bold)
+			require.Equal(t, nameStyle.Foreground, flag.Style.Foreground)
+			require.Equal(t, nameStyle.HasForegroundRGB, flag.Style.HasForegroundRGB)
+			require.Equal(t, nameStyle.ForegroundRGB, flag.Style.ForegroundRGB)
+			require.Equal(t, surface.BackgroundRGB, flag.Style.BackgroundRGB)
 		})
 	}
 }

@@ -136,7 +136,11 @@ func drawTopBarActivity(row []renderer.Cell, status statusSnapshot, frame int, t
 		}
 		if w.marked {
 			writeStatusText(row, &x, " ", baseStyle)
-			markStyle := themeui.PulseDone(baseStyle, styles.Accent, 1)
+			markStyle := baseStyle
+			markStyle.Foreground = nameStyle.Foreground
+			markStyle.HasForegroundRGB = nameStyle.HasForegroundRGB
+			markStyle.ForegroundRGB = nameStyle.ForegroundRGB
+			markStyle.Bold = true
 			writeStatusCell(row, &x, glyphs.OrNerd().Mark, markStyle)
 		}
 		writeStatusText(row, &x, label.text[label.nameLen:], titleStyle)
@@ -150,7 +154,7 @@ func drawStatusBarState(row []renderer.Cell, state barState, styles themeui.Styl
 	x := 0
 	rightText := composeBottomRightText(state.bottomRight, state.statusFeedback)
 	writeStatusText(row, &x, " "+state.status.session+" ", styles.SurfaceActive)
-	cell := sessionCellPaint{frame: state.attentionFrame, tick: state.animTick, spinner: state.spinner, glyphs: state.glyphs, done: styles.AgentDone, accent: styles.Accent, reduced: styles.Reduced}
+	cell := sessionCellPaint{frame: state.attentionFrame, tick: state.animTick, spinner: state.spinner, glyphs: state.glyphs, done: styles.AgentDone, reduced: styles.Reduced}
 	if state.rankedRecent != nil {
 		for _, sess := range fitRankedRecent(state.rankedRecent, len(row), x, rightText) {
 			style := styles.SurfaceInactive // contextual ranks deliberately do not fade.
@@ -194,7 +198,6 @@ type sessionCellPaint struct {
 	glyphs  ui.GlyphSet
 	// done is the agent Done color (themeui.Styles.AgentDone).
 	done    renderer.Style
-	accent  renderer.Style
 	reduced bool
 }
 
@@ -248,7 +251,9 @@ func writeSessionCell(row []renderer.Cell, x *int, activity statusActivity, styl
 func writeSessionMark(row []renderer.Cell, x *int, marked bool, style renderer.Style, cell sessionCellPaint) {
 	if marked {
 		writeStatusText(row, x, " ", style)
-		writeStatusCell(row, x, cell.glyphs.OrNerd().Mark, themeui.PulseDone(style, cell.accent, 1))
+		markStyle := style
+		markStyle.Bold = true
+		writeStatusCell(row, x, cell.glyphs.OrNerd().Mark, markStyle)
 	}
 }
 
