@@ -54,7 +54,7 @@ func TestGlyphSetDoneGlyph(t *testing.T) {
 
 func TestGlyphSetsAreOneCell(t *testing.T) {
 	for _, set := range []GlyphSet{NerdGlyphs(), UnicodeGlyphs(), ASCIIGlyphs()} {
-		runes := append([]rune{set.Attention, set.Done, set.Mark}, set.Spinner...)
+		runes := append([]rune{set.Attention, set.Done, set.Mark, set.Swatch, set.SwatchNone}, set.Spinner...)
 		for _, r := range runes {
 			if vt.RuneWidth(r) != 1 {
 				t.Errorf("set %d: %q is %d cells", set.Mode, r, vt.RuneWidth(r))
@@ -64,7 +64,7 @@ func TestGlyphSetsAreOneCell(t *testing.T) {
 	if got := (GlyphSet{}).OrNerd().Mode; got != domain.GlyphsNerd {
 		t.Errorf("zero set resolves to %d, want nerd", got)
 	}
-	for _, r := range string(ASCIIGlyphs().Attention) + string(ASCIIGlyphs().Done) + string(ASCIIGlyphs().Mark) + string(ASCIIGlyphs().Spinner) {
+	for _, r := range string(ASCIIGlyphs().Attention) + string(ASCIIGlyphs().Done) + string(ASCIIGlyphs().Mark) + string(ASCIIGlyphs().Swatch) + string(ASCIIGlyphs().SwatchNone) + string(ASCIIGlyphs().Spinner) {
 		if r > 0x7e {
 			t.Errorf("ascii set holds %q", r)
 		}

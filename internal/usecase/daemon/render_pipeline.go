@@ -418,7 +418,11 @@ func captureOverlayLayers(state *capturedRenderState, snap *overlayRenderSnapsho
 		if styles.Reduced {
 			selection = styles.SurfaceActive
 		}
-		o.prompt.inner = snap.promptModel.RenderStyled(rectSize(presentation.Inner), prompt.RenderStyles{Base: styles.PromptBase, Selection: selection, Choices: markSwatches(styles)})
+		promptStyles := prompt.RenderStyles{Base: styles.PromptBase, Selection: selection}
+		if snap.promptModel.HasChoices() {
+			promptStyles.Choices = markSwatches(styles)
+		}
+		o.prompt.inner = snap.promptModel.RenderStyled(rectSize(presentation.Inner), promptStyles)
 		o.prompt.caretCol, o.prompt.hasCaret = snap.promptModel.Caret(rectSize(presentation.Inner))
 	}
 }

@@ -6,9 +6,9 @@ import (
 )
 
 // withMarkColors resolves every mark color to a foreground-only style: the
-// terminal palette RGB when known, else the indexed slot. The terminal
-// background is kept so MarkFlag can fade like MRUFade.
-func withMarkColors(s Styles, t Theme) Styles {
+// terminal palette RGB when known, else the indexed slot. fade records
+// whether MRU entry text is faded, which MarkFlag mirrors.
+func withMarkColors(s Styles, t Theme, fade bool) Styles {
 	for c := domain.MarkColorRed; c < domain.MarkColorCount; c++ {
 		slot := c.Slot()
 		if rgb, ok := t.PaletteColor(slot); ok {
@@ -19,7 +19,7 @@ func withMarkColors(s Styles, t Theme) Styles {
 		style.Foreground = slot
 		s.markColors[c] = style
 	}
-	s.markBG, s.markHasBG = t.Background, t.HasBG
+	s.markFade = fade
 	return s
 }
 
@@ -28,8 +28,9 @@ func hasForeground(s renderer.Style) bool { return s.HasForegroundRGB || s.Foreg
 // MarkFlag returns the style of a tab mark flag drawn next to an entry's name.
 // None, monochrome and inverse entries keep the entry colors. In RGB mode a
 // color that lacks contrast against the entry background falls back to the
-// entry foreground (checked before fading). Faded MRU entries fade the flag by
-// the same amount as MRUFade.
+// entry foreground (checked before fading). Faded MRU entries fade the flag
+// like their text (see MRUStyle): dimText toward the entry background by
+// mruTextDim, only for counts MRUStyle caches and only on the ramp path.
 func (s Styles) MarkFlag(entry renderer.Style, c domain.MarkColor, mruIndex, mruCount int) renderer.Style {
 	entry.Bold = true
 	if !c.Valid() || c == domain.MarkColorNone || entry.Inverse {
@@ -43,9 +44,8 @@ func (s Styles) MarkFlag(entry renderer.Style, c domain.MarkColor, mruIndex, mru
 		if entry.HasBackgroundRGB && ContrastRatio(color.ForegroundRGB, entry.BackgroundRGB) < accentContrastMin {
 			return entry
 		}
-		if mruCount > 1 && entry.HasBackgroundRGB && s.markHasBG {
-			amount := (float64(mruIndex) / float64(mruCount-1)) * 0.6
-			color.ForegroundRGB = Blend(color.ForegroundRGB, s.markBG, amount)
+		if s.markFade && mruCount > 1 && mruCount <= len(s.mruStyles) && entry.HasBackgroundRGB {
+			color.ForegroundRGB = dimText(color.ForegroundRGB, entry.BackgroundRGB, mruTextDim(mruIndex, mruCount))
 		}
 	}
 	entry.Foreground = color.Foreground

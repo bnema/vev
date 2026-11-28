@@ -27,7 +27,6 @@ func TestMarkFlag(t *testing.T) {
 	}
 	dark := renderer.RGB{R: 0x20, G: 0x20, B: 0x20}
 	light := renderer.RGB{R: 0xe0, G: 0xe0, B: 0xe0}
-	termBG := rampTheme(false).Background
 	base := entry(light, dark)
 	inverse := base
 	inverse.Inverse = true
@@ -52,8 +51,6 @@ func TestMarkFlag(t *testing.T) {
 		{name: "monochrome keeps entry", theme: palette(1 << 1), mode: terminalcap.Monochrome, entry: mono, color: domain.MarkColorRed, count: 1, wantSlot: -1},
 		{name: "inverse entry keeps entry", theme: palette(1 << 1), mode: terminalcap.TrueColor, entry: inverse, color: domain.MarkColorRed, count: 1, wantRGB: true, wantFG: light},
 		{name: "low contrast keeps entry fg", theme: palette(1 << 6), mode: terminalcap.TrueColor, entry: entry(light, cyan), color: domain.MarkColorCyan, count: 1, wantRGB: true, wantFG: light},
-		{name: "oldest MRU entry fades 60 percent", theme: palette(1 << 1), mode: terminalcap.TrueColor, entry: base, color: domain.MarkColorRed, index: 4, count: 5, wantRGB: true, wantFG: Blend(red, termBG, 0.6)},
-		{name: "middle MRU entry fades proportionally", theme: palette(1 << 1), mode: terminalcap.TrueColor, entry: base, color: domain.MarkColorRed, index: 1, count: 3, wantRGB: true, wantFG: Blend(red, termBG, 0.3)},
 		{name: "none keeps entry", theme: palette(1 << 1), mode: terminalcap.TrueColor, entry: base, color: domain.MarkColorNone, count: 1, wantRGB: true, wantFG: light},
 	}
 	for _, tt := range tests {
@@ -109,6 +106,47 @@ func TestMarkSwatch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			require.Equal(t, tt.want(tt.styles), tt.styles.MarkSwatch(tt.color))
+		})
+	}
+}
+
+func TestMarkFlagFadesLikeMRUEntries(t *testing.T) {
+	red := renderer.RGB{R: 0xff, G: 0xa0, B: 0xa0}
+	th := rampTheme(false)
+	th.Palette[1], th.Palette[4] = red, renderer.RGB{R: 0x40, G: 0x80, B: 0xff}
+	th.PaletteKnown = 1<<1 | 1<<4
+	ramp := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}).Styles
+	neutral := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 9}).Styles
+	require.True(t, ramp.markFade)
+	require.False(t, neutral.markFade)
+
+	tests := []struct {
+		name       string
+		styles     Styles
+		idx, count int
+		fade       bool
+	}{
+		{"newest of three", ramp, 0, 3, false},
+		{"middle of three", ramp, 1, 3, true},
+		{"oldest of three", ramp, 2, 3, true},
+		{"single entry", ramp, 0, 1, false},
+		{"oldest of nine", ramp, 8, 9, true},
+		{"beyond cached counts is unfaded", ramp, 9, 10, false},
+		{"no fade count zero", ramp, 0, 0, false},
+		{"neutral path is unfaded", neutral, 2, 3, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entry := tt.styles.MRUStyle(tt.idx, tt.count)
+			got := tt.styles.MarkFlag(entry, domain.MarkColorRed, tt.idx, tt.count)
+			want := red
+			if tt.fade {
+				want = dimText(red, entry.BackgroundRGB, mruTextDim(tt.idx, tt.count))
+				require.NotEqual(t, red, want, "fade must change the color")
+			}
+			require.True(t, got.HasForegroundRGB)
+			require.Equal(t, want, got.ForegroundRGB)
+			require.Equal(t, entry.BackgroundRGB, got.BackgroundRGB)
 		})
 	}
 }

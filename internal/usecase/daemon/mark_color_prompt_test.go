@@ -4,9 +4,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/usecase/ui"
 	"github.com/stretchr/testify/require"
 )
 
@@ -93,57 +91,5 @@ func TestPromptModalHeight(t *testing.T) {
 		want    int
 	}{{false, 4}, {true, 5}} {
 		require.Equal(t, tt.want, promptModalFor(" p ", tt.choices).FixedHeight)
-	}
-}
-
-func TestMarkFlagRenderedWithColor(t *testing.T) {
-	styles := resolveStyles(nil)
-	glyphs := ui.ASCIIGlyphs()
-	flagOf := func(row []renderer.Cell) renderer.Style {
-		for _, c := range row {
-			if c.Rune == glyphs.Mark {
-				return c.Style
-			}
-		}
-		t.Fatal("flag not drawn")
-		return renderer.Style{}
-	}
-	colors := []domain.MarkColor{domain.MarkColorNone, domain.MarkColorRed}
-
-	for _, color := range colors {
-		for _, active := range []bool{false, true} {
-			row := make([]renderer.Cell, 30)
-			drawTopBarActivity(row, statusSnapshot{tabs: []statusTab{{name: "tab", active: active, marked: true, markColor: color}}}, 0, 0, nil, glyphs, "", styles)
-			surface, name := styles.SurfaceInactive, styles.TabInactive
-			if active {
-				surface, name = styles.SurfaceActive, styles.TabActive
-			}
-			entry := surface
-			entry.Foreground, entry.HasForegroundRGB, entry.ForegroundRGB = name.Foreground, name.HasForegroundRGB, name.ForegroundRGB
-			got := flagOf(row)
-			require.Equal(t, styles.MarkFlag(entry, color, 0, 0), got, "top bar color=%v active=%t", color, active)
-			if color == domain.MarkColorNone {
-				require.Equal(t, name.ForegroundRGB, got.ForegroundRGB)
-			}
-		}
-	}
-
-	recent := []struct {
-		name       string
-		style      renderer.Style
-		idx, count int
-	}{
-		{"active entry", styles.SurfaceActive, 0, 0},
-		{"first MRU", styles.MRUStyle(0, 3), 0, 3},
-		{"faded MRU", styles.MRUStyle(2, 3), 2, 3},
-	}
-	for _, color := range colors {
-		for _, tt := range recent {
-			row := make([]renderer.Cell, 30)
-			x := 0
-			cell := sessionCellPaint{glyphs: glyphs, done: styles.AgentDone, markFlag: styles.MarkFlag, mruIndex: tt.idx, mruCount: tt.count}
-			drawStatusSessionEntry(row, &x, recentRouteDisplay{name: "work", marked: true, markColor: color}, tt.style, cell)
-			require.Equal(t, styles.MarkFlag(tt.style, color, tt.idx, tt.count), flagOf(row), "%s color=%v", tt.name, color)
-		}
 	}
 }

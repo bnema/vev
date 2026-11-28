@@ -153,7 +153,7 @@ func drawStatusBarState(row []renderer.Cell, state barState, styles themeui.Styl
 	x := 0
 	rightText := composeBottomRightText(state.bottomRight, state.statusFeedback)
 	writeStatusText(row, &x, " "+state.status.session+" ", styles.SurfaceActive)
-	cell := sessionCellPaint{frame: state.attentionFrame, tick: state.animTick, spinner: state.spinner, glyphs: state.glyphs, done: styles.AgentDone, reduced: styles.Reduced, markFlag: styles.MarkFlag}
+	cell := sessionCellPaint{frame: state.attentionFrame, tick: state.animTick, spinner: state.spinner, glyphs: state.glyphs, done: styles.AgentDone, reduced: styles.Reduced, styles: &styles}
 	if state.rankedRecent != nil {
 		for _, sess := range fitRankedRecent(state.rankedRecent, len(row), x, rightText) {
 			style := styles.SurfaceInactive // contextual ranks deliberately do not fade.
@@ -200,9 +200,9 @@ type sessionCellPaint struct {
 	// done is the agent Done color (themeui.Styles.AgentDone).
 	done    renderer.Style
 	reduced bool
-	// markFlag styles a mark flag (themeui.Styles.MarkFlag); nil keeps the
-	// entry style. mruIndex/mruCount locate a faded MRU entry (0, 0: no fade).
-	markFlag           func(entry renderer.Style, c domain.MarkColor, mruIndex, mruCount int) renderer.Style
+	// styles styles mark flags. mruIndex/mruCount locate a faded MRU entry
+	// (0, 0: no fade).
+	styles             *themeui.Styles
 	mruIndex, mruCount int
 }
 
@@ -256,12 +256,7 @@ func writeSessionCell(row []renderer.Cell, x *int, activity statusActivity, styl
 func writeSessionMark(row []renderer.Cell, x *int, marked bool, color domain.MarkColor, style renderer.Style, cell sessionCellPaint) {
 	if marked {
 		writeStatusText(row, x, " ", style)
-		markStyle := style
-		markStyle.Bold = true
-		if cell.markFlag != nil {
-			markStyle = cell.markFlag(style, color, cell.mruIndex, cell.mruCount)
-		}
-		writeStatusCell(row, x, cell.glyphs.OrNerd().Mark, markStyle)
+		writeStatusCell(row, x, cell.glyphs.OrNerd().Mark, cell.styles.MarkFlag(style, color, cell.mruIndex, cell.mruCount))
 	}
 }
 
