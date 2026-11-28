@@ -175,7 +175,7 @@ With `agents.activity = on` (default), vev detects agent CLIs running in a pane 
 | `jump` | `⢄ ⢂ ⢁ ⡁ ⡈ ⡐ ⡠` |
 | `minidot` | `⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏` |
 | `dot` | `⣾ ⣽ ⣻ ⢿ ⡿ ⣟ ⣯ ⣷` |
-| `line` | `\| / - \` |
+| `line` | `\| / - \` | `#` `.` |
 | `hamburger` | `☱ ☲ ☴ ☲` |
 | `star` | `✶ ✸ ✹ ✺ ✹ ✷` |
 | `off` | no spinner; the bell and bell-check still show |
@@ -184,9 +184,11 @@ Custom frames take 2–32 frames, each one character exactly one cell wide, for 
 
 ## Tab marks
 
-Alt+m marks the current tab and asks for an optional note: Enter saves, Escape cancels. Alt+m on a marked tab removes the mark. Use `EMN` in the palette to edit or clear its note.
+Alt+m marks the current tab and asks for an optional note and color: Tab and Shift+Tab cycle the color row, Enter saves, Escape cancels. Alt+m on a marked tab removes the mark. Use `EMN` in the palette to edit its note or color.
 
-The mark has its own cell beside activity on the tab and the session's recent entry in the bottom bar, and appears in pickers and the palette. `vev ls` adds `marked` to STATE and a `"marked"` boolean to JSON. Arriving on a marked tab shows its non-empty note once, only to that attachment.
+The first color, `theme color`, is the default: the flag follows the entry's title color. The others are the terminal's ANSI red, green, yellow, blue, magenta, and cyan, so they render on truecolor, 256-color, 16-color, and Linux console terminals; the selected color's name is shown beside the row, and monochrome terminals draw every flag in the title color. A color that lacks contrast with its entry's background falls back to the title color.
+
+The mark has its own cell beside activity on the tab and the session's recent entry in the bottom bar, and appears uncolored in pickers and the palette. A session's recent entry uses the color of its most recently marked colored tab. `vev ls` adds `marked` and the color name to STATE, and a `"marked"` boolean and a `"mark_color"` string (omitted when uncolored) to JSON. Arriving on a marked tab shows its non-empty note once, only to that attachment.
 
 Alt+M jumps to the oldest marked tab, then cycles across this daemon's sessions, independently of `jump-attention`. Marks are kept in memory only and are lost when the daemon restarts. Remote session entries do not show marks.
 
@@ -194,10 +196,10 @@ Alt+M jumps to the oldest marked tab, then cycles across this daemon's sessions,
 
 `ui.glyphs` selects the glyphs of the attention bell, the Done bell-check, the mark, and the default spinner in the bars and pickers. Every glyph is one cell wide.
 
-| Value | Bell | Done | Mark | Spinner |
-|---|---|---|---|---|
-| `nerd` | Nerd Font bell | Nerd Font bell-check `nf-md-bell_check` (U+F11E5) | Nerd Font flag `nf-md-flag` (U+F023B) | `circle` |
-| `unicode` | `•` | `✓` | `⚑` | `◐ ◓ ◑ ◒` |
+| Value | Bell | Done | Mark | Spinner | Color swatch |
+|---|---|---|---|---|---|
+| `nerd` | Nerd Font bell | Nerd Font bell-check `nf-md-bell_check` (U+F11E5) | Nerd Font flag `nf-md-flag` (U+F023B) | `circle` | `■` `·` |
+| `unicode` | `•` | `✓` | `⚑` | `◐ ◓ ◑ ◒` | `■` `·` |
 | `ascii` | `!` | `*` | `#` | `\| / - \` |
 
 - `auto` (default) uses `ascii` on the Linux console and other limited terminals (`TERM` of `linux`, `ansi`, `cons25`, `dumb`, `vt` followed by a digit such as `vt100`, or a monochrome name) and `nerd` everywhere else.
