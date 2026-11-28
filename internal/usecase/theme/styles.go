@@ -145,6 +145,12 @@ type Styles struct {
 	// can display. They keep OKLab interpolation out of render paths.
 	mruStyles [9][9]renderer.Style
 
+	// markColors are foreground-only mark flag colors indexed by MarkColor;
+	// markBG is the terminal background that MarkFlag fades toward.
+	markColors [domain.MarkColorCount]renderer.Style
+	markBG     renderer.RGB
+	markHasBG  bool
+
 	SurfaceBar      renderer.Style
 	SurfaceInactive renderer.Style
 	SurfaceRecent   renderer.Style

@@ -121,6 +121,9 @@ func reducedStyles(accentSlot int, mono bool) Styles {
 	s.PickerName = plain
 	s.PickerSelectionName = active
 	s.PickerSelectionMuted = selectionMuted
+	for c := range s.markColors {
+		s.markColors[c] = withFG(plain, domain.MarkColor(c).Slot()) // plain in monochrome
+	}
 	for count := range s.mruStyles {
 		for index := 0; index <= count; index++ {
 			s.mruStyles[count][index] = plain

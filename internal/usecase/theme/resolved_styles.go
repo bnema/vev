@@ -65,7 +65,7 @@ func stylesFromRamp(t Theme, accent Accent, ramp Ramp) Styles {
 		SearchSelection: EmphasisStyle(ramp.SurfaceActive, t),
 		AgentDone:       agentDoneStyle(t, ramp.SurfaceBar),
 	}
-	return withMRUStyles(withLegacyAliases(styles, t), ramp)
+	return withMarkColors(withMRUStyles(withLegacyAliases(styles, t), ramp), t)
 }
 
 func overlaySecondaryText(t Theme) renderer.Style {
@@ -190,7 +190,7 @@ func neutralStyles(t Theme) Styles {
 			}
 		}
 	}
-	return styles
+	return withMarkColors(styles, t)
 }
 
 func withMRUStyles(styles Styles, ramp Ramp) Styles {
