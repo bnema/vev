@@ -6,7 +6,7 @@ require (
 	bnema.dev/vev-vt v0.9.0
 	github.com/bnema/kvconf v0.1.2
 	github.com/coder/websocket v1.8.15
-	github.com/quic-go/quic-go v0.65.0
+	github.com/quic-go/quic-go v0.66.0
 	github.com/rivo/uniseg v0.4.7
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/sys v0.50.0
