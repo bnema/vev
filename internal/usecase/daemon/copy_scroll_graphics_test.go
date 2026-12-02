@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"regexp"
+	"strconv"
 	"testing"
 	"testing/synctest"
 
@@ -43,24 +44,33 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			// The performance fixture starts the snapshot encode worker.
 			synctest.Test(t, func(t *testing.T) {
+				// newStubClock is a generated mock whose nil timer channel runs
+				// coordinator work inline; it is set before the coordinator exists.
+				d, sess, ac, sends := newManualSessionWithPTYs(t, newQuietPTY(t))
 				size := domain.Size{Cols: 80, Rows: 24}
-				f := newPerformanceFixture(t, performanceConfig{size: size, panes: 1, historyRows: 100})
-				// Its clock is an allocation-budget double; this test needs no
-				// budget, so it uses the generated mock. The mock timer's nil
-				// channel still runs coordinator work inline.
-				f.d.clock = newStubClock(t)
-				tr, sends := newCapturingTransport(t)
-				f.ac.tr = tr
-				f.ac.terminalCapabilities = terminalcap.Capabilities{KittyGraphics: true}
-				f.ac.output.graphicsOutput = newGraphicsOutputState()
+				ac.geometry.Size = size
+				ac.terminalCapabilities = terminalcap.Capabilities{KittyGraphics: true}
+				ac.output.graphicsOutput = newGraphicsOutputState()
+				tb := testAttachmentTab(sess)
+				tb.mu.Lock()
+				tb.size = tabSize(size)
+				tb.bumpLayoutGenerationLocked()
+				tb.mu.Unlock()
+				_, _ = sess.geometry.applyTabLayoutTransaction(d, sess, tb)
+				d.attachCoordinator(sess, nil, ac, true)
 
-				p := f.activePane
+				tb.mu.Lock()
+				p := tb.focusedPane()
+				tb.mu.Unlock()
 				p.mu.Lock()
 				cols, rows := p.screen.Columns(), p.screen.Rows()
 				p.screen.SetGeometry(vt.Geometry{Cols: cols, Rows: rows, PixelWidth: cols * cellWidth, PixelHeight: rows * cellHeight})
-				// A 2x2-cell image a few rows above the bottom of the live screen.
+				// History to scroll into, then a 2x2-cell image a few rows above the
+				// bottom of the live screen.
+				for row := range 60 {
+					p.screen.Write([]byte("history " + strconv.Itoa(row) + "\r\n"))
+				}
 				writePaneScreenLocked(p, []byte("\x1b[18;1H\x1b_Ga=T,f=24,s=1,v=1,c=2,r=2,C=1;AAAA\x1b\\\x1b[1;1H"))
 				p.mu.Unlock()
 
@@ -90,7 +100,7 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 							}
 						default:
 							require.NotNil(t, last, "the step must emit a state-bearing Output frame")
-							require.True(t, f.ac.ackOutputState(epoch, *last), "the replayed frame must be acknowledgeable")
+							require.True(t, ac.ackOutputState(epoch, *last), "the replayed frame must be acknowledgeable")
 							return replay
 						}
 					}
@@ -102,21 +112,21 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 					return placements[0].Destination()
 				}
 
-				f.d.enterCopyMode(f.sess, f.ac)
+				d.enterCopyMode(sess, ac)
 				flush()
 				// Pane row 18 (index 17) lands on outer row index 18, below the tab bar.
 				start := destination("entry")
 				require.Equal(t, graphics.PixelRect{Y: 18 * cellHeight, Width: 2 * cellWidth, Height: 2 * cellHeight}, start, "copy mode entry keeps the live position")
 				if test.selection {
-					f.ac.overlays.copyMu.Lock()
-					started := f.ac.overlays.copyMode.StartCharacterSelection(scopy.Pos{Row: f.ac.overlays.copyMode.Cursor().Row})
-					f.ac.overlays.copyMu.Unlock()
+					ac.overlays.copyMu.Lock()
+					started := ac.overlays.copyMode.StartCharacterSelection(scopy.Pos{Row: ac.overlays.copyMode.Cursor().Row})
+					ac.overlays.copyMu.Unlock()
 					require.True(t, started)
 				}
 				// Up three rows, then back down one; the last step stays in copy mode.
 				offset := 0
 				for i, delta := range []int{-1, -1, -1, 1} {
-					f.d.copyWheel(f.sess, f.ac, delta)
+					d.copyWheel(sess, ac, delta)
 					replay := flush()
 					offset -= delta
 					step := "step " + string(rune('0'+i))

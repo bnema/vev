@@ -1214,12 +1214,15 @@ var kittyTestIDs = regexp.MustCompile(`(?:^|,)([ip])=(\d+)`)
 // splitGraphicsDeleteTestFrame separates a graphics frame into its placement
 // deletes and every other record, each in frame order, and counts the puts.
 // It also checks the frame order: an ID must be deleted before this frame
-// uploads or puts it again, or the delete would remove the new object.
-func splitGraphicsDeleteTestFrame(t *testing.T, data []byte) (deletes, rest []byte, puts int) {
+// puts it again, or the delete would remove the new object. With leading,
+// every delete must also come before the first upload or put, so a replay
+// cleans up before it can recycle IDs.
+func splitGraphicsDeleteTestFrame(t *testing.T, data []byte, leading bool) (deletes, rest []byte, puts int) {
 	t.Helper()
 	matches := kittyTestRecord.FindAllSubmatchIndex(data, -1)
 	covered := 0
 	reused := map[string]bool{}
+	created := false
 	for _, m := range matches {
 		require.Equal(t, covered, m[0], "frame must be only Kitty records")
 		covered = m[1]
@@ -1227,17 +1230,22 @@ func splitGraphicsDeleteTestFrame(t *testing.T, data []byte) (deletes, rest []by
 		ids := kittyTestIDs.FindAllStringSubmatch(header, -1)
 		switch {
 		case placementDeleteRecord.MatchString(header + ";"):
+			require.False(t, leading && created, "replay placement deletes must precede every upload and put")
 			for _, id := range ids {
 				require.False(t, id[1] == "p" && reused["p"+id[2]], "placement %s is deleted after this frame put it again", id[2])
 			}
 			deletes = append(deletes, record...)
 		case strings.HasPrefix(header, "a=p,"):
+			created = true
 			puts++
 			for _, id := range ids {
 				reused[id[1]+id[2]] = true
 			}
 			rest = append(rest, record...)
 		default:
+			if strings.HasPrefix(header, "a=t,") {
+				created = true
+			}
 			rest = append(rest, record...)
 		}
 	}
@@ -1330,7 +1338,7 @@ func TestGraphicsOutputPlacementDeletesMatchOuterTerminal(t *testing.T) {
 				// each image, and either alone would drop an old placement. So
 				// only the deletes may remove the old placements here, leaving
 				// exactly the placements this frame does not put again.
-				deletes, rest, puts := splitGraphicsDeleteTestFrame(t, prepared.data)
+				deletes, rest, puts := splitGraphicsDeleteTestFrame(t, prepared.data, s.reset)
 				outer.Write(deletes)
 				if !unsynced || s.reset {
 					kept := graphicsDeleteTestDestinations(outer)
