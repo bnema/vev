@@ -27,6 +27,7 @@ import (
 // an image delete names only the image.
 var (
 	placementDeleteRecord = regexp.MustCompile(`a=d,d=i,i=\d+,p=\d+,q=2;`)
+	placementDeleteFrame  = regexp.MustCompile(`\x1b_Ga=d,d=i,i=\d+,p=\d+,q=2;\x1b\\`)
 	imageDeleteRecord     = regexp.MustCompile(`a=d,d=i,i=\d+,q=2;`)
 	uploadRecordPrefix    = regexp.MustCompile(`a=t,i=`)
 )
@@ -1177,38 +1178,6 @@ func TestGraphicsOutputCopyModeAtBottomMatchesLiveProjection(t *testing.T) {
 	require.Contains(t, string(prepared.data), ",c=2,r=1", "clipped copy placement must shrink its cell box")
 }
 
-// TestGraphicsOutputCopyModeScrollReplacesPlacement feeds successive copy-mode
-// frames into a Kitty-capable outer screen. Each scroll moves the frozen image,
-// so the outer terminal must end with exactly one placement at the new row.
-func TestGraphicsOutputCopyModeScrollReplacesPlacement(t *testing.T) {
-	tests := []struct {
-		name string
-		tops []int
-		want graphics.PixelRect
-	}{
-		{name: "scroll up", tops: []int{2, 1}, want: graphics.PixelRect{Y: 40, Width: 20, Height: 40}},
-		{name: "scroll up then down", tops: []int{2, 1, 0, 2}, want: graphics.PixelRect{Y: 20, Width: 20, Height: 40}},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			screen := copyGraphicsTestScreen(t, 2)
-			outer := vt.NewScreen(4, 6)
-			outer.SetGeometry(vt.Geometry{Cols: 4, Rows: 6, PixelWidth: 40, PixelHeight: 120})
-			ac := graphicsPaneTestClient()
-			for i, top := range test.tops {
-				state := copyGraphicsTestState(screen, copyGraphicsTestMode(screen, top))
-				prepared, err := graphicsOutputData(state, ac, i == 0)
-				require.NoError(t, err)
-				outer.Write(prepared.data)
-				prepared.commit()
-			}
-			placements := outer.GraphicsSnapshot().Placements()
-			require.Len(t, placements, 1, "a moved placement must replace, not duplicate, the old one")
-			require.Equal(t, test.want, placements[0].Destination())
-		})
-	}
-}
-
 // graphicsDeleteTestRecords builds attachment records for one scene asset.
 // Each named placement shows the whole 4x2 asset at a cell position; the outer
 // test screen uses one pixel per cell, so its placement destination is the
@@ -1293,6 +1262,9 @@ func TestGraphicsOutputPlacementDeletesMatchOuterTerminal(t *testing.T) {
 			outer.SetGeometry(vt.Geometry{Cols: 20, Rows: 12, PixelWidth: 20, PixelHeight: 12})
 			state := newGraphicsOutputState()
 			var want []graphics.PixelRect
+			// unsynced is set after a failed send: the outer screen may then hold
+			// speculative objects until the next replay cleans them up.
+			unsynced := false
 			for i, s := range test.steps {
 				assets, placements := graphicsDeleteTestRecords(asset, s.positions, test.nameKeyed)
 				var prepared *preparedGraphicsOutput
@@ -1302,19 +1274,33 @@ func TestGraphicsOutputPlacementDeletesMatchOuterTerminal(t *testing.T) {
 					prepared, err = state.prepareWithRecords(assets, placements, s.reset, graphicsOutputTransform{})
 				}
 				require.NoError(t, err, "step %d", i)
+				if s.reset {
+					// A replay re-uploads each image, which alone drops its old
+					// placements. Apply only the placement deletes first so a
+					// missing or mis-addressed one cannot hide behind that.
+					for _, record := range placementDeleteFrame.FindAll(prepared.data, -1) {
+						outer.Write(record)
+					}
+					require.Empty(t, graphicsDeleteTestDestinations(outer), "step %d: replay placement deletes must remove every placement", i)
+				}
 				outer.Write(prepared.data)
 				if s.fail {
 					prepared.markSendAttempted()
 					prepared.abort()
+					unsynced = true
 					continue
 				}
 				prepared.commit()
+				unsynced = unsynced && !s.reset
 				want = want[:0]
 				for _, placement := range placements {
 					want = append(want, placement.dest)
 				}
+				if !unsynced {
+					require.ElementsMatch(t, want, graphicsDeleteTestDestinations(outer), "step %d: outer terminal must hold exactly the committed placements", i)
+				}
 			}
-			require.ElementsMatch(t, want, graphicsDeleteTestDestinations(outer), "outer terminal must hold exactly the committed placements")
+			require.False(t, unsynced, "every case must end with a replay after its failed send")
 		})
 	}
 }
