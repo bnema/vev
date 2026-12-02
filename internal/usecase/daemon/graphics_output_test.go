@@ -1209,6 +1209,116 @@ func TestGraphicsOutputCopyModeScrollReplacesPlacement(t *testing.T) {
 	}
 }
 
+// graphicsDeleteTestRecords builds attachment records for one scene asset.
+// Each named placement shows the whole 4x2 asset at a cell position; the outer
+// test screen uses one pixel per cell, so its placement destination is the
+// same rectangle. Position-keyed records replace a moved placement under a new
+// key; name-keyed ones re-place it under the same key.
+func graphicsDeleteTestRecords(asset graphics.AssetView, positions map[string][2]int64, nameKeyed bool) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
+	assets := map[string]graphics.AssetView{"asset": asset}
+	placements := make(map[string]graphicsOutputPlacement, len(positions))
+	for name, at := range positions {
+		dest := graphics.PixelRect{X: at[0], Y: at[1], Width: 4, Height: 2}
+		key := name
+		if !nameKeyed {
+			key += "@" + strconv.FormatInt(at[0], 10) + "," + strconv.FormatInt(at[1], 10)
+		}
+		placements[key] = graphicsOutputPlacement{asset: "asset", source: graphics.PixelRect{Width: 4, Height: 2}, dest: dest}
+	}
+	return assets, placements
+}
+
+func graphicsDeleteTestDestinations(screen *vt.Screen) []graphics.PixelRect {
+	out := []graphics.PixelRect{}
+	for _, placement := range screen.GraphicsSnapshot().Placements() {
+		out = append(out, placement.Destination())
+	}
+	return out
+}
+
+// TestGraphicsOutputPlacementDeletesMatchOuterTerminal replays attachment
+// output into a Kitty-capable outer screen. Each step either reaches the
+// terminal and commits, or reaches it and fails (the terminal may have
+// consumed it, so the IDs become pending). After the last step the outer
+// screen must hold exactly the wanted placements: a stale or mis-addressed
+// delete leaves an extra one behind or removes a sibling.
+func TestGraphicsOutputPlacementDeletesMatchOuterTerminal(t *testing.T) {
+	type step struct {
+		positions map[string][2]int64
+		reset     bool
+		recycle   bool
+		fail      bool
+	}
+	tests := []struct {
+		name      string
+		nameKeyed bool
+		steps     []step
+	}{
+		{name: "re-placing one placement under its key keeps its sibling", nameKeyed: true, steps: []step{
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 4}}, reset: true},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 6}}},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 8}}},
+		}},
+		{name: "moving one placement keeps its sibling", steps: []step{
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 4}}, reset: true},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 6}}},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 8}}},
+		}},
+		{name: "failed send of a new placement on a committed image", steps: []step{
+			{positions: map[string][2]int64{"a": {0, 0}}, reset: true},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 4}}, fail: true},
+			{positions: map[string][2]int64{"a": {0, 2}}, reset: true},
+		}},
+		{name: "failed send of a move then incremental frame and replay", steps: []step{
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 4}}, reset: true},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 6}}, fail: true},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 8}}},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 8}}, reset: true},
+		}},
+		{name: "replay that recycles IDs", steps: []step{
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 4}}, reset: true},
+			{positions: map[string][2]int64{"a": {0, 0}, "b": {0, 6}}, fail: true},
+			{positions: map[string][2]int64{"a": {0, 2}, "b": {0, 8}}, reset: true, recycle: true},
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			scene := graphics.NewScene(graphics.Limits{})
+			id, err := scene.AddAsset(graphics.AssetBlob{Encoded: bytes.Repeat([]byte{0xff}, 4*2*4), Format: graphics.AssetFormatRGBA, Width: 4, Height: 2})
+			require.NoError(t, err)
+			asset, ok := scene.Snapshot().Asset(id)
+			require.True(t, ok)
+
+			outer := vt.NewScreen(20, 12)
+			outer.SetGeometry(vt.Geometry{Cols: 20, Rows: 12, PixelWidth: 20, PixelHeight: 12})
+			state := newGraphicsOutputState()
+			var want []graphics.PixelRect
+			for i, s := range test.steps {
+				assets, placements := graphicsDeleteTestRecords(asset, s.positions, test.nameKeyed)
+				var prepared *preparedGraphicsOutput
+				if s.recycle {
+					prepared, err = state.prepareWithRecordsOnce(assets, placements, true, graphicsOutputTransform{}, true, maxGraphicsOutputBytes)
+				} else {
+					prepared, err = state.prepareWithRecords(assets, placements, s.reset, graphicsOutputTransform{})
+				}
+				require.NoError(t, err, "step %d", i)
+				outer.Write(prepared.data)
+				if s.fail {
+					prepared.markSendAttempted()
+					prepared.abort()
+					continue
+				}
+				prepared.commit()
+				want = want[:0]
+				for _, placement := range placements {
+					want = append(want, placement.dest)
+				}
+			}
+			require.ElementsMatch(t, want, graphicsDeleteTestDestinations(outer), "outer terminal must hold exactly the committed placements")
+		})
+	}
+}
+
 func TestGraphicsOutputCopyModeSuppression(t *testing.T) {
 	tests := []struct {
 		name   string
