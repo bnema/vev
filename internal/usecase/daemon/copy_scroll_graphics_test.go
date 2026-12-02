@@ -47,6 +47,10 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				size := domain.Size{Cols: 80, Rows: 24}
 				f := newPerformanceFixture(t, performanceConfig{size: size, panes: 1, historyRows: 100})
+				// Its clock is an allocation-budget double; this test needs no
+				// budget, so it uses the generated mock. The mock timer's nil
+				// channel still runs coordinator work inline.
+				f.d.clock = newStubClock(t)
 				tr, sends := newCapturingTransport(t)
 				f.ac.tr = tr
 				f.ac.terminalCapabilities = terminalcap.Capabilities{KittyGraphics: true}
@@ -63,7 +67,8 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 				outer := vt.NewScreen(size.Cols, size.Rows)
 				outer.SetGeometry(vt.Geometry{Cols: size.Cols, Rows: size.Rows, PixelWidth: size.Cols * cellWidth, PixelHeight: size.Rows * cellHeight})
 				// flush replays pending Output into the outer screen, then
-				// acknowledges exactly the last frame it replayed.
+				// acknowledges the last state-bearing frame it replayed. Ordered
+				// side effects carry no state (New == 0) and are not acknowledged.
 				flush := func() copyWheelReplay {
 					t.Helper()
 					synctest.Wait()
@@ -80,9 +85,11 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 							replay.scrolledRegion = replay.scrolledRegion || scrollRegionSequence.Match(output.Data)
 							replay.uploaded = replay.uploaded || kittyUploadSequence.Match(output.Data)
 							outer.Write(output.Data)
-							epoch, last = output.Epoch, &output.New
+							if output.New != 0 {
+								epoch, last = output.Epoch, &output.New
+							}
 						default:
-							require.NotNil(t, last, "the step must emit an Output frame")
+							require.NotNil(t, last, "the step must emit a state-bearing Output frame")
 							require.True(t, f.ac.ackOutputState(epoch, *last), "the replayed frame must be acknowledgeable")
 							return replay
 						}
@@ -97,7 +104,9 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 
 				f.d.enterCopyMode(f.sess, f.ac)
 				flush()
+				// Pane row 18 (index 17) lands on outer row index 18, below the tab bar.
 				start := destination("entry")
+				require.Equal(t, graphics.PixelRect{Y: 18 * cellHeight, Width: 2 * cellWidth, Height: 2 * cellHeight}, start, "copy mode entry keeps the live position")
 				if test.selection {
 					f.ac.overlays.copyMu.Lock()
 					started := f.ac.overlays.copyMode.StartCharacterSelection(scopy.Pos{Row: f.ac.overlays.copyMode.Cursor().Row})

@@ -27,7 +27,6 @@ import (
 // an image delete names only the image.
 var (
 	placementDeleteRecord = regexp.MustCompile(`a=d,d=i,i=\d+,p=\d+,q=2;`)
-	placementDeleteFrame  = regexp.MustCompile(`\x1b_Ga=d,d=i,i=\d+,p=\d+,q=2;\x1b\\`)
 	imageDeleteRecord     = regexp.MustCompile(`a=d,d=i,i=\d+,q=2;`)
 	uploadRecordPrefix    = regexp.MustCompile(`a=t,i=`)
 )
@@ -1205,6 +1204,47 @@ func graphicsDeleteTestDestinations(screen *vt.Screen) []graphics.PixelRect {
 	return out
 }
 
+// kittyTestRecord matches one relayed Kitty record, including the cursor
+// save/move/restore wrapping a placement put. Base64 payloads hold no ESC.
+var kittyTestRecord = regexp.MustCompile(`(?:\x1b7\x1b\[\d+;\d+H)?\x1b_G([^;\x1b]*);[^\x1b]*\x1b\\(?:\x1b8)?`)
+
+// kittyTestIDs reads the i= and p= keys of a Kitty record header.
+var kittyTestIDs = regexp.MustCompile(`(?:^|,)([ip])=(\d+)`)
+
+// splitGraphicsDeleteTestFrame separates a graphics frame into its placement
+// deletes and every other record, each in frame order, and counts the puts.
+// It also checks the frame order: an ID must be deleted before this frame
+// uploads or puts it again, or the delete would remove the new object.
+func splitGraphicsDeleteTestFrame(t *testing.T, data []byte) (deletes, rest []byte, puts int) {
+	t.Helper()
+	matches := kittyTestRecord.FindAllSubmatchIndex(data, -1)
+	covered := 0
+	reused := map[string]bool{}
+	for _, m := range matches {
+		require.Equal(t, covered, m[0], "frame must be only Kitty records")
+		covered = m[1]
+		record, header := data[m[0]:m[1]], string(data[m[2]:m[3]])
+		ids := kittyTestIDs.FindAllStringSubmatch(header, -1)
+		switch {
+		case placementDeleteRecord.MatchString(header + ";"):
+			for _, id := range ids {
+				require.False(t, id[1] == "p" && reused["p"+id[2]], "placement %s is deleted after this frame put it again", id[2])
+			}
+			deletes = append(deletes, record...)
+		case strings.HasPrefix(header, "a=p,"):
+			puts++
+			for _, id := range ids {
+				reused[id[1]+id[2]] = true
+			}
+			rest = append(rest, record...)
+		default:
+			rest = append(rest, record...)
+		}
+	}
+	require.Equal(t, len(data), covered, "frame must be only Kitty records")
+	return deletes, rest, puts
+}
+
 // TestGraphicsOutputPlacementDeletesMatchOuterTerminal replays attachment
 // output into a Kitty-capable outer screen. Each step either reaches the
 // terminal and commits, or reaches it and fails (the terminal may have
@@ -1274,28 +1314,32 @@ func TestGraphicsOutputPlacementDeletesMatchOuterTerminal(t *testing.T) {
 					prepared, err = state.prepareWithRecords(assets, placements, s.reset, graphicsOutputTransform{})
 				}
 				require.NoError(t, err, "step %d", i)
-				if s.reset {
-					// A replay re-uploads each image, which alone drops its old
-					// placements. Apply only the placement deletes first so a
-					// missing or mis-addressed one cannot hide behind that.
-					for _, record := range placementDeleteFrame.FindAll(prepared.data, -1) {
-						outer.Write(record)
-					}
-					require.Empty(t, graphicsDeleteTestDestinations(outer), "step %d: replay placement deletes must remove every placement", i)
-				}
-				outer.Write(prepared.data)
 				if s.fail {
+					outer.Write(prepared.data)
 					prepared.markSendAttempted()
 					prepared.abort()
 					unsynced = true
 					continue
 				}
-				prepared.commit()
-				unsynced = unsynced && !s.reset
 				want = want[:0]
 				for _, placement := range placements {
 					want = append(want, placement.dest)
 				}
+				// Apply the placement deletes before anything else. A replay or
+				// re-place re-puts the same placement ID and a replay re-uploads
+				// each image, and either alone would drop an old placement. So
+				// only the deletes may remove the old placements here, leaving
+				// exactly the placements this frame does not put again.
+				deletes, rest, puts := splitGraphicsDeleteTestFrame(t, prepared.data)
+				outer.Write(deletes)
+				if !unsynced || s.reset {
+					kept := graphicsDeleteTestDestinations(outer)
+					require.Len(t, kept, len(want)-puts, "step %d: placement deletes must remove exactly the replaced placements", i)
+					require.Subset(t, want, kept, "step %d: placement deletes must keep untouched siblings", i)
+				}
+				outer.Write(rest)
+				prepared.commit()
+				unsynced = unsynced && !s.reset
 				if !unsynced {
 					require.ElementsMatch(t, want, graphicsDeleteTestDestinations(outer), "step %d: outer terminal must hold exactly the committed placements", i)
 				}
