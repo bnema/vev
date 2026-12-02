@@ -57,7 +57,9 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 				tb.size = tabSize(size)
 				tb.bumpLayoutGenerationLocked()
 				tb.mu.Unlock()
-				_, _ = sess.geometry.applyTabLayoutTransaction(d, sess, tb)
+				failed, committed := sess.geometry.applyTabLayoutTransaction(d, sess, tb)
+				require.True(t, committed, "the test layout must commit")
+				require.Empty(t, failed, "no pane resize may fail")
 				d.attachCoordinator(sess, nil, ac, true)
 
 				tb.mu.Lock()
