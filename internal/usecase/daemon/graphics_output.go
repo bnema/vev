@@ -69,7 +69,9 @@ type graphicsOutputState struct {
 	assets        map[string]graphicsOutputAsset
 	placements    map[string]graphicsOutputPlacement
 	pendingImages map[uint64]struct{}
-	pendingPlaces map[uint64]struct{}
+	// pendingPlaces maps a possibly emitted placement ID to its image ID: a
+	// Kitty placement delete must name both.
+	pendingPlaces map[uint64]uint64
 	// nextID is a per-attachment cursor in Kitty's terminal-global 32-bit ID
 	// namespace. Image and placement IDs share the cursor so neither kind can
 	// collide within an attachment. namespaceBase is reserved by the daemon for
@@ -148,7 +150,7 @@ func newGraphicsOutputStateWithLease(base, fence uint64) *graphicsOutputState {
 		assets:         make(map[string]graphicsOutputAsset),
 		placements:     make(map[string]graphicsOutputPlacement),
 		pendingImages:  make(map[uint64]struct{}),
-		pendingPlaces:  make(map[uint64]struct{}),
+		pendingPlaces:  make(map[uint64]uint64),
 		nextID:         base,
 		namespaceBase:  base,
 		namespaceFence: fence,
@@ -196,7 +198,7 @@ func cloneGraphicsOutputState(in *graphicsOutputState) graphicsOutputState {
 		assets:        make(map[string]graphicsOutputAsset),
 		placements:    make(map[string]graphicsOutputPlacement),
 		pendingImages: make(map[uint64]struct{}),
-		pendingPlaces: make(map[uint64]struct{}),
+		pendingPlaces: make(map[uint64]uint64),
 		nextID:        1,
 	}
 	if in == nil {
@@ -215,8 +217,8 @@ func cloneGraphicsOutputState(in *graphicsOutputState) graphicsOutputState {
 	for id := range in.pendingImages {
 		out.pendingImages[id] = struct{}{}
 	}
-	for id := range in.pendingPlaces {
-		out.pendingPlaces[id] = struct{}{}
+	for id, image := range in.pendingPlaces {
+		out.pendingPlaces[id] = image
 	}
 	return out
 }
@@ -263,7 +265,7 @@ func (s *graphicsOutputState) prepareWithRecordsOnce(assets map[string]graphics.
 	out := &preparedGraphicsOutput{owner: s, state: candidate, maxBytes: maxBytes, valid: true}
 	if replay {
 		for _, id := range sortedUint64Keys(s.pendingPlaces) {
-			if err := out.record(deletePlacementRecord(id)); err != nil {
+			if err := out.record(deletePlacementRecord(s.pendingPlaces[id], id)); err != nil {
 				return nil, err
 			}
 		}
@@ -273,7 +275,7 @@ func (s *graphicsOutputState) prepareWithRecordsOnce(assets map[string]graphics.
 			}
 		}
 		for _, placement := range sortedOutputPlacements(s.placements) {
-			if err := out.record(deletePlacementRecord(placement.id)); err != nil {
+			if err := out.record(deletePlacementRecord(s.assets[placement.asset].id, placement.id)); err != nil {
 				return nil, err
 			}
 		}
@@ -285,7 +287,7 @@ func (s *graphicsOutputState) prepareWithRecordsOnce(assets map[string]graphics.
 		// Keep attachment-owned IDs stable across a rebase. The old remote
 		// objects are deleted first, then the same IDs are uploaded and placed
 		// again in the replay records below.
-		candidate.pendingPlaces = make(map[uint64]struct{})
+		candidate.pendingPlaces = make(map[uint64]uint64)
 		candidate.pendingImages = make(map[uint64]struct{})
 		if resetIDs {
 			candidate.assets = make(map[string]graphicsOutputAsset)
@@ -298,7 +300,8 @@ func (s *graphicsOutputState) prepareWithRecordsOnce(assets map[string]graphics.
 		if _, ok := placements[key]; ok {
 			continue
 		}
-		if err := out.record(deletePlacementRecord(placement.id)); err != nil {
+		// Runs before stale assets are dropped, so the image ID still resolves.
+		if err := out.record(deletePlacementRecord(candidate.assets[placement.asset].id, placement.id)); err != nil {
 			return nil, err
 		}
 		delete(candidate.placements, key)
@@ -342,7 +345,7 @@ func (s *graphicsOutputState) prepareWithRecordsOnce(assets map[string]graphics.
 		}
 		if exists {
 			if !replay {
-				if err := out.record(deletePlacementRecord(got.id)); err != nil {
+				if err := out.record(deletePlacementRecord(candidate.assets[got.asset].id, got.id)); err != nil {
 					return nil, err
 				}
 			}
@@ -421,7 +424,7 @@ func (p *preparedGraphicsOutput) abort() {
 		}
 		for key, placement := range p.state.placements {
 			if committed, exists := p.owner.placements[key]; !exists || committed.id != placement.id {
-				p.owner.pendingPlaces[placement.id] = struct{}{}
+				p.owner.pendingPlaces[placement.id] = p.state.assets[placement.asset].id
 			}
 		}
 	}
@@ -618,7 +621,7 @@ func sortedPlacementKeys(values map[string]graphicsOutputPlacement) []string {
 	return keys
 }
 
-func sortedUint64Keys(values map[uint64]struct{}) []uint64 {
+func sortedUint64Keys[V any](values map[uint64]V) []uint64 {
 	keys := make([]uint64, 0, len(values))
 	for key := range values {
 		keys = append(keys, key)
@@ -675,8 +678,15 @@ func kittyRecord(header string, payload []byte) []byte {
 	return out
 }
 
-func deletePlacementRecord(id uint64) []byte {
-	return kittyRecord("a=d,d=p,p="+strconv.FormatUint(id, 10), nil)
+// deletePlacementRecord deletes one placement of one image. Kitty only
+// selects a placement by ID under d=i; d=p means "placements intersecting the
+// cell x,y" and ignores p=. An unknown image ID means the image was never
+// tracked, so its image delete already covers the placement.
+func deletePlacementRecord(imageID, placementID uint64) []byte {
+	if imageID == 0 {
+		return nil
+	}
+	return kittyRecord("a=d,d=i,i="+strconv.FormatUint(imageID, 10)+",p="+strconv.FormatUint(placementID, 10), nil)
 }
 
 func deleteImageRecord(id uint64) []byte {
@@ -820,7 +830,7 @@ func (s *graphicsOutputState) cleanup() {
 	s.assets = make(map[string]graphicsOutputAsset)
 	s.placements = make(map[string]graphicsOutputPlacement)
 	s.pendingImages = make(map[uint64]struct{})
-	s.pendingPlaces = make(map[uint64]struct{})
+	s.pendingPlaces = make(map[uint64]uint64)
 	s.transform = graphicsOutputTransform{}
 	s.transformSet = false
 }

@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,23 @@ import (
 	"bnema.dev/vev/internal/protocol/wire"
 	scopy "bnema.dev/vev/internal/usecase/copy"
 )
+
+// Kitty delete records: a placement delete names its image and placement,
+// an image delete names only the image.
+var (
+	placementDeleteRecord = regexp.MustCompile(`a=d,d=i,i=\d+,p=\d+,q=2;`)
+	imageDeleteRecord     = regexp.MustCompile(`a=d,d=i,i=\d+,q=2;`)
+	uploadRecordPrefix    = regexp.MustCompile(`a=t,i=`)
+)
+
+// requireRecordBefore asserts both records exist and first precedes second.
+func requireRecordBefore(t *testing.T, text string, first, second *regexp.Regexp, msgAndArgs ...any) {
+	t.Helper()
+	a, b := first.FindStringIndex(text), second.FindStringIndex(text)
+	require.NotNil(t, a, "missing %s", first)
+	require.NotNil(t, b, "missing %s", second)
+	require.Less(t, a[0], b[0], msgAndArgs...)
+}
 
 func attachmentOutputWithGraphics(state *graphicsOutputState) *attachmentOutput {
 	output := newOutputStateStream()
@@ -102,8 +120,8 @@ func TestGraphicsOutputReplaysStaticKittenIcatFixture(t *testing.T) {
 	replay, err := state.prepare(snapshot, true)
 	require.NoError(t, err)
 	text := string(replay.data)
-	require.Less(t, strings.Index(text, "a=d,d=p,p="), strings.Index(text, "a=d,d=i,i="), "placement cleanup must precede image cleanup")
-	require.Less(t, strings.Index(text, "a=d,d=i,i="), strings.Index(text, "a=t,i="), "delete must precede replay upload")
+	requireRecordBefore(t, text, placementDeleteRecord, imageDeleteRecord, "placement cleanup must precede image cleanup")
+	requireRecordBefore(t, text, imageDeleteRecord, uploadRecordPrefix, "delete must precede replay upload")
 	require.Less(t, strings.Index(text, "a=t,i="), strings.Index(text, "a=p,i="), "upload must precede replay placement")
 }
 
@@ -310,8 +328,8 @@ func TestGraphicsOutputDefersCleanupThatDoesNotFitFrameBudget(t *testing.T) {
 	cleanup, err := graphicsOutputDataWithDaemonLimit(nil, &capturedRenderState{}, ac, false, maxGraphicsOutputBytes)
 	require.NoError(t, err)
 	require.NotNil(t, cleanup)
-	require.Contains(t, string(cleanup.data), "a=d,d=p,p=")
-	require.Contains(t, string(cleanup.data), "a=d,d=i,i=")
+	require.Regexp(t, placementDeleteRecord, string(cleanup.data))
+	require.Regexp(t, imageDeleteRecord, string(cleanup.data))
 	cleanup.commit()
 	require.Empty(t, graphicsState.assets)
 	require.Empty(t, graphicsState.placements)
@@ -784,8 +802,8 @@ func TestGraphicsOutputFailedSendRetainsSpeculativeIDsForCleanup(t *testing.T) {
 	retry, err := state.prepare(kittenGraphicsSnapshot(t), true)
 	require.NoError(t, err)
 	text := string(retry.data)
-	require.Less(t, strings.Index(text, "a=d,d=p,p="), strings.Index(text, "a=d,d=i,i="))
-	require.Less(t, strings.Index(text, "a=d,d=i,i="), strings.Index(text, "a=t,i="))
+	requireRecordBefore(t, text, placementDeleteRecord, imageDeleteRecord)
+	requireRecordBefore(t, text, imageDeleteRecord, uploadRecordPrefix)
 	require.Contains(t, text, "a=p,i=")
 }
 
@@ -799,7 +817,7 @@ func TestGraphicsOutputCleanupRemovesPlacementsBeforeImages(t *testing.T) {
 	// A nil snapshot models the attachment losing its visible graphics scene.
 	cleared, err := state.prepare(nil, false)
 	require.NoError(t, err)
-	require.Less(t, strings.Index(string(cleared.data), "a=d,d=p,p="), strings.Index(string(cleared.data), "a=d,d=i,i="))
+	requireRecordBefore(t, string(cleared.data), placementDeleteRecord, imageDeleteRecord)
 	cleared.commit()
 	require.Empty(t, state.assets)
 	require.Empty(t, state.placements)
@@ -869,7 +887,7 @@ func TestGraphicsOutputSplitResizeReplacesTranslatedPlacementWithoutSceneMutatio
 	resized := graphicsPaneTestState("tab-a", capturedPaneRenderState{id: "left", graphics: snapshot, placement: layout.Placement{ID: "left", Content: domain.Rect{X: 7, Width: 20, Height: 4}}})
 	second, err := graphicsOutputData(resized, ac, false)
 	require.NoError(t, err)
-	require.Contains(t, string(second.data), "a=d,d=p,p=")
+	require.Regexp(t, placementDeleteRecord, string(second.data))
 	require.Contains(t, string(second.data), "a=p,i=")
 	require.NotContains(t, string(second.data), "a=t,i=", "layout-only recomputation must retain the immutable asset")
 }
@@ -893,7 +911,7 @@ func TestGraphicsOutputPaneReorderRetainsAssetsButReplaysPlacementsInLayoutOrder
 	second, err := graphicsOutputData(reordered, ac, false)
 	require.NoError(t, err)
 	require.NotContains(t, string(second.data), "a=t,i=", "moving panes must not re-upload immutable assets")
-	require.Contains(t, string(second.data), "a=d,d=p,p=")
+	require.Regexp(t, placementDeleteRecord, string(second.data))
 	require.Contains(t, string(second.data), "a=p,i=")
 	require.Less(t, strings.Index(string(second.data), "\x1b[2;1H"), strings.Index(string(second.data), "\x1b[2;22H"))
 }
@@ -906,8 +924,8 @@ func TestGraphicsOutputTabSwitchReplaysSameRawChildIDsInNewSourceNamespace(t *te
 	first.commit()
 	second, err := graphicsOutputData(graphicsPaneTestState("tab-b", capturedPaneRenderState{id: "pane", graphics: snapshot, placement: layout.Placement{ID: "pane", Content: domain.Rect{Width: 20, Height: 4}}}), ac, false)
 	require.NoError(t, err)
-	require.Contains(t, string(second.data), "a=d,d=p,p=")
-	require.Contains(t, string(second.data), "a=d,d=i,i=")
+	require.Regexp(t, placementDeleteRecord, string(second.data))
+	require.Regexp(t, imageDeleteRecord, string(second.data))
 	require.Contains(t, string(second.data), "a=t,i=")
 }
 
@@ -948,7 +966,7 @@ func TestGraphicsOutputOverlayDismissalHidesAndRestoresImmutableSnapshots(t *tes
 	state.overlays.paletteActive = true
 	hidden, err := graphicsOutputData(state, ac, true)
 	require.NoError(t, err)
-	require.Contains(t, string(hidden.data), "a=d,d=p,p=")
+	require.Regexp(t, placementDeleteRecord, string(hidden.data))
 	hidden.commit()
 	state.overlays.paletteActive = false
 	restored, err := graphicsOutputData(state, ac, false)
@@ -985,7 +1003,7 @@ func TestGraphicsOutputCollapsedAndHiddenPanesDoNotUploadRetainedAssets(t *testi
 	require.NoError(t, err)
 	require.Empty(t, collapsed.state.assets)
 	require.Empty(t, collapsed.state.placements)
-	require.Contains(t, string(collapsed.data), "a=d,d=p,p=")
+	require.Regexp(t, placementDeleteRecord, string(collapsed.data))
 	collapsed.commit()
 
 	state.panes = nil
@@ -1157,6 +1175,38 @@ func TestGraphicsOutputCopyModeAtBottomMatchesLiveProjection(t *testing.T) {
 	prepared, err := graphicsOutputData(scrolled, graphicsPaneTestClient(), true)
 	require.NoError(t, err)
 	require.Contains(t, string(prepared.data), ",c=2,r=1", "clipped copy placement must shrink its cell box")
+}
+
+// TestGraphicsOutputCopyModeScrollReplacesPlacement feeds successive copy-mode
+// frames into a Kitty-capable outer screen. Each scroll moves the frozen image,
+// so the outer terminal must end with exactly one placement at the new row.
+func TestGraphicsOutputCopyModeScrollReplacesPlacement(t *testing.T) {
+	tests := []struct {
+		name string
+		tops []int
+		want graphics.PixelRect
+	}{
+		{name: "scroll up", tops: []int{2, 1}, want: graphics.PixelRect{Y: 40, Width: 20, Height: 40}},
+		{name: "scroll up then down", tops: []int{2, 1, 0, 2}, want: graphics.PixelRect{Y: 20, Width: 20, Height: 40}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			screen := copyGraphicsTestScreen(t, 2)
+			outer := vt.NewScreen(4, 6)
+			outer.SetGeometry(vt.Geometry{Cols: 4, Rows: 6, PixelWidth: 40, PixelHeight: 120})
+			ac := graphicsPaneTestClient()
+			for i, top := range test.tops {
+				state := copyGraphicsTestState(screen, copyGraphicsTestMode(screen, top))
+				prepared, err := graphicsOutputData(state, ac, i == 0)
+				require.NoError(t, err)
+				outer.Write(prepared.data)
+				prepared.commit()
+			}
+			placements := outer.GraphicsSnapshot().Placements()
+			require.Len(t, placements, 1, "a moved placement must replace, not duplicate, the old one")
+			require.Equal(t, test.want, placements[0].Destination())
+		})
+	}
 }
 
 func TestGraphicsOutputCopyModeSuppression(t *testing.T) {
