@@ -680,8 +680,8 @@ func kittyRecord(header string, payload []byte) []byte {
 
 // deletePlacementRecord deletes one placement of one image. Kitty only
 // selects a placement by ID under d=i; d=p means "placements intersecting the
-// cell x,y" and ignores p=. An unknown image ID means the image was never
-// tracked, so its image delete already covers the placement.
+// cell x,y" and ignores p=. Without an image ID no targeted delete can be
+// encoded, so it emits nothing; callers resolve the ID before pruning assets.
 func deletePlacementRecord(imageID, placementID uint64) []byte {
 	if imageID == 0 {
 		return nil

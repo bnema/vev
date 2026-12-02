@@ -472,8 +472,11 @@ func TestAttachmentOutputFailedSendKeepsTextCursorAndGraphicsSpeculative(t *test
 	require.Equal(t, cursorOut{valid: true, row: 1, col: 1}, output.lastCursor)
 	require.Empty(t, graphicsState.assets)
 	require.Empty(t, graphicsState.placements)
-	require.NotEmpty(t, graphicsState.pendingImages)
-	require.NotEmpty(t, graphicsState.pendingPlaces)
+	require.Len(t, graphicsState.pendingImages, 1)
+	require.Len(t, graphicsState.pendingPlaces, 1)
+	for _, imageID := range graphicsState.pendingPlaces {
+		require.Contains(t, graphicsState.pendingImages, imageID, "a pending placement must name its own image")
+	}
 }
 
 func TestAttachmentOutputRebaseRetiresAttachmentState(t *testing.T) {
