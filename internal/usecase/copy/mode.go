@@ -222,6 +222,17 @@ func (s Snapshot) FindRowID(id vt.RowID) int {
 // The slices are only valid during the callback.
 type textRows func(yield func(row int, runes []rune, columns []int, width int) bool) error
 
+// RangeText streams every row's text, oldest first: one rune per
+// non-continuation cell, zero runes reading as spaces. runes is only valid
+// during the callback. It restores at most one cold history page at a time
+// and never populates the page cache, so scanning a large scrollback keeps
+// memory flat.
+func (s Snapshot) RangeText(yield func(row int, runes []rune) bool) error {
+	return s.rangeText(func(row int, runes []rune, _ []int, _ int) bool {
+		return yield(row, runes)
+	})
+}
+
 func (s Snapshot) rangeText(yield func(int, []rune, []int, int) bool) error {
 	stopped := false
 	err := s.history.RangeText(func(i int, runes []rune, columns []int, width int) bool {

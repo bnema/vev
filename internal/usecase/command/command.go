@@ -165,6 +165,7 @@ type ControlContext interface {
 	ListPanes(json bool) (string, error)
 	SessionEnvironment(json bool) (string, error)
 	RemoteCatalog(json bool) (string, error)
+	SearchContent(query string) (string, error)
 }
 
 // Command describes an executable command.

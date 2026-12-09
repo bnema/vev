@@ -1161,6 +1161,66 @@ func (_c *MockControlContext_RenameTabTo_Call) RunAndReturn(run func(name string
 	return _c
 }
 
+// SearchContent provides a mock function for the type MockControlContext
+func (_mock *MockControlContext) SearchContent(query string) (string, error) {
+	ret := _mock.Called(query)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SearchContent")
+	}
+
+	var r0 string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (string, error)); ok {
+		return returnFunc(query)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) string); ok {
+		r0 = returnFunc(query)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(query)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockControlContext_SearchContent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SearchContent'
+type MockControlContext_SearchContent_Call struct {
+	*mock.Call
+}
+
+// SearchContent is a helper method to define mock.On call
+//   - query string
+func (_e *MockControlContext_Expecter) SearchContent(query any) *MockControlContext_SearchContent_Call {
+	return &MockControlContext_SearchContent_Call{Call: _e.mock.On("SearchContent", query)}
+}
+
+func (_c *MockControlContext_SearchContent_Call) Run(run func(query string)) *MockControlContext_SearchContent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockControlContext_SearchContent_Call) Return(s string, err error) *MockControlContext_SearchContent_Call {
+	_c.Call.Return(s, err)
+	return _c
+}
+
+func (_c *MockControlContext_SearchContent_Call) RunAndReturn(run func(query string) (string, error)) *MockControlContext_SearchContent_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SessionEnvironment provides a mock function for the type MockControlContext
 func (_mock *MockControlContext) SessionEnvironment(json bool) (string, error) {
 	ret := _mock.Called(json)

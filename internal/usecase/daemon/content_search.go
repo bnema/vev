@@ -1,0 +1,249 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"time"
+	"unicode"
+
+	"bnema.dev/vev/internal/domain"
+	"bnema.dev/vev/internal/protocol/catalogue"
+	scopy "bnema.dev/vev/internal/usecase/copy"
+)
+
+// Scrollback content search.
+//
+// The picker's Content tab asks for every scrollback line of the local live
+// sessions that contains all query words. Nothing is indexed and nothing is
+// loaded up front: each pane's history is captured as copy mode captures it
+// (an immutable view taken under the pane lock, sharing sealed pages by
+// identity), then scanned off every lock. A scan restores at most one cold
+// page at a time and never fills the page cache, so memory stays flat however
+// large the scrollback is. Panes are captured one at a time, just before each
+// is scanned, so a held view never pins more than one pane's pages.
+//
+// One search runs at a time; a newer one waits for the slot. The scan stops at
+// its time budget, at its hit bound, or when the caller's context ends, and
+// then reports a partial answer.
+
+// contentSearchBudget bounds one search, far below the 10-second control
+// deadline.
+const contentSearchBudget = 2 * time.Second
+
+// errInvalidContentQuery rejects a query with no word or beyond its bounds.
+var errInvalidContentQuery = errors.New("invalid content search query")
+
+// contentSearchTarget is one pane to scan, with the identity its hits carry.
+type contentSearchTarget struct {
+	lifecycle domain.SessionLifecycleID
+	session   string
+	mru       uint64
+	tabIndex  int
+	tabID     string
+	tab       string
+	pane      *pane
+}
+
+// SearchContent answers one scrollback search over the local live sessions,
+// most recently used session first, newest lines first inside each pane.
+func (d *Daemon) SearchContent(ctx context.Context, query string) (catalogue.ContentSearchResult, error) {
+	result := catalogue.ContentSearchResult{SchemaVersion: catalogue.ContentSearchSchemaVersion, Hits: []catalogue.ContentSearchHit{}}
+	terms, ok := catalogue.ContentSearchTerms(query)
+	if !ok {
+		return result, errInvalidContentQuery
+	}
+	if d.contentSearchSlot != nil {
+		select {
+		case d.contentSearchSlot <- struct{}{}:
+			defer func() { <-d.contentSearchSlot }()
+		case <-ctx.Done():
+			return result, ctx.Err()
+		}
+	}
+	clock := d.clock
+	if clock == nil {
+		clock = systemClock{}
+	}
+	deadline := clock.Now().Add(contentSearchBudget)
+	needles := make([][]rune, len(terms))
+	for i, term := range terms {
+		needles[i] = []rune(term)
+	}
+	var scratch []rune
+	for _, target := range d.contentSearchTargets() {
+		if ctx.Err() != nil || !clock.Now().Before(deadline) || len(result.Hits) >= catalogue.ContentSearchMaxHits {
+			result.Partial = true
+			break
+		}
+		snapshot, ok := captureContentSnapshot(target.pane)
+		if !ok {
+			continue
+		}
+		hits, partial := scanContentSnapshot(ctx, snapshot, needles, &scratch, func() bool {
+			return clock.Now().Before(deadline)
+		})
+		result.Partial = result.Partial || partial
+		for _, text := range hits {
+			if len(result.Hits) >= catalogue.ContentSearchMaxHits {
+				result.Partial = true
+				break
+			}
+			result.Hits = append(result.Hits, catalogue.ContentSearchHit{
+				LifecycleID: target.lifecycle, Session: target.session,
+				TabID: target.tabID, Tab: target.tab, Text: text,
+			})
+		}
+	}
+	return result, nil
+}
+
+// contentSearchTargets lists every pane of the local live sessions, each
+// with its tab identity, most recently used session first. Only references
+// are gathered here; no history is touched.
+func (d *Daemon) contentSearchTargets() []contentSearchTarget {
+	var targets []contentSearchTarget
+	for _, sess := range d.sessionsSnapshot() {
+		sess.mu.Lock()
+		name, lifecycle, tabs := sess.name, sess.incarnation, append([]*tab(nil), sess.tabs...)
+		sess.mu.Unlock()
+		mru := sess.mruAt.Load()
+		for i, tb := range tabs {
+			if tb == nil {
+				continue
+			}
+			tb.mu.Lock()
+			panes := tb.panesSnapshot()
+			if tb.floating.pane != nil {
+				panes = append(panes, tb.floating.pane)
+			}
+			stableID, tabName := tb.stableID, tb.name
+			tb.mu.Unlock()
+			if stableID == "" {
+				continue
+			}
+			sort.Slice(panes, func(a, b int) bool { return panes[a].stableID < panes[b].stableID })
+			for _, p := range panes {
+				if p != nil {
+					targets = append(targets, contentSearchTarget{lifecycle: lifecycle, session: name, mru: mru, tabIndex: i, tabID: stableID, tab: tabName, pane: p})
+				}
+			}
+		}
+	}
+	sort.SliceStable(targets, func(a, b int) bool {
+		if targets[a].mru != targets[b].mru {
+			return targets[a].mru > targets[b].mru
+		}
+		if targets[a].session != targets[b].session {
+			return targets[a].session < targets[b].session
+		}
+		return targets[a].tabIndex < targets[b].tabIndex
+	})
+	return targets
+}
+
+// captureContentSnapshot takes one pane's immutable scrollback view under its
+// lock, exactly as copy mode does. Sealed pages are shared, not copied.
+func captureContentSnapshot(p *pane) (scopy.Snapshot, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.screen == nil {
+		return scopy.Snapshot{}, false
+	}
+	return scopy.NewSnapshotFromScreen(p.history, p.screen), true
+}
+
+// scanContentSnapshot streams one snapshot off-lock and returns the matching
+// lines, newest first, at most ContentSearchMaxHitsPerTab per pane. Equal
+// adjacent lines (a prompt redrawn twice) are reported once. partial reports
+// a scan cut short by the per-pane bound, the budget, or cancellation.
+func scanContentSnapshot(ctx context.Context, snapshot scopy.Snapshot, needles [][]rune, scratch *[]rune, inBudget func() bool) (hits []string, partial bool) {
+	// The stream runs oldest first, so a ring keeps the newest matches.
+	ring := newestLines{limit: catalogue.ContentSearchMaxHitsPerTab}
+	stopped := false
+	_ = snapshot.RangeText(func(row int, runes []rune) bool {
+		if row&255 == 0 && (ctx.Err() != nil || !inBudget()) {
+			stopped = true
+			return false
+		}
+		folded := foldRunes((*scratch)[:0], runes)
+		*scratch = folded
+		if containsAll(folded, needles) {
+			ring.add(catalogue.ContentSearchLineText(string(runes)))
+		} else {
+			ring.last = ""
+		}
+		return true
+	})
+	return ring.newestFirst(), stopped || ring.dropped
+}
+
+// newestLines keeps the last limit lines added, skipping a line equal to the
+// matching line right before it in the scrollback.
+type newestLines struct {
+	limit   int
+	lines   []string
+	start   int // oldest line once the ring is full
+	last    string
+	dropped bool
+}
+
+func (n *newestLines) add(text string) {
+	if text == "" || (len(n.lines) > 0 && text == n.last) {
+		return
+	}
+	n.last = text
+	if len(n.lines) < n.limit {
+		n.lines = append(n.lines, text)
+		return
+	}
+	n.lines[n.start] = text
+	n.start = (n.start + 1) % n.limit
+	n.dropped = true
+}
+
+func (n *newestLines) newestFirst() []string {
+	out := make([]string, 0, len(n.lines))
+	for i := len(n.lines) - 1; i >= 0; i-- {
+		out = append(out, n.lines[(n.start+i)%len(n.lines)])
+	}
+	return out
+}
+
+// foldRunes lowercases runes into dst.
+func foldRunes(dst, runes []rune) []rune {
+	for _, r := range runes {
+		dst = append(dst, unicode.ToLower(r))
+	}
+	return dst
+}
+
+// containsAll reports whether every needle occurs in folded.
+func containsAll(folded []rune, needles [][]rune) bool {
+	for _, needle := range needles {
+		if !containsRunes(folded, needle) {
+			return false
+		}
+	}
+	return true
+}
+
+func containsRunes(haystack, needle []rune) bool {
+	n := len(needle)
+	if n == 0 {
+		return true
+	}
+outer:
+	for i := 0; i+n <= len(haystack); i++ {
+		if haystack[i] != needle[0] {
+			continue
+		}
+		for k := 1; k < n; k++ {
+			if haystack[i+k] != needle[k] {
+				continue outer
+			}
+		}
+		return true
+	}
+	return false
+}

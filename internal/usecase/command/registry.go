@@ -57,6 +57,7 @@ func Registry() []Command {
 		listCommand("list-panes", "List panes", "List panes in the target tab", TargetTab, func(ctx ControlContext, json bool) (string, error) { return ctx.ListPanes(json) }),
 		listCommand("env", "Session environment", "Print the session's desktop and login variables (JSON null means unset)", TargetSession, func(ctx ControlContext, json bool) (string, error) { return ctx.SessionEnvironment(json) }),
 		remoteCatalogCommand(),
+		contentSearchCommand(),
 		sessionRecoveryCommand(),
 	}
 	return commands
@@ -184,6 +185,23 @@ func remoteCatalogCommand() Command {
 				return ControlResult{}, ErrInvalidArguments
 			}
 			output, err := ctx.RemoteCatalog(true)
+			return ControlResult{Output: output}, err
+		},
+	}
+}
+
+// contentSearchCommand returns the scrollback lines of the local live
+// sessions that contain every word of one query, as versioned JSON.
+func contentSearchCommand() Command {
+	return Command{
+		Slug: "content-search", Name: "Search scrollback",
+		Desc:  "Find scrollback lines containing every query word",
+		Usage: "content-search --json <query>", Scriptable: true, Target: TargetNone,
+		Control: func(ctx ControlContext, args []string, opts ControlOptions) (ControlResult, error) {
+			if len(args) != 1 || strings.TrimSpace(args[0]) == "" || !opts.JSON {
+				return ControlResult{}, ErrInvalidArguments
+			}
+			output, err := ctx.SearchContent(args[0])
 			return ControlResult{Output: output}, err
 		},
 	}

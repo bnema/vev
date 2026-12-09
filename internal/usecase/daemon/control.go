@@ -868,6 +868,25 @@ func (e controlExec) RemoteCatalog(asJSON bool) (string, error) {
 	return marshalListing(catalog)
 }
 
+// SearchContent answers the picker's scrollback search as versioned JSON.
+func (e controlExec) SearchContent(query string) (string, error) {
+	ctx := e.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	result, err := e.d.SearchContent(ctx, query)
+	if errors.Is(err, errInvalidContentQuery) {
+		return "", command.ErrInvalidArguments
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := catalogue.ValidateContentSearchResult(result); err != nil {
+		return "", err
+	}
+	return marshalListing(result)
+}
+
 func remoteCatalogTabs(view sessionView) ([]catalogue.RemoteCatalogTab, error) {
 	if len(view.tabs) > catalogue.RemoteCatalogMaxTabsPerSess {
 		return nil, fmt.Errorf("remote catalog: session %q has too many tabs", view.name)

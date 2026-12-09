@@ -168,6 +168,8 @@ type Daemon struct {
 
 	// paletteHistory is the daemon-wide recent-command order; its mu is a leaf.
 	paletteHistory paletteHistory
+	// contentSearchSlot admits one scrollback content search at a time.
+	contentSearchSlot chan struct{}
 	// daemonTestHooks holds deterministic test seams; production leaves every
 	// hook nil.
 	daemonTestHooks
@@ -699,6 +701,7 @@ func New(ptys ports.PTYFactory, clock ports.Clock, log *slog.Logger, opts ...Opt
 		done:              make(chan struct{}),
 		restoreDone:       make(chan struct{}),
 		animWake:          make(chan struct{}, 1),
+		contentSearchSlot: make(chan struct{}, 1),
 		snapshots: snapshotWorker{
 			jobs:     make(chan *snapshotCapture, snapshotQueueCapacity),
 			admitted: make(map[*snapshotCapture]struct{}),
