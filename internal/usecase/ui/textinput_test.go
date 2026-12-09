@@ -23,6 +23,35 @@ func TestTextInputEditsValue(t *testing.T) {
 	require.Equal(t, "ship", input.Value())
 }
 
+func TestTextInputEditsAtTheCaret(t *testing.T) {
+	tests := []struct {
+		name      string
+		value     string
+		edit      func(*TextInput)
+		wantValue string
+		wantCaret int
+	}{
+		{name: "insert in the middle", value: "ac", edit: func(t *TextInput) { t.Left(); t.Insert('b') }, wantValue: "abc", wantCaret: 2},
+		{name: "backspace at start does nothing", value: "ab", edit: func(t *TextInput) { t.Home(); t.Backspace() }, wantValue: "ab", wantCaret: 0},
+		{name: "delete under the caret", value: "abc", edit: func(t *TextInput) { t.Home(); t.Delete() }, wantValue: "bc", wantCaret: 0},
+		{name: "delete at end does nothing", value: "ab", edit: func(t *TextInput) { t.Delete() }, wantValue: "ab", wantCaret: 2},
+		{name: "word before the caret", value: "git log  ", edit: func(t *TextInput) { t.DeleteWordBefore() }, wantValue: "git ", wantCaret: 4},
+		{name: "word keeps text after the caret", value: "one two", edit: func(t *TextInput) { t.Left(); t.Left(); t.DeleteWordBefore() }, wantValue: "one wo", wantCaret: 4},
+		{name: "to start", value: "abc", edit: func(t *TextInput) { t.Left(); t.DeleteToStart() }, wantValue: "c", wantCaret: 0},
+		{name: "caret stays in bounds", value: "a", edit: func(t *TextInput) { t.Right(); t.Right(); t.Left(); t.Left(); t.Left() }, wantValue: "a", wantCaret: 0},
+		{name: "wide runes", value: "日本", edit: func(t *TextInput) { t.Left(); t.Insert('x') }, wantValue: "日x本", wantCaret: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var input TextInput
+			input.SetValue(tt.value)
+			tt.edit(&input)
+			require.Equal(t, tt.wantValue, input.Value())
+			require.Equal(t, tt.wantCaret, input.Caret())
+		})
+	}
+}
+
 func TestDrawInputLineDrawsPrefixAndValueWithoutCaret(t *testing.T) {
 	frame := renderer.NewFrame(6, 1)
 	style := renderer.DefaultStyle()

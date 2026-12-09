@@ -1,27 +1,97 @@
 package ui
 
 import (
+	"unicode"
+
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
 )
 
-// TextInput stores editable text as runes for terminal overlay input models.
+// TextInput stores editable single-line text as runes for terminal overlay
+// input models. The caret sits between runes; the zero value is an empty
+// input with its caret at the end, so Insert appends.
 type TextInput struct {
 	runes []rune
+	caret int
 }
 
-func (t *TextInput) Insert(r rune) { t.runes = append(t.runes, r) }
+// Insert types r at the caret.
+func (t *TextInput) Insert(r rune) {
+	t.clampCaret()
+	t.runes = append(t.runes, 0)
+	copy(t.runes[t.caret+1:], t.runes[t.caret:])
+	t.runes[t.caret] = r
+	t.caret++
+}
 
+// Backspace deletes the rune before the caret.
 func (t *TextInput) Backspace() {
-	if len(t.runes) == 0 {
+	t.clampCaret()
+	if t.caret == 0 {
 		return
 	}
-	t.runes = t.runes[:len(t.runes)-1]
+	t.runes = append(t.runes[:t.caret-1], t.runes[t.caret:]...)
+	t.caret--
 }
+
+// Delete deletes the rune under the caret.
+func (t *TextInput) Delete() {
+	t.clampCaret()
+	if t.caret >= len(t.runes) {
+		return
+	}
+	t.runes = append(t.runes[:t.caret], t.runes[t.caret+1:]...)
+}
+
+// DeleteWordBefore deletes the word before the caret, with the spaces that
+// follow it, like a shell's Ctrl-W.
+func (t *TextInput) DeleteWordBefore() {
+	t.clampCaret()
+	start := t.caret
+	for start > 0 && unicode.IsSpace(t.runes[start-1]) {
+		start--
+	}
+	for start > 0 && !unicode.IsSpace(t.runes[start-1]) {
+		start--
+	}
+	t.runes = append(t.runes[:start], t.runes[t.caret:]...)
+	t.caret = start
+}
+
+// DeleteToStart deletes everything before the caret, like a shell's Ctrl-U.
+func (t *TextInput) DeleteToStart() {
+	t.clampCaret()
+	t.runes = append(t.runes[:0], t.runes[t.caret:]...)
+	t.caret = 0
+}
+
+// Left moves the caret one rune left.
+func (t *TextInput) Left() { t.clampCaret(); t.caret = max(t.caret-1, 0) }
+
+// Right moves the caret one rune right.
+func (t *TextInput) Right() { t.clampCaret(); t.caret = min(t.caret+1, len(t.runes)) }
+
+// Home moves the caret before the first rune.
+func (t *TextInput) Home() { t.caret = 0 }
+
+// End moves the caret after the last rune.
+func (t *TextInput) End() { t.caret = len(t.runes) }
+
+// Caret is the caret position in runes.
+func (t *TextInput) Caret() int { t.clampCaret(); return t.caret }
+
+// Len is the number of runes.
+func (t *TextInput) Len() int { return len(t.runes) }
 
 func (t *TextInput) Value() string { return string(t.runes) }
 
-func (t *TextInput) SetValue(value string) { t.runes = []rune(value) }
+// SetValue replaces the text and puts the caret at its end.
+func (t *TextInput) SetValue(value string) {
+	t.runes = []rune(value)
+	t.caret = len(t.runes)
+}
+
+func (t *TextInput) clampCaret() { t.caret = min(max(t.caret, 0), len(t.runes)) }
 
 // DrawInputLine draws prefix + value. The caret is not drawn: the daemon
 // places the real terminal cursor at InputCaret, so client predictive echo
