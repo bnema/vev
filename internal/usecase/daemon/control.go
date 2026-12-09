@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/layout"
@@ -43,6 +44,7 @@ func (d *Daemon) handleCommand(tr ports.ServerConnection, request protocol.Comma
 	}
 	commandCtx, cancel := context.WithCancel(commandCtx)
 	defer cancel()
+	var peerGone atomic.Bool
 	if request.Slug == catalogue.ContentSearchSlug {
 		// The picker abandons a superseded search by closing its stream:
 		// the scan stops instead of holding the search slot for nobody.
@@ -50,6 +52,7 @@ func (d *Daemon) handleCommand(tr ports.ServerConnection, request protocol.Comma
 		go func() {
 			defer close(readerDone)
 			_, _ = tr.ReceiveClient()
+			peerGone.Store(true)
 			cancel()
 		}()
 		defer func() {
@@ -67,6 +70,10 @@ func (d *Daemon) handleCommand(tr ports.ServerConnection, request protocol.Comma
 		commandClock = systemClock{}
 	}
 	result, waitErr := tracker.Wait(commandCtx, commandClock, request.RequestID, generation, outcome)
+	if waitErr != nil && peerGone.Load() {
+		// Nobody is left to read a reply.
+		return nil
+	}
 	if waitErr != nil {
 		return d.sendCommandResult(tr, protocol.CommandResult{
 			RequestID: request.RequestID,

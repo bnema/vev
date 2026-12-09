@@ -268,7 +268,9 @@ func (p *pickerController) wakeLocked() {
 func (p *pickerController) applyEventsLocked(events []pickerEvent) {
 	op, changed := p.loop.apply(events)
 	p.recordOpLocked(op)
-	if changed {
+	// Any keystroke after a failed content search wakes the supervisor,
+	// whose content poll retries it.
+	if changed || p.loop.model.ContentFailed() {
 		p.wakeLocked()
 	}
 }

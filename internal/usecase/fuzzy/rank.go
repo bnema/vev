@@ -40,7 +40,6 @@ func Rank(text, needle []rune, buf []int) (score int, positions []int, ok bool) 
 	}
 	best, current := buf[:m], buf[m:2*m]
 	bestScore, found := 0, false
-	lastStart := -1
 	for start := 0; start <= len(text)-m; start++ {
 		if text[start] != needle[0] {
 			continue
@@ -54,14 +53,8 @@ func Rank(text, needle []rune, buf []int) (score int, positions []int, ok bool) 
 		// completes the needle before end.
 		tight := backwardStart(text, needle, end)
 		// Every start up to tight reaches the same end and the same tight
-		// window, so the scan resumes after it.
-		if tight > start {
-			start = tight
-		}
-		if tight <= lastStart {
-			continue
-		}
-		lastStart = tight
+		// window, so the scan resumes after it and never sees it twice.
+		start = tight
 		fillPositions(text, needle, tight, current)
 		s := scorePositions(text, current)
 		if !found || s > bestScore {

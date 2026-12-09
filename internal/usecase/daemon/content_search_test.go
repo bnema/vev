@@ -3,13 +3,17 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 
 	"bnema.dev/vev/internal/domain"
+	portsmocks "bnema.dev/vev/internal/ports/mocks"
+	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/catalogue"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -128,7 +132,7 @@ func TestSearchContentReadsTabNamesBesideRenames(t *testing.T) {
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			for i := range 200 {
-				require.NoError(t, d.renameTab(sess, sess.tabs[0], fmt.Sprintf("t%d", i)))
+				assert.NoError(t, d.renameTab(sess, sess.tabs[0], fmt.Sprintf("t%d", i)))
 			}
 		})
 		for range 20 {
@@ -186,6 +190,44 @@ func TestSearchContentWaitsForTheSlot(t *testing.T) {
 		}
 		cancel()
 		require.ErrorIs(t, <-done, context.Canceled)
+		<-d.contentSearchSlot
+	})
+}
+
+// TestContentSearchCommandStopsWhenThePeerLeaves pins that a picker closing
+// its stream cancels a search still waiting for the slot, and that no reply
+// is sent to the departed peer.
+func TestContentSearchCommandStopsWhenThePeerLeaves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, _ := contentSearchDaemon(t, map[string][]string{"api": {"needle"}}, nil)
+		d.contentSearchSlot <- struct{}{}
+		tr := portsmocks.NewMockServerConnection(t)
+		hangUp := make(chan struct{})
+		closed := make(chan struct{})
+		var closeOnce sync.Once
+		tr.EXPECT().ReceiveClient().RunAndReturn(func() (protocol.ClientMessage, error) {
+			select {
+			case <-hangUp:
+			case <-closed:
+			}
+			return nil, io.EOF
+		})
+		tr.EXPECT().Close().RunAndReturn(func() error {
+			closeOnce.Do(func() { close(closed) })
+			return nil
+		})
+		done := make(chan error, 1)
+		go func() {
+			done <- d.handleCommand(tr, protocol.CommandRequest{Version: protocol.Version, RequestID: 1, Slug: catalogue.ContentSearchSlug, Args: []string{"needle"}, JSON: true})
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("the search waits for the slot")
+		default:
+		}
+		close(hangUp)
+		require.NoError(t, <-done)
 		<-d.contentSearchSlot
 	})
 }

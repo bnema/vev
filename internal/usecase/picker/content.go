@@ -130,7 +130,8 @@ func (m *Model) ApplyContent(generation uint64, hits []ContentHit, partial bool,
 	prev, hadPrev := m.contentSelected()
 	c.loading = false
 	if err != "" {
-		c.err = err
+		// Forget the failed query so the next keystroke retries it.
+		c.err, c.issued = err, ""
 		return true
 	}
 	c.err = ""
@@ -145,6 +146,12 @@ func (m *Model) ApplyContent(generation uint64, hits []ContentHit, partial bool,
 		}
 	}
 	return true
+}
+
+// ContentFailed reports whether the shown content search failed; the next
+// ContentRequest retries it.
+func (m *Model) ContentFailed() bool {
+	return m != nil && m.tab == TabContent && m.content != nil && m.content.err != ""
 }
 
 // ContentLoading reports whether a content search is in flight.

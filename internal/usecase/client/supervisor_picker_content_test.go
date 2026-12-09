@@ -106,6 +106,52 @@ func TestSupervisorContentSearchDebouncesAndAnswers(t *testing.T) {
 	})
 }
 
+// TestSupervisorContentSearchRetiresOnClear pins that clearing the query
+// cancels the running search and disarms the debounce.
+func TestSupervisorContentSearchRetiresOnClear(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newContentLaneRig(t)
+		rig.typeKeys(t, "\t/old")
+		rig.clock.awaitTimer(t)
+		rig.sup.startPickerContent(rig.service.port)
+		first := <-rig.streams
+
+		rig.typeKeys(t, "\x15")
+		synctest.Wait()
+		first.mu.Lock()
+		closes := first.closes
+		first.mu.Unlock()
+		require.Equal(t, 1, closes, "the retired search's stream is closed")
+		require.Nil(t, rig.sup.picker.content.answers())
+		require.Nil(t, rig.sup.picker.content.wake())
+	})
+}
+
+// TestSupervisorContentSearchRetriesAfterAFailure pins that the keystroke
+// after a failed search, even a cursor move, runs the same query again.
+func TestSupervisorContentSearchRetriesAfterAFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newContentLaneRig(t)
+		rig.typeKeys(t, "\t/panic")
+		rig.clock.awaitTimer(t)
+		rig.sup.startPickerContent(rig.service.port)
+		first := <-rig.streams
+		first.deliver(protocol.CommandResult{RequestID: brokerOperationRequestID, Outcome: protocol.CommandFailed, Code: protocol.ErrInternal, Text: "boom"})
+		rig.sup.finishPickerContent(<-rig.sup.picker.content.answers())
+		require.Contains(t, string(rig.picker.Render(contentLaneSize)), "search failed")
+
+		// Leave the query line, then move: the query is unchanged.
+		rig.typeKeys(t, "\x1b[B")
+		require.NotNil(t, rig.sup.picker.content.wake(), "the failed query is armed again")
+		rig.sup.startPickerContent(rig.service.port)
+		second := <-rig.streams
+		second.deliver(contentReply(t, "panic: nil map"))
+		rig.sup.finishPickerContent(<-rig.sup.picker.content.answers())
+		require.Equal(t, []string{"panic"}, second.messages()[0].(protocol.CommandRequest).Args)
+		require.NotContains(t, string(rig.picker.Render(contentLaneSize)), "search failed")
+	})
+}
+
 // TestSupervisorContentSearchCancelsTheOlderSearch pins that a newer query
 // cancels the running search, whose late answer is never shown.
 func TestSupervisorContentSearchCancelsTheOlderSearch(t *testing.T) {
