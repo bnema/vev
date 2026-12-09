@@ -60,16 +60,10 @@ func (m *Model) Caret(inner domain.Size) (x, y int, ok bool) {
 	if geometry.Query.Width == 0 {
 		return 0, 0, false
 	}
-	var prefix, value string
-	var caret int
-	switch m.Mode() {
-	case ModeSearch:
-		prefix, value, caret = queryPrompt, m.query.Value(), m.query.Caret()
-	case ModeRename:
-		prefix, value, caret = renamePrompt, m.rename.Value(), m.rename.Caret()
-	default:
+	if m.Mode() != ModeSearch && m.Mode() != ModeRename {
 		return 0, 0, false
 	}
+	prefix, value, caret := m.inputLine()
 	_, offset := scrollInput(value, caret, geometry.Query.Width-textCellWidth(prefix)-1)
 	col := geometry.Query.X + textCellWidth(prefix) + offset
 	if col >= geometry.Query.X+geometry.Query.Width {
@@ -87,12 +81,26 @@ func scrollInput(value string, caret, width int) (string, int) {
 	}
 	runes := []rune(value)
 	caret = clamp(caret, 0, len(runes))
-	start := 0
-	// Drop leading runes until the text before the caret fits.
-	for start < caret && textCellWidth(string(runes[start:caret])) > width {
-		start++
+	// Walk back from the caret while the runes before it still fit.
+	start, offset := caret, 0
+	for start > 0 {
+		w := renderer.RuneWidth(runes[start-1])
+		if offset+w > width {
+			break
+		}
+		offset += w
+		start--
 	}
-	return string(runes[start:]), textCellWidth(string(runes[start:caret]))
+	return string(runes[start:]), offset
+}
+
+// inputLine is the prompt, text and caret of the input line: the rename
+// field while renaming, the query otherwise.
+func (m *Model) inputLine() (prefix, value string, caret int) {
+	if m.Mode() == ModeRename {
+		return renamePrompt, m.rename.Value(), m.rename.Caret()
+	}
+	return queryPrompt, m.query.Value(), m.query.Caret()
 }
 
 // renderHeader draws the tabs on the left and the status on the right. The
@@ -169,7 +177,11 @@ func (m *Model) statusText() string {
 		text = "1 session · " + m.sort.Title()
 	}
 	if m.Filtered() {
-		text = fmt.Sprintf("%d matches · ", len(m.ranked)) + text
+		matches := fmt.Sprintf("%d matches · ", len(m.ranked))
+		if len(m.ranked) == 1 {
+			matches = "1 match · "
+		}
+		text = matches + text
 	}
 	return text
 }
@@ -186,10 +198,7 @@ func (m *Model) renderQuery(frame renderer.Frame, rect domain.Rect, styles Rende
 	if m.Mode() == ModeSearch || m.Mode() == ModeRename {
 		prompt = styles.SearchMatch
 	}
-	prefix, value, caret := queryPrompt, m.query.Value(), m.query.Caret()
-	if m.Mode() == ModeRename {
-		prefix, value, caret = renamePrompt, m.rename.Value(), m.rename.Caret()
-	}
+	prefix, value, caret := m.inputLine()
 	clipX := rect.X + rect.Width
 	x := ui.DrawText(frame, rect.X, rect.Y, clipX, prefix, prompt)
 	if value == "" && m.Mode() != ModeSearch && m.Mode() != ModeRename {
@@ -281,6 +290,7 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 		}
 		idx := m.view[offset+y]
 		r := m.rows[idx]
+		positions := m.rowPositions(idx)
 		base, nameStyle, detailStyle := styles.Base, styles.Name, styles.Detail
 		if r.section() {
 			nameStyle = styles.Detail
@@ -320,7 +330,7 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			if ctx := r.contextLabel(); ctx != "" {
 				ctxStyle := detailStyle
 				ctxShown := ui.TruncateText(ctx, max(clipX-treeX-4, 0))
-				ctxPositions := visibleMatchPositions(m.matchPositions(idx, matchContext), ctxShown, ctxShown != ctx)
+				ctxPositions := visibleMatchPositions(m.matchPositions(idx, positions, matchContext), ctxShown, ctxShown != ctx)
 				treeX = drawMatchedText(frame, treeX, rect.Y+y, clipX, ctxShown, ctxStyle, matchStyle, ctxPositions)
 				treeX = ui.DrawText(frame, treeX, rect.Y+y, clipX, " › ", detailStyle)
 			}
@@ -352,7 +362,7 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 		}
 		originalName := name
 		name = ui.TruncateText(name, nameWidth)
-		namePositions := visibleMatchPositions(m.matchPositions(idx, matchName), name, name != originalName)
+		namePositions := visibleMatchPositions(m.matchPositions(idx, positions, matchName), name, name != originalName)
 		x := drawMatchedText(frame, treeX, rect.Y+y, contentClipX, name, nameStyle, matchStyle, namePositions)
 
 		if r.section() {
@@ -369,7 +379,7 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			if r.line.Detail != "" && x < contentClipX-1 {
 				detail := ui.TruncateText(r.line.Detail, contentClipX-x-1)
 				detailX := max(x+1, contentClipX-textCellWidth(detail))
-				detailPositions := visibleMatchPositions(m.matchPositions(idx, matchDetail), detail, detail != r.line.Detail)
+				detailPositions := visibleMatchPositions(m.matchPositions(idx, positions, matchDetail), detail, detail != r.line.Detail)
 				drawMatchedText(frame, detailX, rect.Y+y, contentClipX, detail, detailStyle, matchStyle, detailPositions)
 			}
 			drawStatusBadge(frame, rect, y, clipX, badge, base, r.line.Status, styles.ProblemBold)
@@ -384,7 +394,7 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			x = ui.DrawText(frame, x, rect.Y+y, clipX, " ", detailStyle)
 		}
 		detail := ui.TruncateText(r.line.Detail, clipX-x)
-		detailPositions := visibleMatchPositions(m.matchPositions(idx, matchDetail), detail, detail != r.line.Detail)
+		detailPositions := visibleMatchPositions(m.matchPositions(idx, positions, matchDetail), detail, detail != r.line.Detail)
 		drawMatchedText(frame, x, rect.Y+y, clipX, detail, detailStyle, matchStyle, detailPositions)
 	}
 }
@@ -563,15 +573,22 @@ func (m *Model) renderStatus(frame renderer.Frame, rect domain.Rect, styles Rend
 // helpGroups lists the keys the current mode answers, most useful first, in
 // short form on a narrow box.
 func (m *Model) helpGroups(width int) []string {
-	narrow := width < 70
+	if m == nil {
+		return nil
+	}
+	// The long form is kept only when it fits the status row.
+	if long := m.helpGroupsForm(false); textCellWidth(strings.Join(long, "  ")) <= width-1 {
+		return long
+	}
+	return m.helpGroupsForm(true)
+}
+
+func (m *Model) helpGroupsForm(narrow bool) []string {
 	pick := func(long, short string) string {
 		if narrow {
 			return short
 		}
 		return long
-	}
-	if m == nil {
-		return nil
 	}
 	switch m.Mode() {
 	case ModeRename:
@@ -599,15 +616,22 @@ func (m *Model) helpGroups(width int) []string {
 	}
 	groups = append(groups, pick("j/k move", "j/k"), pick("/ search", "/"))
 	if m.HasContentTab() {
-		groups = append(groups, pick("tab content", "tab"))
+		if m.Tab() == TabContent {
+			groups = append(groups, pick("tab sessions", "tab"))
+		} else {
+			groups = append(groups, pick("tab content", "tab"))
+		}
 	}
 	if m.Tab() == TabSessions {
+		if _, _, ok := m.renameTarget(); ok {
+			groups = append(groups, pick("r rename", "r"))
+		}
 		if selected, ok := m.Selected(); ok && selected.Actions&protocol.PickerCanKill != 0 {
-			groups = append(groups, pick("r rename", "r"), pick("x delete", "x"))
+			groups = append(groups, pick("x delete", "x"))
 		}
 		groups = append(groups, pick("s sort", "s"))
 	}
-	if m.Filtered() {
+	if m.HasQuery() {
 		groups = append(groups, pick("esc clear", "esc"))
 	} else {
 		groups = append(groups, pick("esc close", "esc"))

@@ -144,6 +144,12 @@ func pickerLoopFixture(t *testing.T) *pickerLoop {
 	return pickerLoopFromSnapshot(pickerSnapshotFixture(), protocol.PickerIntentNavigation, picker.SortRecent)
 }
 
+// pickerKeys is the production automation batch for keys.
+func pickerKeys(keys ...string) []pickerEvent { return automationEvents(keys, "") }
+
+// pickerPaste is the event one bracketed paste decodes to.
+func pickerPaste(text string) pickerEvent { return pickerEvent{kind: pickerEventPaste, text: text} }
+
 func pickedKey(t *testing.T, loop *pickerLoop) string {
 	t.Helper()
 	selection, ok := loop.selection(protocol.PickerActionNavigate, 0)
@@ -295,54 +301,58 @@ func TestPickerLoopEscapeLadder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		loop := pickerLoopFixture(t)
 
-		op, _ := loop.drive([]string{"/", "w", "o"}, "")
+		op, _ := loop.apply(pickerKeys("/", "w", "o"))
 		require.False(t, op.close)
 		require.True(t, loop.model.SearchActive())
 		require.Equal(t, "wo", loop.model.Query())
 
-		op, _ = loop.drive([]string{"Escape"}, "")
+		op, _ = loop.apply(pickerKeys("Escape"))
 		require.False(t, op.close, "the first Escape leaves the query line")
 		require.False(t, loop.model.SearchActive())
 		require.Equal(t, "wo", loop.model.Query(), "the filter stays")
 		require.True(t, loop.model.Filtered())
 
-		op, _ = loop.drive([]string{"Escape"}, "")
+		op, _ = loop.apply(pickerKeys("Escape"))
 		require.False(t, op.close, "the second Escape clears the filter")
 		require.Empty(t, loop.model.Query())
 
-		op, _ = loop.drive([]string{"Escape"}, "")
+		op, _ = loop.apply(pickerKeys("Escape"))
 		require.True(t, op.close, "an idle Escape closes")
 	})
 }
 
 // TestPickerLoopSearchKeysAreText pins that command letters type while the
-// query line has focus, and that the editing keys edit at the caret.
+// query line has focus, and that the editing keys edit at the caret. Each
+// case ends by typing "|", so the query shows where the caret was.
 func TestPickerLoopSearchKeysAreText(t *testing.T) {
 	tests := []struct {
 		name      string
 		keys      []string
-		text      string
+		paste     string
 		wantQuery string
-		wantCaret int
 	}{
-		{name: "command letters type", keys: []string{"/", "s", "x", "q", "j", "k", "r"}, wantQuery: "sxqjkr", wantCaret: 6},
-		{name: "backspace deletes before the caret", keys: []string{"/", "a", "b", "Backspace"}, wantQuery: "a", wantCaret: 1},
-		{name: "left then insert", keys: []string{"/", "a", "c", "Left", "b"}, wantQuery: "abc", wantCaret: 2},
-		{name: "home and delete", keys: []string{"/", "x", "a", "Home", "Delete"}, wantQuery: "a", wantCaret: 0},
-		{name: "ctrl+w deletes a word", keys: []string{"/", "a", " ", "b", "c", "Ctrl+W"}, wantQuery: "a ", wantCaret: 2},
-		{name: "ctrl+u deletes to start", keys: []string{"/", "a", "b", "Left", "Ctrl+U"}, wantQuery: "b", wantCaret: 0},
-		{name: "paste inserts one line", keys: []string{"/"}, text: "a\nb", wantQuery: "a b", wantCaret: 3},
-		{name: "paste in the list starts a search", text: "wo", wantQuery: "wo", wantCaret: 2},
+		{name: "command letters type", keys: []string{"/", "s", "x", "q", "j", "k", "r"}, wantQuery: "sxqjkr|"},
+		{name: "backspace deletes before the caret", keys: []string{"/", "a", "b", "Backspace"}, wantQuery: "a|"},
+		{name: "left then insert", keys: []string{"/", "a", "c", "Left", "b"}, wantQuery: "ab|c"},
+		{name: "home and delete", keys: []string{"/", "x", "a", "Home", "Delete"}, wantQuery: "|a"},
+		{name: "ctrl+w deletes a word", keys: []string{"/", "a", " ", "b", "c", "Ctrl+W"}, wantQuery: "a |"},
+		{name: "ctrl+u deletes to start", keys: []string{"/", "a", "b", "Left", "Ctrl+U"}, wantQuery: "|b"},
+		{name: "paste inserts one line", keys: []string{"/"}, paste: "a\nb", wantQuery: "a b|"},
+		{name: "paste in the list starts a search", paste: "wo", wantQuery: "wo|"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				loop := pickerLoopFixture(t)
-				op, _ := loop.drive(tt.keys, tt.text)
+				events := pickerKeys(tt.keys...)
+				if tt.paste != "" {
+					events = append(events, pickerPaste(tt.paste))
+				}
+				events = append(events, automationEvents(nil, "|")...)
+				op, _ := loop.apply(events)
 				require.Equal(t, pickerOp{}, op)
 				require.True(t, loop.model.SearchActive())
 				require.Equal(t, tt.wantQuery, loop.model.Query())
-				require.Equal(t, tt.wantCaret, loop.model.QueryCaret())
 			})
 		})
 	}
@@ -425,38 +435,38 @@ func TestPickerDriverOpReportsActionsAndLocalSort(t *testing.T) {
 		loop := pickerLoopFixture(t)
 
 		// Normal mode: arrows and j/k move; Enter asks to commit; x asks to kill.
-		op, changed := loop.drive([]string{"Down"}, "")
+		op, changed := loop.apply(pickerKeys("Down"))
 		require.False(t, op.commit)
 		require.False(t, op.close)
 		require.True(t, changed)
 		require.Equal(t, "bb/perso", pickedKey(t, loop))
-		op, _ = loop.drive([]string{"k"}, "")
+		op, _ = loop.apply(pickerKeys("k"))
 		require.False(t, op.commit)
 		require.Equal(t, "aa/work", pickedKey(t, loop))
 
-		op, _ = loop.drive([]string{"Enter"}, "")
+		op, _ = loop.apply(pickerKeys("Enter"))
 		require.True(t, op.commit)
 
 		// x asks for confirmation; any key but y cancels, y deletes.
-		op, _ = loop.drive([]string{"x"}, "")
+		op, _ = loop.apply(pickerKeys("x"))
 		require.False(t, op.kill)
 		require.Equal(t, picker.ModeConfirmDelete, loop.model.Mode())
-		op, _ = loop.drive([]string{"n"}, "")
+		op, _ = loop.apply(pickerKeys("n"))
 		require.False(t, op.kill)
 		require.Equal(t, picker.ModeList, loop.model.Mode())
-		op, _ = loop.drive([]string{"x", "y"}, "")
+		op, _ = loop.apply(pickerKeys("x", "y"))
 		require.True(t, op.kill)
 		require.Equal(t, "aa/work", loop.sourceKey(op.killKey))
 		require.False(t, op.close)
 
 		// q and Ctrl+C close in normal mode.
 		for _, key := range []string{"q", "Ctrl+C"} {
-			op, _ = loop.drive([]string{key}, "")
+			op, _ = loop.apply(pickerKeys(key))
 			require.True(t, op.close, "%s must close the picker", key)
 		}
 
 		// s reorders locally without asking the daemon, and keeps the selection.
-		op, changed = loop.drive([]string{"s"}, "")
+		op, changed = loop.apply(pickerKeys("s"))
 		require.False(t, op.commit)
 		require.False(t, op.kill)
 		require.False(t, op.close)
@@ -465,10 +475,10 @@ func TestPickerDriverOpReportsActionsAndLocalSort(t *testing.T) {
 		require.Equal(t, "aa/work", pickedKey(t, loop))
 
 		// While searching, Enter still commits and printable keys are text.
-		_, changed = loop.drive([]string{"/", "w", "o", "r"}, "")
+		_, changed = loop.apply(pickerKeys("/", "w", "o", "r"))
 		require.True(t, changed)
 		require.Equal(t, "wor", loop.model.Query())
-		op, _ = loop.drive([]string{"Enter"}, "")
+		op, _ = loop.apply(pickerKeys("Enter"))
 		require.True(t, op.commit)
 	})
 }
@@ -492,7 +502,7 @@ func TestPickerDriverRename(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				loop := pickerLoopFixture(t)
-				op, _ := loop.drive(tt.keys, "")
+				op, _ := loop.apply(pickerKeys(tt.keys...))
 				require.Equal(t, picker.ModeList, loop.model.Mode())
 				if tt.wantName == "" {
 					require.Nil(t, op.rename)

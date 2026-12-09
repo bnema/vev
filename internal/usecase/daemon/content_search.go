@@ -53,6 +53,9 @@ func (d *Daemon) SearchContent(ctx context.Context, query string) (catalogue.Con
 	if !ok {
 		return result, errInvalidContentQuery
 	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
 	if d.contentSearchSlot != nil {
 		select {
 		case d.contentSearchSlot <- struct{}{}:

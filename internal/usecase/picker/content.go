@@ -38,8 +38,7 @@ type ContentRequest struct {
 }
 
 // contentState holds the Content tab: the newest issued query and the answer
-// to the newest answered one. Hits are replaced, never mutated, so clones may
-// share them.
+// to the newest answered one.
 type contentState struct {
 	generation uint64
 	issued     string
@@ -52,14 +51,6 @@ type contentState struct {
 }
 
 func newContentState() *contentState { return &contentState{} }
-
-func (c *contentState) clone() *contentState {
-	if c == nil {
-		return newContentState()
-	}
-	clone := *c
-	return &clone
-}
 
 // Tab reports the active tab.
 func (m *Model) Tab() Tab {
@@ -101,7 +92,13 @@ func (m *Model) ContentRequest() (ContentRequest, bool) {
 	c := m.content
 	query := m.contentQuery()
 	if utf8.RuneCountInString(query) < MinContentQueryRunes {
-		c.issued, c.loading = "", false
+		if c.issued != "" || c.loading {
+			// Retire any in-flight answer: it belongs to a query the user
+			// no longer has on the line.
+			c.generation++
+		}
+		c.issued, c.loading, c.err = "", false, ""
+		c.hits, c.answered, c.partial, c.selected = nil, "", false, 0
 		return ContentRequest{}, false
 	}
 	if query == c.issued {
@@ -148,7 +145,7 @@ func (m *Model) ContentLoading() bool {
 // contentHits is the shown answer: the current query's, or the previous one
 // while the next search runs.
 func (m *Model) contentHits() []ContentHit {
-	if m == nil || m.content == nil {
+	if m == nil || m.content == nil || utf8.RuneCountInString(m.contentQuery()) < MinContentQueryRunes {
 		return nil
 	}
 	if m.content.loading || m.content.answered == m.contentQuery() {

@@ -21,7 +21,7 @@ func (m *Model) renameTarget() (key, name string, ok bool) {
 	if r.section() || r.line.Stopped || r.line.Actions&protocol.PickerCanKill == 0 {
 		return "", "", false
 	}
-	name = m.CursorContext()
+	name = m.contextOf(m.selected)
 	if name == "" {
 		return "", "", false
 	}
@@ -35,10 +35,9 @@ func (m *Model) StartRename() bool {
 	if !ok {
 		return false
 	}
-	m.searchBack = m.searchActive
 	m.searchActive = false
 	m.mode = ModeRename
-	m.renameKey = key
+	m.actionKey = key
 	m.rename.SetValue(name)
 	return true
 }
@@ -49,14 +48,6 @@ func (m *Model) RenameValue() string {
 		return ""
 	}
 	return m.rename.Value()
-}
-
-// RenameCaret is the rename field's caret position in runes.
-func (m *Model) RenameCaret() int {
-	if m == nil {
-		return 0
-	}
-	return m.rename.Caret()
 }
 
 // InsertRename types r into the rename field. Session names admit no spaces
@@ -80,24 +71,7 @@ func (m *Model) EditRename(edit SearchEdit) {
 	if m == nil || m.mode != ModeRename {
 		return
 	}
-	switch edit {
-	case EditBackspace:
-		m.rename.Backspace()
-	case EditDelete:
-		m.rename.Delete()
-	case EditLeft:
-		m.rename.Left()
-	case EditRight:
-		m.rename.Right()
-	case EditHome:
-		m.rename.Home()
-	case EditEnd:
-		m.rename.End()
-	case EditDeleteWord:
-		m.rename.DeleteWordBefore()
-	case EditDeleteToStart:
-		m.rename.DeleteToStart()
-	}
+	applyEdit(&m.rename, edit)
 }
 
 // CommitRename closes the rename field and reports the row key and the new
@@ -111,7 +85,7 @@ func (m *Model) CommitRename() (key, name string, ok bool) {
 	if name == "" {
 		return "", "", false
 	}
-	key = m.renameKey
+	key = m.actionKey
 	current := ""
 	if idx := m.rowIndex(key); idx >= 0 {
 		current = m.contextOf(idx)
@@ -133,10 +107,9 @@ func (m *Model) StartConfirmDelete() bool {
 	if !ok || line.Actions&protocol.PickerCanKill == 0 {
 		return false
 	}
-	m.searchBack = m.searchActive
 	m.searchActive = false
 	m.mode = ModeConfirmDelete
-	m.renameKey = line.Key
+	m.actionKey = line.Key
 	return true
 }
 
@@ -145,7 +118,7 @@ func (m *Model) ConfirmDelete() (string, bool) {
 	if m == nil || m.mode != ModeConfirmDelete {
 		return "", false
 	}
-	key := m.renameKey
+	key := m.actionKey
 	m.endAction()
 	return key, key != "" && m.rowIndex(key) >= 0
 }
@@ -160,23 +133,18 @@ func (m *Model) CancelAction() {
 
 func (m *Model) endAction() {
 	m.mode = ModeList
-	m.renameKey = ""
+	m.actionKey = ""
 	m.rename.SetValue("")
-	m.searchActive = m.searchBack
-	m.searchBack = false
 }
 
 // ActionLabel is the session name the open action applies to.
 func (m *Model) ActionLabel() string {
-	if m == nil || m.renameKey == "" {
+	if m == nil || m.actionKey == "" {
 		return ""
 	}
-	idx := m.rowIndex(m.renameKey)
+	idx := m.rowIndex(m.actionKey)
 	if idx < 0 {
 		return ""
-	}
-	if m.mode == ModeConfirmDelete && m.rows[idx].line.Kind == protocol.PickerLineTab {
-		return m.rows[idx].context
 	}
 	return m.contextOf(idx)
 }
@@ -186,7 +154,7 @@ func (m *Model) settleActionMode() {
 	if m.mode != ModeRename && m.mode != ModeConfirmDelete {
 		return
 	}
-	if m.rowIndex(m.renameKey) < 0 {
+	if m.rowIndex(m.actionKey) < 0 {
 		m.endAction()
 	}
 }
@@ -203,7 +171,12 @@ func (m *Model) rowIndex(key string) int {
 	return -1
 }
 
+// contextOf is the owning session's name of row idx: itself for a session
+// row, its session for a tab row.
 func (m *Model) contextOf(idx int) string {
+	if idx < 0 || idx >= len(m.rows) {
+		return ""
+	}
 	r := m.rows[idx]
 	if r.line.Kind == protocol.PickerLineTab {
 		return r.context

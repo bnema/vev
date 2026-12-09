@@ -224,7 +224,6 @@ func (d *pickerDecision) record(op pickerOp, loop *pickerLoop) {
 	if op.kill {
 		d.killKey = loop.sourceKey(op.killKey)
 	}
-	op.rename = nil
 	d.op = mergePickerOps(d.op, op)
 }
 

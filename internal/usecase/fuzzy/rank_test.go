@@ -23,6 +23,8 @@ func TestRank(t *testing.T) {
 		{name: "prefers the tight window", text: "a-x-p-i api", needle: "api", ok: true, positions: []int{8, 9, 10}},
 		{name: "initials", text: "dev server", needle: "ds", ok: true, positions: []int{0, 4}},
 		{name: "runes not bytes", text: "été-x", needle: "x", ok: true, positions: []int{4}},
+		{name: "repetitive text keeps the tight window", text: "aaaab", needle: "aab", ok: true, positions: []int{2, 3, 4}},
+		{name: "later window after a skip", text: "aab-x-aab", needle: "ab", ok: true, positions: []int{1, 2}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

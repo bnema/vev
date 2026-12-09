@@ -61,19 +61,6 @@ var pickerEditKeys = map[string]picker.SearchEdit{
 	"Ctrl+U":    picker.EditDeleteToStart,
 }
 
-// drive applies ui-driver keys and text to an open loop, in order. It is the
-// automation entry; terminal input goes through apply.
-func (loop *pickerLoop) drive(keys []string, text string) (op pickerOp, changed bool) {
-	events := make([]pickerEvent, 0, len(keys)+1)
-	for _, key := range keys {
-		events = append(events, pickerEvent{kind: pickerEventKey, key: key})
-	}
-	if text != "" {
-		events = append(events, pickerEvent{kind: pickerEventPaste, text: text})
-	}
-	return loop.apply(events)
-}
-
 // apply applies one decoded batch in arrival order. Every event is applied:
 // a terminal read can legitimately carry several keystrokes, so batch size
 // never decides whether input is a command. A bracketed paste arrives as one
@@ -225,7 +212,7 @@ func (loop *pickerLoop) listEvent(event pickerEvent, key string) (pickerOp, bool
 	case "q":
 		return pickerOp{close: true}, false
 	case "Escape":
-		if m.Filtered() {
+		if m.HasQuery() {
 			m.ClearSearch()
 			return pickerOp{}, true
 		}

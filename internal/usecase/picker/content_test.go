@@ -62,6 +62,26 @@ func TestContentRequestNeedsTwoRunes(t *testing.T) {
 	require.Contains(t, rowText(frame.Row(listTop)), "type at least 2 characters")
 }
 
+// TestContentAnswerAfterClearedQueryIsDropped pins that an answer arriving
+// after the user cleared the query is neither shown nor committable.
+func TestContentAnswerAfterClearedQueryIsDropped(t *testing.T) {
+	m := contentModel(t)
+	m.SwitchTab()
+	typeQuery(m, "pa")
+	request, ok := m.ContentRequest()
+	require.True(t, ok)
+	m.LeaveSearch()
+	m.ClearSearch()
+	_, ok = m.ContentRequest()
+	require.False(t, ok)
+
+	require.False(t, m.ApplyContent(request.Generation, []ContentHit{{Key: "w2", Session: "work", Tab: "logs", Text: "panic: nil map"}}, false, ""))
+	_, ok = m.Selected()
+	require.False(t, ok, "a cancelled search opens nothing")
+	frame := m.Render(domain.Size{Cols: 80, Rows: 10}, Preview{})
+	require.NotContains(t, rowText(frame.Row(listTop)), "panic")
+}
+
 func TestContentHitWithoutRowIsNotCommittable(t *testing.T) {
 	m := contentModel(t)
 	m.SwitchTab()
@@ -193,6 +213,6 @@ func TestHeaderShowsCountsAndSort(t *testing.T) {
 	require.Contains(t, header, "3 sessions · grouped")
 	typeQuery(m, "db")
 	frame = m.Render(domain.Size{Cols: 80, Rows: 12}, Preview{})
-	require.Contains(t, rowText(frame.Row(0)), "1 matches · 3 sessions")
+	require.Contains(t, rowText(frame.Row(0)), "1 match · 3 sessions")
 	require.Contains(t, rowText(frame.Row(listTop)), "api › db", "a ranked tab names its session")
 }

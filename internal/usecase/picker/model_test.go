@@ -3,6 +3,7 @@ package picker
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
@@ -190,7 +191,7 @@ func TestSearchWithoutMatchesClearsTheCursorAndMovementFollows(t *testing.T) {
 	best := mustSelectedKey(t, m)
 	m.Down()
 	require.NotEqual(t, best, mustSelectedKey(t, m), "search movement only visits matching rows")
-	require.NotEqual(t, "a/one", mustSelectedKey(t, m))
+	require.Equal(t, "c/three", mustSelectedKey(t, m), "equal scores keep the published order")
 	m.InsertSearch('z')
 	require.Equal(t, 0, m.MatchCount())
 	require.Equal(t, -1, m.SelectedIndex())
@@ -240,18 +241,6 @@ func TestSelectNearestRowSnapsForwardThenBackward(t *testing.T) {
 	selected, ok = m.Selected()
 	require.True(t, ok)
 	require.Equal(t, "a/one", selected.Key)
-}
-
-func TestCloneIsIndependent(t *testing.T) {
-	m := New([]protocol.PickerLine{navLine("a/one", "one"), navLine("b/two", "two")}, Config{Intent: protocol.PickerIntentNavigation})
-	clone := m.Clone()
-	clone.Down()
-	original, ok := m.Selected()
-	require.True(t, ok)
-	cloneSelected, ok := clone.Selected()
-	require.True(t, ok)
-	require.Equal(t, "a/one", original.Key)
-	require.Equal(t, "b/two", cloneSelected.Key)
 }
 
 func TestIntentIsReported(t *testing.T) {
@@ -795,6 +784,61 @@ func TestClearSearchKeepsTheCursorOnADrawnRow(t *testing.T) {
 	m.InsertSearch('s') // first match: work/shell, inside the collapsed LOCAL
 	m.ClearSearch()
 	require.False(t, m.hidden[m.SelectedIndex()], "the cursor rests on a drawn row")
+}
+
+func TestBlankQueryDoesNotFilter(t *testing.T) {
+	m := New([]protocol.PickerLine{navLine("a/one", "one"), navLine("b/two", "two")}, Config{Intent: protocol.PickerIntentNavigation})
+	m.EnterSearch()
+	m.InsertSearch(' ')
+	require.True(t, m.HasQuery())
+	require.False(t, m.Filtered(), "a blank query has no term")
+	require.Equal(t, 2, m.MatchCount())
+}
+
+func TestPastedQueryStaysWithinTheBound(t *testing.T) {
+	m := New([]protocol.PickerLine{navLine("a/one", "one")}, Config{Intent: protocol.PickerIntentNavigation})
+	m.EnterSearch()
+	m.InsertSearchText(strings.Repeat("a", MaxSearchQueryRunes-1) + " b")
+	require.LessOrEqual(t, utf8.RuneCountInString(m.Query()), MaxSearchQueryRunes)
+}
+
+func TestFooterHelp(t *testing.T) {
+	lines := []protocol.PickerLine{
+		line("a/live", "live", protocol.PickerCanNavigate|protocol.PickerCanKill),
+		{Key: "b/stopped", Kind: protocol.PickerLineSession, Label: "stopped", Focusable: true, Stopped: true, Actions: protocol.PickerCanNavigate | protocol.PickerCanKill},
+	}
+	tests := []struct {
+		name    string
+		cols    int
+		down    bool
+		content bool
+		want    []string
+		not     []string
+	}{
+		{name: "live row offers rename", cols: 120, want: []string{"r rename", "x delete", "tab content"}},
+		{name: "stopped row cannot rename", cols: 120, down: true, want: []string{"x delete"}, not: []string{"rename"}},
+		{name: "content tab points back to sessions", cols: 120, content: true, want: []string{"tab sessions"}},
+		{name: "long form that would clip is shortened", cols: 80, want: []string{"esc"}, not: []string{"…"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := New(lines, Config{Intent: protocol.PickerIntentNavigation})
+			if tt.down {
+				m.Down()
+			}
+			if tt.content {
+				m.SwitchTab()
+			}
+			frame := m.Render(domain.Size{Cols: tt.cols, Rows: 12}, Preview{})
+			status := rowText(frame.Row(11))
+			for _, want := range tt.want {
+				require.Contains(t, status, want)
+			}
+			for _, not := range tt.not {
+				require.NotContains(t, status, not)
+			}
+		})
+	}
 }
 
 func TestSectionFooterHint(t *testing.T) {

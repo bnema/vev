@@ -53,6 +53,11 @@ func Rank(text, needle []rune, buf []int) (score int, positions []int, ok bool) 
 		// Tighten the window from its end: the latest start that still
 		// completes the needle before end.
 		tight := backwardStart(text, needle, end)
+		// Every start up to tight reaches the same end and the same tight
+		// window, so the scan resumes after it.
+		if tight > start {
+			start = tight
+		}
 		if tight <= lastStart {
 			continue
 		}

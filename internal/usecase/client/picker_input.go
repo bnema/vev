@@ -30,8 +30,8 @@ const pickerPendingLimit = 8
 const pickerEscapeDeadline = 20 * time.Millisecond
 
 // Bracketed-paste delimiters. A paste is delivered as one text event: it
-// never becomes a run of modal commands, and only a focused text field
-// (query or rename) inserts it.
+// never becomes a run of modal commands. It is inserted as text into the
+// focused field (query or rename); a paste in the list starts a search.
 const (
 	pasteOpenMarker  = "\x1b[200~"
 	pasteCloseMarker = "\x1b[201~"

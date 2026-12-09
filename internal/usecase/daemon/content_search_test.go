@@ -115,12 +115,7 @@ func TestSearchContentStopsOnCancel(t *testing.T) {
 	d, _ := contentSearchDaemon(t, map[string][]string{"api": {"needle"}}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	result, err := d.SearchContent(ctx, "needle")
-	if err == nil {
-		require.True(t, result.Partial, "a cancelled search reports a partial answer")
-		require.Empty(t, result.Hits)
-		return
-	}
+	_, err := d.SearchContent(ctx, "needle")
 	require.ErrorIs(t, err, context.Canceled)
 }
 

@@ -160,18 +160,23 @@ type Model struct {
 	// not it has focus.
 	searchActive bool
 	query        ui.TextInput
+	// terms is the folded query split into terms; the list is filtered while
+	// it holds any.
+	terms [][]rune
 	// ranked lists matching row indexes best first; matched flags them.
-	// Both are replaced, never mutated, so clones may share them.
 	ranked  []int
 	matched []bool
-	// scratch is Rank's reusable buffer.
-	scratch []int
+	// scratch is Rank's reusable buffer; posBuf and fieldBuf hold one drawn
+	// row's highlight positions.
+	scratch  []int
+	posBuf   []int
+	fieldBuf []int
 	// mode is list, search, rename, or delete confirmation. Rename and
 	// confirmation are entered from the list and return to it.
-	mode       Mode
-	rename     ui.TextInput
-	renameKey  string
-	searchBack bool // return to search after rename/confirm
+	mode   Mode
+	rename ui.TextInput
+	// actionKey is the row the open rename or delete confirmation applies to.
+	actionKey string
 	// tab is the active tab: sessions, or scrollback content.
 	tab     Tab
 	content *contentState
@@ -181,8 +186,7 @@ type Model struct {
 	// presentation state, kept across publications by section label.
 	folded map[string]bool
 	// hidden and view describe which rows are drawn: a collapsed section hides
-	// its rows, and a non-empty query shows only matches, ranked. Both are
-	// replaced, never mutated, so clones may share them.
+	// its rows, and a non-empty query shows only matches, ranked.
 	hidden []bool
 	view   []int
 }
@@ -415,12 +419,21 @@ func (m *Model) rebuild(key string, hadKey bool, fallbackIndex int) {
 	flush()
 	// One backing array holds every row's folded text: the haystacks are
 	// built once per publication, never per keystroke.
-	total := 0
+	// Byte lengths bound rune counts; the context is the previous session's
+	// label.
+	total, label := 0, 0
 	for i := range m.rows {
-		total += len(m.rows[i].line.Label) + len(m.rows[i].line.Detail) + 2
+		r := &m.rows[i]
+		if r.line.Kind == protocol.PickerLineSession {
+			label = len(r.line.Label)
+		}
+		total += len(r.line.Label) + len(r.line.Detail) + 2
+		if r.line.Kind == protocol.PickerLineTab {
+			total += label + 1
+		}
 	}
 	session := ""
-	backing := make([]rune, 0, total*2)
+	backing := make([]rune, 0, total)
 	for i := range m.rows {
 		r := &m.rows[i]
 		switch r.line.Kind {
@@ -745,19 +758,6 @@ func (m *Model) Cursor() (protocol.PickerLine, bool) {
 	return m.rows[m.selected].line, true
 }
 
-// CursorContext is the owning session's name of the row under the cursor:
-// itself for a session row, its session for a tab row.
-func (m *Model) CursorContext() string {
-	if m == nil || m.selected < 0 || m.selected >= len(m.rows) {
-		return ""
-	}
-	r := m.rows[m.selected]
-	if r.line.Kind == protocol.PickerLineTab {
-		return r.context
-	}
-	return r.line.Label
-}
-
 // Selected reports the line under the cursor when it admits an action and the
 // query does not exclude it.
 func (m *Model) Selected() (protocol.PickerLine, bool) {
@@ -788,21 +788,6 @@ func (m *Model) SelectedIndex() int {
 	return m.selected
 }
 
-// SelectKey moves the cursor to the eligible row with key and reports whether
-// it did.
-func (m *Model) SelectKey(key string) bool {
-	if m == nil || key == "" {
-		return false
-	}
-	for idx, r := range m.rows {
-		if r.line.Key == key && m.eligible(idx) {
-			m.selected = idx
-			return true
-		}
-	}
-	return false
-}
-
 // SelectNearestRow selects the nearest eligible row at or after idx, falling
 // back to the last eligible row before it. Section headers are taken only when
 // no other row qualifies.
@@ -825,22 +810,6 @@ func (m *Model) SelectNearestRow(idx int) {
 			}
 		}
 	}
-}
-
-func (m *Model) Clone() *Model {
-	if m == nil {
-		return nil
-	}
-	clone := *m
-	clone.lines = append([]protocol.PickerLine(nil), m.lines...)
-	clone.rows = append([]row(nil), m.rows...)
-	clone.query = ui.TextInput{}
-	clone.query.SetValue(m.query.Value())
-	clone.rename = ui.TextInput{}
-	clone.rename.SetValue(m.rename.Value())
-	clone.scratch = nil
-	clone.content = m.content.clone()
-	return &clone
 }
 
 // viewPosition is the drawn position of row i, or -1.
@@ -926,7 +895,7 @@ func (m *Model) sectionSessions(i int) int {
 	return count
 }
 
-// sessionCount counts session and host rows.
+// sessionCount counts session rows.
 func (m *Model) sessionCount() int {
 	count := 0
 	for _, r := range m.rows {

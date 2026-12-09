@@ -290,7 +290,6 @@ func TestPickerControllerInputRouting(t *testing.T) {
 		{name: "ctrl+w deletes a word", chunk: []byte("/al be\x17"), wantCursor: "alpha", wantSearch: true, wantQuery: "al "},
 		{name: "paste types into the query", chunk: []byte("/\x1b[200~al\x1b[201~"), wantCursor: "alpha", wantSearch: true, wantQuery: "al"},
 		{name: "escape keeps the filter", chunk: []byte("/al\x1b"), flush: true, wantCursor: "alpha", wantQuery: "al"},
-		{name: "escape exits search first", chunk: []byte("/al\x1b"), flush: true, wantCursor: "alpha"},
 		{name: "escape closes", chunk: []byte("\x1b"), flush: true, wantCursor: "alpha", wantOp: pickerOp{close: true}},
 		{name: "f1 is consumed", chunk: []byte("\x1b[11~"), wantCursor: "alpha"},
 	}

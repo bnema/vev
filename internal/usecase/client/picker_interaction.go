@@ -127,7 +127,7 @@ func pickerLoopFromSnapshot(snapshot protocol.PickerSnapshot, intent protocol.Pi
 	projection := pickerSnapshotProjection(snapshot, sort)
 	cursor := projection.Cursor
 	if cursor.Key != "" {
-		cursor.Key = fmt.Sprintf("%d:%s:%s", len(snapshot.SourceID), snapshot.SourceID, cursor.Key)
+		cursor.Key = presentedPickerKey(snapshot.SourceID, cursor.Key)
 	}
 	loop.rebuild(cursor, sort)
 	return loop
@@ -164,7 +164,7 @@ func (l *pickerLoop) rebuild(cursor protocol.PickerCursor, sort picker.SortMode,
 		for index, published := range projection.Lines {
 			line := published
 			if line.Key != "" {
-				presented := fmt.Sprintf("%d:%s:%s", len(sourceID), sourceID, line.Key)
+				presented := presentedPickerKey(sourceID, line.Key)
 				rows[presented] = pickerRowIdentity{sourceID: sourceID, sourceRevision: snapshot.SourceRevision, key: line.Key}
 				if presented == cursor.Key || cursor.Key == "" && sourceID == snapshot.SourceID && index == projection.Cursor.Index {
 					cursorKey = presented
@@ -227,15 +227,6 @@ func (l *pickerLoop) selectedAction() (protocol.PickerAction, bool) {
 	default:
 		return 0, false
 	}
-}
-
-// killAction reports whether the cursor row authorises destruction.
-func (l *pickerLoop) killAction() bool {
-	if l == nil || l.model == nil {
-		return false
-	}
-	line, ok := l.model.Selected()
-	return ok && line.Actions&protocol.PickerCanKill != 0
 }
 
 // defaultPickerSort is the client-local initial ordering mode: sessions
@@ -436,6 +427,12 @@ func (l *pickerLoop) selection(action protocol.PickerAction, causeActionID uint6
 
 // presentedKey is the presented row key of one source's row key.
 func (l *pickerLoop) presentedKey(sourceID, key string) string {
+	return presentedPickerKey(sourceID, key)
+}
+
+// presentedPickerKey namespaces a source row key: the source ID is length
+// prefixed so no two sources can produce the same presented key.
+func presentedPickerKey(sourceID, key string) string {
 	return fmt.Sprintf("%d:%s:%s", len(sourceID), sourceID, key)
 }
 
