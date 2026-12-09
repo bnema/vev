@@ -34,6 +34,20 @@ const (
 	SortGrouped
 )
 
+// Mode is what keys currently drive.
+type Mode uint8
+
+const (
+	// ModeList moves through the list; single letters are commands.
+	ModeList Mode = iota
+	// ModeSearch edits the query line; letters type.
+	ModeSearch
+	// ModeRename edits the selected session's new name.
+	ModeRename
+	// ModeConfirmDelete waits for y to delete the selected session.
+	ModeConfirmDelete
+)
+
 // Config describes one presented model: which intent produced the lines, the
 // source's cursor hint, and the local sort order.
 type Config struct {
@@ -57,7 +71,7 @@ type RenderStyles struct {
 	Background     renderer.Style
 	Base           renderer.Style // non-selected row fill + suffixes
 	Stopped        renderer.Style // full row style for non-selected stopped rows (fill, name, detail, suffix)
-	Separator      renderer.Style // preview separator
+	Separator      renderer.Style // preview separator and header rules
 	Tree           renderer.Style // foreground of tree prefixes on non-selected rows; zero keeps them dimmed
 	Status         renderer.Style // one-row picker-local contextual help
 	SearchMatch    renderer.Style // matched runes on ordinary rows
@@ -119,8 +133,11 @@ type Layout struct {
 }
 
 // Geometry is the single picker layout contract consumed by rendering and
-// preview sizing. Status always reserves the final available inner row.
+// preview sizing. Header and Query take the first inner rows, Status the
+// final one; the list and preview share the rows in between.
 type Geometry struct {
+	Header    domain.Rect
+	Query     domain.Rect
 	Content   domain.Rect
 	Status    domain.Rect
 	Mode      LayoutMode
@@ -130,39 +147,53 @@ type Geometry struct {
 }
 
 // Model is the pure presentation state of one picker: the published lines,
-// the local cursor, the search editor, and the local sort order. It owns no
+// the local cursor, the query line, and the local sort order. It owns no
 // target resolution and no mutation authority: the source that published a
 // line resolves its opaque key when the client commits it.
 type Model struct {
-	intent        protocol.PickerIntent
-	sort          SortMode
-	lines         []protocol.PickerLine
-	rows          []row
-	selected      int
-	searchActive  bool
-	query         ui.TextInput
-	searchMatches map[int]searchMatch
-	matchRows     []int
+	intent   protocol.PickerIntent
+	sort     SortMode
+	lines    []protocol.PickerLine
+	rows     []row
+	selected int
+	// searchActive gives the query line focus; the query filters whether or
+	// not it has focus.
+	searchActive bool
+	query        ui.TextInput
+	// ranked lists matching row indexes best first; matched flags them.
+	// Both are replaced, never mutated, so clones may share them.
+	ranked  []int
+	matched []bool
+	// scratch is Rank's reusable buffer.
+	scratch []int
+	// mode is list, search, rename, or delete confirmation. Rename and
+	// confirmation are entered from the list and return to it.
+	mode       Mode
+	rename     ui.TextInput
+	renameKey  string
+	searchBack bool // return to search after rename/confirm
+	// tab is the active tab: sessions, or scrollback content.
+	tab     Tab
+	content *contentState
 	// bell is the attention glyph; zero draws the Nerd Font bell.
 	bell rune
 	// folded names the section headers the user collapsed. It is local
 	// presentation state, kept across publications by section label.
 	folded map[string]bool
 	// hidden and view describe which rows are drawn: a collapsed section hides
-	// its rows, and a non-empty query shows only matches and their ancestors.
-	// Both are replaced, never mutated, so clones may share them.
+	// its rows, and a non-empty query shows only matches, ranked. Both are
+	// replaced, never mutated, so clones may share them.
 	hidden []bool
 	view   []int
 }
 
-// row is one rendered line plus its case-folded search fields.
+// row is one rendered line plus its folded search text.
 type row struct {
-	line         protocol.PickerLine
-	foldedLabel  string
-	foldedDetail string
-	// foldedContext is the owning session's name for a tab row, so searching a
-	// session name reaches the tab rows that are its destinations.
-	foldedContext string
+	line protocol.PickerLine
+	hay  searchHaystack
+	// context is the owning session's name for a tab row, so a query naming
+	// the session reaches its tabs, and the ranked list says whose tab it is.
+	context string
 	// tree is the dimmed branch prefix drawn before the label ("├─ ", "│  └─ "…).
 	tree string
 	// sectionID names a section header locally: its label plus its occurrence
@@ -201,7 +232,7 @@ func (r row) rendersAsHeader() bool {
 // New builds a model from one source's published lines. Order is applied
 // locally: recency or grouped, inside each section run.
 func New(lines []protocol.PickerLine, config Config) *Model {
-	m := &Model{intent: config.Intent, sort: config.Sort}
+	m := &Model{intent: config.Intent, sort: config.Sort, content: newContentState()}
 	m.setLines(lines, config.Cursor)
 	return m
 }
@@ -227,6 +258,17 @@ func (m *Model) Intent() protocol.PickerIntent {
 		return 0
 	}
 	return m.intent
+}
+
+// Mode reports what keys currently drive.
+func (m *Model) Mode() Mode {
+	if m == nil {
+		return ModeList
+	}
+	if m.searchActive && m.mode == ModeList {
+		return ModeSearch
+	}
+	return m.mode
 }
 
 // SortMode reports the local ordering mode.
@@ -258,7 +300,7 @@ func (m *Model) setLines(lines []protocol.PickerLine, cursor protocol.PickerCurs
 }
 
 // ReplaceLines applies a fresh publication of the same source while retaining
-// the local search editor and the selected key when it still exists.
+// the local query and the selected key when it still exists.
 func (m *Model) ReplaceLines(lines []protocol.PickerLine, cursor protocol.PickerCursor) {
 	if m == nil {
 		return
@@ -276,6 +318,7 @@ func (m *Model) ReplaceLines(lines []protocol.PickerLine, cursor protocol.Picker
 		// above it instead of jumping elsewhere.
 		m.selectFirstKey(above)
 	}
+	m.settleActionMode()
 }
 
 // cursorRestsOn reports whether the cursor is on the row with this id, or on
@@ -299,12 +342,14 @@ func (m *Model) cursorRestsOn(id string) bool {
 	return false
 }
 
-// keysAboveCursor lists the row keys above the cursor, nearest first. Section
-// headers are left out: a removed row never hands the cursor to a header.
+// keysAboveCursor lists the row keys drawn above the cursor, nearest first.
+// Section headers are left out: a removed row never hands the cursor to a
+// header.
 func (m *Model) keysAboveCursor() []string {
+	pos := m.viewPosition(m.selected)
 	var keys []string
-	for i := m.selected - 1; i >= 0; i-- {
-		if m.target(i) {
+	for p := pos - 1; p >= 0; p-- {
+		if i := m.view[p]; m.target(i) {
 			keys = append(keys, m.rows[i].id())
 		}
 	}
@@ -328,7 +373,7 @@ func (m *Model) selectFirstKey(keys []string) {
 }
 
 // ReplaceProjection atomically changes the daemon-authored projection and its
-// local title mode while retaining search and selection state.
+// local sort mode while retaining search and selection state.
 func (m *Model) ReplaceProjection(lines []protocol.PickerLine, cursor protocol.PickerCursor, mode SortMode) {
 	if m == nil {
 		return
@@ -352,7 +397,7 @@ func (m *Model) rebuild(key string, hadKey bool, fallbackIndex int) {
 			// tab title (" (fish)") may already lead with a space, which would
 			// double it; every source, local or remote, is trimmed here.
 			line.Detail = strings.TrimSpace(line.Detail)
-			m.rows = append(m.rows, row{line: line, foldedLabel: strings.ToLower(line.Label), foldedDetail: strings.ToLower(line.Detail)})
+			m.rows = append(m.rows, row{line: line})
 		}
 		run = run[:0]
 	}
@@ -362,73 +407,69 @@ func (m *Model) rebuild(key string, hadKey bool, fallbackIndex int) {
 			flush()
 			sectionID := fmt.Sprintf("\x00section:%d:%s", sections[line.Label], line.Label)
 			sections[line.Label]++
-			m.rows = append(m.rows, row{line: line, foldedLabel: strings.ToLower(line.Label), sectionID: sectionID})
+			m.rows = append(m.rows, row{line: line, sectionID: sectionID})
 			continue
 		}
 		run = append(run, line)
 	}
 	flush()
-	session := ""
+	// One backing array holds every row's folded text: the haystacks are
+	// built once per publication, never per keystroke.
+	total := 0
 	for i := range m.rows {
-		switch m.rows[i].line.Kind {
+		total += len(m.rows[i].line.Label) + len(m.rows[i].line.Detail) + 2
+	}
+	session := ""
+	backing := make([]rune, 0, total*2)
+	for i := range m.rows {
+		r := &m.rows[i]
+		switch r.line.Kind {
 		case protocol.PickerLineSession:
-			session = m.rows[i].foldedLabel
+			session = r.line.Label
 		case protocol.PickerLineTab:
-			m.rows[i].foldedContext = session
+			r.context = session
 		default:
 			session = ""
 		}
+		if r.section() {
+			continue
+		}
+		start := len(backing)
+		h := buildHaystack(backing[start:start], r.context, r.line.Label, r.line.Detail)
+		backing = append(backing, h.runes...)
+		h.runes = backing[start:len(backing):len(backing)]
+		r.hay = h
 	}
-	m.searchMatches = nil
-	m.matchRows = nil
-	if m.searchActive {
-		m.refreshSearch(false)
-	} else {
-		m.refreshView()
-	}
+	m.ranked, m.matched = nil, nil
+	m.refreshSearch(false, false)
 	m.restoreSelection(key, hadKey, fallbackIndex)
 }
 
-// refreshView recomputes which rows are drawn. A non-empty query shows only
-// the matching rows plus their section and session headers, in tree order, and
-// ignores folds. Otherwise every row is drawn except those under a collapsed
-// section.
+// refreshView recomputes which rows are drawn. A non-empty query draws only
+// the matching rows, ranked best first, and ignores folds. Otherwise every
+// row is drawn in tree order except those under a collapsed section.
 func (m *Model) refreshView() {
 	hidden := make([]bool, len(m.rows))
-	if m.searchRestricted() {
-		section, session := -1, -1
-		for i, r := range m.rows {
+	if m.Filtered() {
+		for i := range hidden {
 			hidden[i] = true
-			switch r.kind() {
-			case protocol.PickerLineSection:
-				section, session = i, -1
-				continue
-			case protocol.PickerLineSession:
-				session = i
-			case protocol.PickerLineTab:
-			default:
-				session = -1
-			}
-			if _, ok := m.searchMatches[i]; !ok {
-				continue
-			}
+		}
+		view := make([]int, 0, len(m.ranked))
+		for _, i := range m.ranked {
 			hidden[i] = false
-			if section >= 0 {
-				hidden[section] = false
-			}
-			if r.kind() == protocol.PickerLineTab && session >= 0 {
-				hidden[session] = false
-			}
+			m.rows[i].tree = "" // the ranked list is flat
+			view = append(view, i)
 		}
-	} else {
-		folded := false
-		for i, r := range m.rows {
-			if r.section() {
-				folded = m.folded[r.sectionID]
-				continue
-			}
-			hidden[i] = folded
+		m.hidden, m.view = hidden, view
+		return
+	}
+	folded := false
+	for i, r := range m.rows {
+		if r.section() {
+			folded = m.folded[r.sectionID]
+			continue
 		}
+		hidden[i] = folded
 	}
 	view := make([]int, 0, len(m.rows))
 	for i := range m.rows {
@@ -443,7 +484,7 @@ func (m *Model) refreshView() {
 // sectionFolded reports whether section row i is drawn collapsed. A query
 // shows matches regardless of folds, so it never draws a section collapsed.
 func (m *Model) sectionFolded(i int) bool {
-	return !m.searchRestricted() && m.rows[i].section() && m.folded[m.rows[i].sectionID]
+	return !m.Filtered() && m.rows[i].section() && m.folded[m.rows[i].sectionID]
 }
 
 // sectionOf reports the section header row i belongs to, or -1.
@@ -459,7 +500,7 @@ func (m *Model) sectionOf(i int) int {
 // setFold collapses or expands the section under the cursor and reports
 // whether anything changed. It never applies while a query filters the list.
 func (m *Model) setFold(fold bool) bool {
-	if m == nil || m.searchRestricted() || m.selected < 0 || m.selected >= len(m.rows) || !m.rows[m.selected].section() {
+	if m == nil || m.Filtered() || m.selected < 0 || m.selected >= len(m.rows) || !m.rows[m.selected].section() {
 		return false
 	}
 	label := m.rows[m.selected].sectionID
@@ -586,14 +627,23 @@ func (m *Model) restoreSelection(key string, hadKey bool, fallbackIndex int) {
 			}
 		}
 		// A row inside a collapsed section keeps the cursor on that section.
-		for idx, candidate := range m.rows {
-			if candidate.id() == key && idx < len(m.hidden) && m.hidden[idx] {
-				if section := m.sectionOf(idx); m.eligible(section) {
-					m.selected = section
-					return
+		if !m.Filtered() {
+			for idx, candidate := range m.rows {
+				if candidate.id() == key && idx < len(m.hidden) && m.hidden[idx] {
+					if section := m.sectionOf(idx); m.eligible(section) {
+						m.selected = section
+						return
+					}
 				}
 			}
 		}
+	}
+	if m.Filtered() {
+		m.selected = -1
+		if len(m.ranked) > 0 {
+			m.selected = m.ranked[0]
+		}
+		return
 	}
 	m.selected = -1
 	m.SelectNearestRow(fallbackIndex)
@@ -602,26 +652,20 @@ func (m *Model) restoreSelection(key string, hadKey bool, fallbackIndex int) {
 	}
 }
 
-// searchRestricted reports whether the active query narrows eligibility. An
-// empty query never hides a row.
-func (m *Model) searchRestricted() bool {
-	return m != nil && m.searchActive && m.query.Value() != ""
-}
-
 // eligible reports whether the cursor may rest on row i: the row is drawn,
-// and either the source authorised it as a destination and the typed query,
-// when there is one, matches it, or it is a section header outside a query.
+// and either the source authorised it as a destination and the query, when
+// there is one, matches it, or it is a section header outside a query.
 func (m *Model) eligible(i int) bool {
 	if m == nil || i < 0 || i >= len(m.rows) || i < len(m.hidden) && m.hidden[i] {
 		return false
 	}
 	if m.rows[i].section() {
-		return !m.searchRestricted()
+		return !m.Filtered()
 	}
 	if !m.rows[i].focusable() {
 		return false
 	}
-	return !m.searchRestricted() || m.rowMatches(i)
+	return m.rowMatches(i)
 }
 
 // target reports whether the cursor may fall back to row i on its own: an
@@ -639,12 +683,12 @@ func (m *Model) restable(i int, sections bool) bool {
 }
 
 // committable reports whether row i may be committed: it admits an action and
-// the typed query, when there is one, does not exclude it.
+// the query, when there is one, does not exclude it.
 func (m *Model) committable(i int) bool {
 	if m == nil || i < 0 || i >= len(m.rows) || !m.rows[i].selectable() {
 		return false
 	}
-	return !m.searchRestricted() || m.rowMatches(i)
+	return m.rowMatches(i)
 }
 
 func (m *Model) cursorKey() (string, bool) {
@@ -654,22 +698,76 @@ func (m *Model) cursorKey() (string, bool) {
 	return m.rows[m.selected].id(), true
 }
 
-func (m *Model) Up() { m.move(-1) }
+// Up moves the cursor one drawn row up.
+func (m *Model) Up() { m.step(-1) }
 
-func (m *Model) Down() { m.move(1) }
+// Down moves the cursor one drawn row down.
+func (m *Model) Down() { m.step(1) }
+
+// PageUp moves the cursor up by n drawn rows.
+func (m *Model) PageUp(n int) { m.step(-max(n, 1)) }
+
+// PageDown moves the cursor down by n drawn rows.
+func (m *Model) PageDown(n int) { m.step(max(n, 1)) }
+
+// Top moves the cursor to the first eligible drawn row.
+func (m *Model) Top() { m.step(-1 << 30) }
+
+// Bottom moves the cursor to the last eligible drawn row.
+func (m *Model) Bottom() { m.step(1 << 30) }
+
+// step moves the cursor of the active tab.
+func (m *Model) step(delta int) {
+	if m == nil {
+		return
+	}
+	if m.tab == TabContent {
+		m.contentMoveBy(delta)
+		return
+	}
+	if delta == 1 || delta == -1 {
+		m.move(delta)
+		return
+	}
+	m.moveBy(delta)
+}
 
 // Cursor reports the line under the picker cursor independently from whether
-// that row may be activated, so a refresh can preserve an anchor row.
+// that row may be activated, so a refresh can preserve an anchor row. On the
+// Content tab it is the tab row the selected line opens.
 func (m *Model) Cursor() (protocol.PickerLine, bool) {
+	if m != nil && m.tab == TabContent {
+		return m.contentLine()
+	}
 	if m == nil || m.selected < 0 || m.selected >= len(m.rows) {
 		return protocol.PickerLine{}, false
 	}
 	return m.rows[m.selected].line, true
 }
 
+// CursorContext is the owning session's name of the row under the cursor:
+// itself for a session row, its session for a tab row.
+func (m *Model) CursorContext() string {
+	if m == nil || m.selected < 0 || m.selected >= len(m.rows) {
+		return ""
+	}
+	r := m.rows[m.selected]
+	if r.line.Kind == protocol.PickerLineTab {
+		return r.context
+	}
+	return r.line.Label
+}
+
 // Selected reports the line under the cursor when it admits an action and the
-// active query does not exclude it.
+// query does not exclude it.
 func (m *Model) Selected() (protocol.PickerLine, bool) {
+	if m != nil && m.tab == TabContent {
+		line, ok := m.contentLine()
+		if !ok || line.Actions&protocol.PickerCanNavigate == 0 {
+			return protocol.PickerLine{}, false
+		}
+		return line, true
+	}
 	if !m.committable(m.selected) {
 		return protocol.PickerLine{}, false
 	}
@@ -684,7 +782,25 @@ func (m *Model) SelectedIndex() int {
 	if m == nil {
 		return -1
 	}
+	if m.tab == TabContent {
+		return m.content.selected
+	}
 	return m.selected
+}
+
+// SelectKey moves the cursor to the eligible row with key and reports whether
+// it did.
+func (m *Model) SelectKey(key string) bool {
+	if m == nil || key == "" {
+		return false
+	}
+	for idx, r := range m.rows {
+		if r.line.Key == key && m.eligible(idx) {
+			m.selected = idx
+			return true
+		}
+	}
+	return false
 }
 
 // SelectNearestRow selects the nearest eligible row at or after idx, falling
@@ -718,34 +834,25 @@ func (m *Model) Clone() *Model {
 	clone := *m
 	clone.lines = append([]protocol.PickerLine(nil), m.lines...)
 	clone.rows = append([]row(nil), m.rows...)
+	clone.query = ui.TextInput{}
 	clone.query.SetValue(m.query.Value())
-	// Search results are copy-on-write: every query mutation publishes a new
-	// map and row slice, so render snapshots can safely share the old values.
-	clone.matchRows = m.matchRows
-	clone.searchMatches = m.searchMatches
+	clone.rename = ui.TextInput{}
+	clone.rename.SetValue(m.rename.Value())
+	clone.scratch = nil
+	clone.content = m.content.clone()
 	return &clone
 }
 
-func (m *Model) Render(inner domain.Size, preview Preview, styles ...RenderStyles) renderer.Frame {
-	frame := renderer.NewFrame(max(inner.Cols, 0), max(inner.Rows, 0))
-	geometry := ChooseGeometry(inner)
-	styleSet := defaultRenderStyles()
-	if len(styles) > 0 {
-		styleSet = styles[0]
+// viewPosition is the drawn position of row i, or -1.
+func (m *Model) viewPosition(i int) int {
+	if m == nil || i < 0 {
+		return -1
 	}
-	ui.FillRect(frame, domain.Rect{Width: frame.Width, Height: frame.Height}, renderer.Cell{Rune: ' ', Style: styleSet.Background})
-	m.renderList(frame, geometry.List, styleSet)
-	switch geometry.Mode {
-	case LayoutHorizontal:
-		ui.DrawSeparator(frame, geometry.Separator, ui.SeparatorVertical, styleSet.Separator)
-	case LayoutStacked:
-		ui.DrawSeparator(frame, geometry.Separator, ui.SeparatorHorizontal, styleSet.Separator)
-	}
-	ui.BlitFrame(frame, geometry.Preview, preview, ui.VerticalAnchorBottom)
-	m.renderStatus(frame, geometry.Status, styleSet.Status)
-	return frame
+	return slices.Index(m.view, i)
 }
 
+// move steps the cursor to the next eligible drawn row in the drawn order:
+// tree order, or rank order while a query filters the list.
 func (m *Model) move(delta int) {
 	if m == nil || len(m.rows) == 0 {
 		return
@@ -754,19 +861,45 @@ func (m *Model) move(delta int) {
 		m.selected = m.firstEligible()
 		return
 	}
-	for i := m.selected + delta; i >= 0 && i < len(m.rows); i += delta {
-		if m.eligible(i) {
+	pos := m.viewPosition(m.selected)
+	for p := pos + delta; p >= 0 && p < len(m.view); p += delta {
+		if i := m.view[p]; m.eligible(i) {
 			m.selected = i
 			return
 		}
 	}
 }
 
-// firstEligible reports the first row the cursor may rest on, preferring any
-// row over a section header.
+// moveBy steps the cursor by up to |delta| eligible drawn rows, stopping at
+// the last one reachable.
+func (m *Model) moveBy(delta int) {
+	if m == nil || len(m.rows) == 0 || delta == 0 {
+		return
+	}
+	if !m.eligible(m.selected) {
+		m.selected = m.firstEligible()
+	}
+	step := 1
+	if delta < 0 {
+		step, delta = -1, -delta
+	}
+	pos := m.viewPosition(m.selected)
+	if pos < 0 {
+		return
+	}
+	for p := pos + step; p >= 0 && p < len(m.view) && delta > 0; p += step {
+		if i := m.view[p]; m.eligible(i) {
+			m.selected = i
+			delta--
+		}
+	}
+}
+
+// firstEligible reports the first drawn row the cursor may rest on,
+// preferring any row over a section header.
 func (m *Model) firstEligible() int {
 	for _, sections := range [2]bool{false, true} {
-		for i := range m.rows {
+		for _, i := range m.view {
 			if m.restable(i, sections) {
 				return i
 			}
@@ -777,310 +910,9 @@ func (m *Model) firstEligible() int {
 
 func (s SortMode) Title() string {
 	if s == SortGrouped {
-		return " Sessions · grouped "
+		return "grouped"
 	}
-	return " Sessions · recent "
-}
-
-// statusDot is the one-cell problem marker. It is drawn only when something
-// is wrong, in a fixed xterm-256 color so it reads the same in any terminal
-// and theme: red down or error, yellow stale, magenta version mismatch, blue
-// no daemon. Healthy and stopped rows carry no dot: a stopped row is already
-// muted, and the toast explains each failure in words.
-const statusDot = "●"
-
-// Fixed xterm-256 problem colors, shared with client toast borders so one
-// color always means one thing.
-const (
-	ColorProblemError = 167 // red
-	ColorProblemWarn  = 179 // yellow
-)
-
-// lineStatusColor is the xterm-256 index for a problem status, or -1 for none.
-func lineStatusColor(status protocol.PickerLineStatus) int {
-	switch status {
-	case protocol.PickerLineStatusDown, protocol.PickerLineStatusError:
-		return ColorProblemError
-	case protocol.PickerLineStatusStale:
-		return ColorProblemWarn
-	case protocol.PickerLineStatusVersion:
-		return 170 // magenta
-	case protocol.PickerLineStatusNoDaemon:
-		return 67 // blue
-	default:
-		return -1
-	}
-}
-
-// drawStatusBadge draws a problem dot right-aligned on row y. The dot keeps
-// its own color even on the inverse selected row.
-func drawStatusBadge(frame renderer.Frame, rect domain.Rect, y, clipX int, badge string, base renderer.Style, status protocol.PickerLineStatus, problemBold bool) {
-	if badge == "" {
-		return
-	}
-	style := base
-	style.Inverse = false
-	style.Foreground = lineStatusColor(status)
-	style.HasForegroundRGB = false
-	if color := lineStatusColor(status); problemBold && (color == ColorProblemError || color == ColorProblemWarn) {
-		style.Bold = true
-	}
-	ui.DrawText(frame, max(rect.X, clipX-textCellWidth(badge)), rect.Y+y, clipX, badge, style)
-}
-
-func lineStatusBadge(status protocol.PickerLineStatus) string {
-	if lineStatusColor(status) < 0 {
-		return ""
-	}
-	return statusDot
-}
-
-// renderList draws each visible row: a dimmed tree prefix, the name (bold on
-// unselected live session and host headers), the attention marker, then for
-// headers a right-aligned muted detail (tab count, "*" when attached) and a
-// problem dot in a fixed xterm-256 color. Section headers carry their host's
-// problem dot. A tight width truncates the detail before the name.
-func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles RenderStyles) {
-	if m == nil || rect.Width <= 0 || rect.Height <= 0 {
-		return
-	}
-	visible := min(rect.Height, frame.Height-rect.Y)
-	offset := m.scrollOffset(visible)
-	clipX := rect.X + rect.Width
-	for y := range visible {
-		if offset+y >= len(m.view) {
-			break
-		}
-		idx := m.view[offset+y]
-		r := m.rows[idx]
-		base, nameStyle, detailStyle := styles.Base, styles.Name, styles.Detail
-		if r.section() {
-			nameStyle = styles.Detail
-		}
-		if idx == m.selected {
-			base, nameStyle, detailStyle = styles.Selection, styles.SelectionName, styles.SelectionMuted
-		}
-		if r.line.Stopped && idx != m.selected {
-			base, nameStyle, detailStyle = styles.Stopped, styles.Stopped, styles.Stopped
-		}
-		if r.line.Dim && !(r.section() && idx == m.selected) {
-			base.Attrs |= renderer.AttrDim
-			nameStyle.Attrs |= renderer.AttrDim
-			detailStyle.Attrs |= renderer.AttrDim
-		}
-		ui.FillRect(frame, domain.Rect{X: rect.X, Y: rect.Y + y, Width: rect.Width, Height: 1}, renderer.Cell{Rune: ' ', Style: base})
-
-		name := r.line.Label
-		if r.section() {
-			nameStyle.Bold = true
-			marker := "▾ "
-			if m.sectionFolded(idx) {
-				marker = "▸ "
-				name += fmt.Sprintf(" (%d)", m.sectionSessions(idx))
-			}
-			name = marker + name
-		} else if r.rendersAsHeader() && idx != m.selected && !r.line.Stopped {
-			nameStyle.Bold = true
-		}
-		treeX := rect.X
-		if r.tree != "" {
-			treeStyle := base
-			// A caller style set without its own Tree style keeps the row's
-			// colors dimmed; a zero Tree style would be black on black.
-			if idx == m.selected || r.line.Stopped || styles.Tree == (renderer.Style{}) {
-				treeStyle.Attrs |= renderer.AttrDim
-			} else {
-				// Only the foreground comes from Tree: the row's fill and its
-				// dimming (a Dim line) stay as they are.
-				treeStyle.Foreground = styles.Tree.Foreground
-				treeStyle.HasForegroundRGB = styles.Tree.HasForegroundRGB
-				treeStyle.ForegroundRGB = styles.Tree.ForegroundRGB
-			}
-			treeX = ui.DrawText(frame, rect.X, rect.Y+y, max(rect.X, clipX-2), r.tree, treeStyle)
-		}
-		badge := ""
-		if r.rendersAsHeader() || r.section() {
-			badge = lineStatusBadge(r.line.Status)
-		}
-		contentClipX := clipX
-		nameWidth := max(clipX-treeX, 0)
-		badgeWidth := textCellWidth(badge)
-		if badge != "" {
-			nameWidth = max(clipX-treeX-badgeWidth-1, 0)
-			contentClipX = max(rect.X, clipX-badgeWidth-1)
-		}
-		originalName := name
-		name = ui.TruncateText(name, nameWidth)
-		nameMatchStyle := styles.SearchMatch
-		if idx == m.selected {
-			nameMatchStyle = styles.SelectionMatch
-		}
-		namePositions := visibleMatchPositions(m.matchPositions(idx, matchName), name, name != originalName)
-		x := drawMatchedText(frame, treeX, rect.Y+y, contentClipX, name, nameStyle, nameMatchStyle, namePositions)
-
-		if r.section() {
-			drawStatusBadge(frame, rect, y, clipX, badge, base, r.line.Status, styles.ProblemBold)
-			continue
-		}
-		if r.rendersAsHeader() {
-			if r.line.Attention && x < contentClipX {
-				// A session header rings when any of its tabs does.
-				x = ui.DrawText(frame, x, rect.Y+y, contentClipX, m.attentionMarker(), base)
-			}
-			// The short detail (tab count, attached marker) is right-aligned
-			// before the badge, muted but not dimmed so it stays readable.
-			if r.line.Detail != "" && x < contentClipX-1 {
-				detail := ui.TruncateText(r.line.Detail, contentClipX-x-1)
-				detailX := max(x+1, contentClipX-textCellWidth(detail))
-				detailPositions := visibleMatchPositions(m.matchPositions(idx, matchDetail), detail, detail != r.line.Detail)
-				drawMatchedText(frame, detailX, rect.Y+y, contentClipX, detail, detailStyle, nameMatchStyle, detailPositions)
-			}
-			drawStatusBadge(frame, rect, y, clipX, badge, base, r.line.Status, styles.ProblemBold)
-			continue
-		}
-
-		if r.line.Attention {
-			x = ui.DrawText(frame, x, rect.Y+y, clipX, m.attentionMarker(), base)
-		}
-
-		if r.line.Detail != "" && x < clipX {
-			x = ui.DrawText(frame, x, rect.Y+y, clipX, " ", detailStyle)
-		}
-		detail := ui.TruncateText(r.line.Detail, clipX-x)
-		detailPositions := visibleMatchPositions(m.matchPositions(idx, matchDetail), detail, detail != r.line.Detail)
-		drawMatchedText(frame, x, rect.Y+y, clipX, detail, detailStyle, nameMatchStyle, detailPositions)
-	}
-}
-
-func (m *Model) matchPositions(idx int, field matchField) []int {
-	if m == nil || !m.searchActive || m.query.Value() == "" {
-		return nil
-	}
-	return m.searchMatches[idx].positions(field)
-}
-
-func visibleMatchPositions(positions []int, rendered string, truncated bool) []int {
-	if !truncated || len(positions) == 0 {
-		return positions
-	}
-	limit := max(len([]rune(rendered))-1, 0) // the final rune is the ellipsis
-	visible := make([]int, 0, len(positions))
-	for _, position := range positions {
-		if position < limit {
-			visible = append(visible, position)
-		}
-	}
-	return visible
-}
-
-func drawMatchedText(frame renderer.Frame, x, y, clipX int, text string, base, match renderer.Style, positions []int) int {
-	if len(positions) == 0 {
-		return ui.DrawText(frame, x, y, clipX, text, base)
-	}
-	positionIndex := 0
-	runeIndex := 0
-	for _, r := range text {
-		style := base
-		if positionIndex < len(positions) && positions[positionIndex] == runeIndex {
-			style = match
-			positionIndex++
-		}
-		x = ui.DrawText(frame, x, y, clipX, string(r), style)
-		if x >= clipX {
-			break
-		}
-		runeIndex++
-	}
-	return x
-}
-
-func (m *Model) renderStatus(frame renderer.Frame, rect domain.Rect, style renderer.Style) {
-	if rect.Width <= 0 || rect.Height <= 0 || rect.Y < 0 || rect.Y >= frame.Height {
-		return
-	}
-	ui.FillRect(frame, rect, renderer.Cell{Rune: ' ', Style: style})
-	// The footer describes the effective selection: a row kept for inspection,
-	// a row the query hides, and an empty picker never promise a commit.
-	action := ""
-	deletable := false
-	selected := protocol.PickerLine{}
-	hasCursorRow := m != nil && m.selected >= 0 && m.selected < len(m.rows)
-	if hasCursorRow {
-		selected = m.rows[m.selected].line
-	}
-	if m != nil && m.committable(m.selected) {
-		action = actionVerb(selected, m.intent)
-		deletable = selected.Actions&protocol.PickerCanKill != 0
-	}
-	enter := "Enter " + action
-	if action == "" {
-		enter = "Enter unavailable"
-	}
-	if m != nil && m.CursorOnSection() {
-		enter = "Enter/h/l fold"
-		if m.searchActive {
-			// h and l type into the query while searching.
-			enter = "Enter fold"
-		}
-	}
-	var groups []string
-	if m != nil && m.searchActive {
-		groups = []string{fmt.Sprintf("%d matches", len(m.matchRows)), enter, "arrows next"}
-		escape := "Esc exit"
-		if m.query.Value() != "" {
-			escape = "Esc clear"
-		}
-		groups = append(groups, escape)
-	} else {
-		if hasCursorRow && selected.Dim && selected.StatusDetail != "" {
-			groups = append(groups, selected.StatusDetail)
-		}
-		if rect.Width < 60 {
-			groups = append(groups, enter, "/", "Esc", "j/k")
-			if deletable {
-				groups = append(groups, "x")
-			}
-			groups = append(groups, "s")
-		} else {
-			groups = append(groups, "j/k move", enter)
-			if deletable {
-				groups = append(groups, "x delete")
-			}
-			groups = append(groups, "/ search", "s sort", "Esc close")
-		}
-	}
-	text := strings.Join(groups, "  ")
-	ui.DrawText(frame, rect.X, rect.Y, rect.X+rect.Width, ui.TruncateText(text, rect.Width), style)
-}
-
-// actionVerb names what Enter does on one row, so the footer never promises
-// an action the source did not authorise.
-func actionVerb(line protocol.PickerLine, intent protocol.PickerIntent) string {
-	if line.Actions == 0 {
-		return "unavailable"
-	}
-	if line.Actions&protocol.PickerCanMove != 0 {
-		if intent == protocol.PickerIntentMoveTab {
-			return "move"
-		}
-		return "move pane"
-	}
-	if line.Stopped {
-		return "restart"
-	}
-	return "open"
-}
-
-// scrollOffset is the first drawn position so the cursor row stays visible.
-func (m *Model) scrollOffset(visible int) int {
-	if visible <= 0 || len(m.view) <= visible || m.selected < 0 {
-		return 0
-	}
-	position := slices.Index(m.view, m.selected)
-	if position < visible {
-		return 0
-	}
-	return min(position-visible+1, len(m.view)-visible)
+	return "recent"
 }
 
 // sectionSessions counts the session and host rows under section row i.
@@ -1088,6 +920,17 @@ func (m *Model) sectionSessions(i int) int {
 	count := 0
 	for j := i + 1; j < len(m.rows) && !m.rows[j].section(); j++ {
 		if m.rows[j].rendersAsHeader() {
+			count++
+		}
+	}
+	return count
+}
+
+// sessionCount counts session and host rows.
+func (m *Model) sessionCount() int {
+	count := 0
+	for _, r := range m.rows {
+		if r.line.Kind == protocol.PickerLineSession {
 			count++
 		}
 	}
@@ -1104,19 +947,41 @@ func clamp(n, low, high int) int {
 	return n
 }
 
-// ChooseGeometry reserves the final inner row for picker-local status before
-// solving the list and preview layout.
+// ChooseGeometry reserves the header and query rows at the top and the status
+// row at the bottom before solving the list and preview layout. A box too
+// short for all three keeps the query line and status first.
 func ChooseGeometry(inner domain.Size) Geometry {
 	if inner.Cols <= 0 || inner.Rows <= 0 {
 		return Geometry{}
 	}
-	contentRows := max(inner.Rows-1, 0)
-	layout := ChooseLayout(domain.Size{Cols: inner.Cols, Rows: contentRows})
-	return Geometry{
-		Content: domain.Rect{Width: inner.Cols, Height: contentRows},
-		Status:  domain.Rect{Y: contentRows, Width: inner.Cols, Height: 1},
-		Mode:    layout.Mode, List: layout.List, Separator: layout.Separator, Preview: layout.Preview,
+	g := Geometry{}
+	top := 0
+	if inner.Rows >= 4 {
+		g.Header = domain.Rect{Width: inner.Cols, Height: 1}
+		top = 1
 	}
+	if inner.Rows >= 3 {
+		g.Query = domain.Rect{Y: top, Width: inner.Cols, Height: 1}
+		top++
+	}
+	bottom := inner.Rows
+	if inner.Rows >= 2 {
+		bottom--
+		g.Status = domain.Rect{Y: bottom, Width: inner.Cols, Height: 1}
+	}
+	contentRows := max(bottom-top, 0)
+	layout := ChooseLayout(domain.Size{Cols: inner.Cols, Rows: contentRows})
+	shift := func(r domain.Rect) domain.Rect {
+		if r.Width == 0 || r.Height == 0 {
+			return r
+		}
+		r.Y += top
+		return r
+	}
+	g.Content = domain.Rect{Y: top, Width: inner.Cols, Height: contentRows}
+	g.Mode = layout.Mode
+	g.List, g.Separator, g.Preview = shift(layout.List), shift(layout.Separator), shift(layout.Preview)
+	return g
 }
 
 func ChooseLayout(inner domain.Size) Layout {

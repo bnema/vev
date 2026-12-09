@@ -1,64 +1,133 @@
 package picker
 
 import (
+	"slices"
 	"strings"
-	"unicode/utf8"
+	"unicode"
 
 	renderer "bnema.dev/vev-vt"
+	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/fuzzy"
 )
 
+// MaxSearchQueryRunes bounds the query line.
 const MaxSearchQueryRunes = 256
 
-type matchField uint8
+// maxSearchTerms bounds how many space-separated terms one query scores.
+const maxSearchTerms = 8
+
+// The query line filters the list as soon as it holds text, whether or not it
+// has focus: leaving the editor (Esc) keeps the filter so j/k move through the
+// matches. A filtered list is flat and ranked by fuzzy score, best first; an
+// empty query shows the grouped tree.
+
+// SearchEdit is one editing key applied to the query line.
+type SearchEdit uint8
 
 const (
-	matchName matchField = iota
-	matchDetail
-	matchContext
+	EditBackspace SearchEdit = iota + 1
+	EditDelete
+	EditLeft
+	EditRight
+	EditHome
+	EditEnd
+	EditDeleteWord
+	EditDeleteToStart
 )
 
-type fieldMatch struct {
-	field     matchField
-	positions []int
+// searchHaystack is one row's folded search text: the owning session (for a
+// tab row), the label, and the detail, separated by single spaces. The field
+// offsets map a matched rune position back to the drawn field.
+type searchHaystack struct {
+	runes        []rune
+	labelStart   int
+	detailStart  int
+	contextWidth int
 }
 
-type searchMatch struct {
-	fieldMatches []fieldMatch
-}
-
-func (m searchMatch) positions(field matchField) []int {
-	for _, candidate := range m.fieldMatches {
-		if candidate.field == field {
-			return candidate.positions
+// fieldPositions maps haystack positions inside [start, end) to field-local
+// rune positions.
+func fieldPositions(positions []int, start, end int) []int {
+	var out []int
+	for _, p := range positions {
+		if p >= start && p < end {
+			out = append(out, p-start)
 		}
 	}
-	return nil
+	return out
 }
 
+// buildHaystack folds one row's searchable fields into a reused rune slice.
+func buildHaystack(dst []rune, context, label, detail string) searchHaystack {
+	h := searchHaystack{}
+	dst = dst[:0]
+	if context != "" {
+		dst = appendFolded(dst, context)
+		h.contextWidth = len(dst)
+		dst = append(dst, ' ')
+	}
+	h.labelStart = len(dst)
+	dst = appendFolded(dst, label)
+	h.detailStart = len(dst) + 1
+	if detail != "" {
+		dst = append(dst, ' ')
+		dst = appendFolded(dst, detail)
+	}
+	h.runes = dst
+	return h
+}
+
+func appendFolded(dst []rune, s string) []rune {
+	for _, r := range s {
+		dst = append(dst, unicode.ToLower(r))
+	}
+	return dst
+}
+
+// searchTerms splits the folded query into at most maxSearchTerms terms.
+func searchTerms(query string) [][]rune {
+	fields := strings.Fields(strings.ToLower(query))
+	if len(fields) > maxSearchTerms {
+		fields = fields[:maxSearchTerms]
+	}
+	terms := make([][]rune, 0, len(fields))
+	for _, f := range fields {
+		terms = append(terms, []rune(f))
+	}
+	return terms
+}
+
+// rankedRow is one match: the row index and its summed score.
+type rankedRow struct {
+	idx   int
+	score int
+}
+
+// EnterSearch gives the query line focus. The current query is kept, with the
+// caret at its end, so the filter can be refined.
 func (m *Model) EnterSearch() {
 	if m == nil || m.searchActive {
 		return
 	}
 	m.searchActive = true
-	m.query.SetValue("")
-	m.refreshSearch(false)
+	m.query.End()
 }
 
-func (m *Model) ExitSearch() {
+// LeaveSearch returns focus to the list and keeps the filter.
+func (m *Model) LeaveSearch() {
 	if m == nil {
 		return
 	}
 	m.searchActive = false
-	m.query.SetValue("")
-	m.searchMatches = nil
-	m.matchRows = nil
-	m.refreshView()
-	m.normalizeCursor()
 }
 
+// SearchActive reports whether the query line has focus.
 func (m *Model) SearchActive() bool { return m != nil && m.searchActive }
 
+// Filtered reports whether a non-empty query narrows the list.
+func (m *Model) Filtered() bool { return m != nil && m.query.Len() != 0 }
+
+// Query is the query line's text.
 func (m *Model) Query() string {
 	if m == nil {
 		return ""
@@ -66,78 +135,116 @@ func (m *Model) Query() string {
 	return m.query.Value()
 }
 
-func (m *Model) SearchTitle(width ...int) string {
-	if m == nil || !m.searchActive {
-		return ""
-	}
-	full := " Search sessions & tabs: " + m.query.Value() + "_ "
-	if len(width) == 0 || textCellWidth(full) <= width[0] {
-		return full
-	}
-	const (
-		prefix = " / "
-		suffix = "_ "
-	)
-	fixedWidth := textCellWidth(prefix) + textCellWidth(suffix)
-	if width[0] < fixedWidth {
-		return tailCells("_", width[0])
-	}
-	available := width[0] - fixedWidth
-	return prefix + tailCells(m.query.Value(), available) + suffix
-}
-
-func tailCells(text string, width int) string {
-	runes := []rune(text)
-	used := 0
-	start := len(runes)
-	for start > 0 {
-		cellWidth := renderer.RuneWidth(runes[start-1])
-		if used+cellWidth > width {
-			break
-		}
-		used += cellWidth
-		start--
-	}
-	return string(runes[start:])
-}
-
-func textCellWidth(text string) int {
-	width := 0
-	for _, r := range text {
-		width += renderer.RuneWidth(r)
-	}
-	return width
-}
-
-func (m *Model) InsertSearch(r rune) {
-	if m == nil || !m.searchActive || utf8.RuneCountInString(m.query.Value()) >= MaxSearchQueryRunes {
-		return
-	}
-	m.query.Insert(r)
-	m.refreshSearch(true)
-}
-
-func (m *Model) BackspaceSearch() {
-	if m == nil || !m.searchActive || m.query.Value() == "" {
-		return
-	}
-	m.query.Backspace()
-	m.refreshSearch(true)
-}
-
-func (m *Model) ClearSearch() {
-	if m == nil || !m.searchActive || m.query.Value() == "" {
-		return
-	}
-	m.query.SetValue("")
-	m.refreshSearch(true)
-}
-
-func (m *Model) MatchCount() int {
-	if m == nil || !m.searchActive {
+// QueryCaret is the caret position in runes.
+func (m *Model) QueryCaret() int {
+	if m == nil {
 		return 0
 	}
-	return len(m.matchRows)
+	return m.query.Caret()
+}
+
+// InsertSearch types r at the caret while the query line has focus.
+func (m *Model) InsertSearch(r rune) {
+	if m == nil || !m.searchActive || !unicode.IsPrint(r) || m.query.Len() >= MaxSearchQueryRunes {
+		return
+	}
+	before := m.query.Value()
+	m.query.Insert(r)
+	m.queryChanged(before)
+}
+
+// InsertSearchText types pasted text at the caret as one line: control runes
+// are dropped and whitespace runs become one space.
+func (m *Model) InsertSearchText(text string) {
+	if m == nil || !m.searchActive {
+		return
+	}
+	before := m.query.Value()
+	space := false
+	for _, r := range text {
+		if m.query.Len() >= MaxSearchQueryRunes {
+			break
+		}
+		if unicode.IsSpace(r) {
+			space = true
+			continue
+		}
+		if !unicode.IsPrint(r) {
+			continue
+		}
+		if space && m.query.Caret() > 0 {
+			m.query.Insert(' ')
+		}
+		space = false
+		m.query.Insert(r)
+	}
+	m.queryChanged(before)
+}
+
+// EditSearch applies one editing key while the query line has focus.
+func (m *Model) EditSearch(edit SearchEdit) {
+	if m == nil || !m.searchActive {
+		return
+	}
+	before := m.query.Value()
+	switch edit {
+	case EditBackspace:
+		m.query.Backspace()
+	case EditDelete:
+		m.query.Delete()
+	case EditLeft:
+		m.query.Left()
+	case EditRight:
+		m.query.Right()
+	case EditHome:
+		m.query.Home()
+	case EditEnd:
+		m.query.End()
+	case EditDeleteWord:
+		m.query.DeleteWordBefore()
+	case EditDeleteToStart:
+		m.query.DeleteToStart()
+	}
+	m.queryChanged(before)
+}
+
+// ClearSearch empties the query, in either focus.
+func (m *Model) ClearSearch() {
+	if m == nil || m.query.Len() == 0 {
+		return
+	}
+	before := m.query.Value()
+	m.query.SetValue("")
+	m.queryChanged(before)
+}
+
+// queryChanged re-ranks after an edit. Appending to the query can only narrow
+// the matches, so it re-scores just the previous ones.
+func (m *Model) queryChanged(before string) {
+	after := m.query.Value()
+	if after == before {
+		return
+	}
+	narrowing := before != "" && strings.HasPrefix(after, before)
+	m.refreshSearch(true, narrowing)
+}
+
+// MatchCount is the number of rows the query shows, or every destination row
+// when the list is not filtered.
+func (m *Model) MatchCount() int {
+	if m == nil {
+		return 0
+	}
+	if m.Filtered() {
+		return len(m.ranked)
+	}
+	count := 0
+	for _, r := range m.rows {
+		if r.focusable() {
+			count++
+		}
+	}
+	return count
 }
 
 // ReplaceFrom applies a fresh canonical row snapshot while retaining the
@@ -148,78 +255,146 @@ func (m *Model) ReplaceFrom(next *Model) {
 		return
 	}
 	key, hadKey := m.cursorKey()
-	searchActive, query := m.searchActive, m.query.Value()
 	m.intent = next.intent
 	m.sort = next.sort
 	m.lines = append(m.lines[:0], next.lines...)
-	m.searchActive = searchActive
-	m.query.SetValue(query)
 	m.rebuild(key, hadKey, next.selected)
 }
 
 func (m *Model) rowMatches(idx int) bool {
-	if m == nil || !m.searchActive || m.query.Value() == "" {
+	if !m.Filtered() {
 		return true
 	}
-	_, ok := m.searchMatches[idx]
-	return ok
+	return idx >= 0 && idx < len(m.matched) && m.matched[idx]
 }
 
-// refreshSearch recomputes the rows the active query shows and re-places the
-// cursor: the editor never leaves it on a row the query hides. Matches keep
-// the list's tree order, so typing narrows the list without reordering it;
-// when the query changed (selectFirst) the cursor rests on the first match.
-func (m *Model) refreshSearch(selectFirst bool) {
-	m.searchMatches = make(map[int]searchMatch)
-	m.matchRows = make([]int, 0, len(m.rows))
-	query := strings.ToLower(m.query.Value())
-	if query == "" {
-		for idx, row := range m.rows {
-			if row.focusable() {
-				m.matchRows = append(m.matchRows, idx)
-			}
-		}
+// refreshSearch recomputes the ranked matches and re-places the cursor: the
+// editor never leaves it on a row the query hides. When the query changed
+// (selectFirst) the cursor rests on the best match.
+func (m *Model) refreshSearch(selectFirst, narrowing bool) {
+	if !m.Filtered() {
+		m.ranked, m.matched = nil, nil
 		m.refreshView()
 		if selectFirst {
 			m.normalizeCursor()
 		}
 		return
 	}
-
-	needleRunes := []rune(query)
-	for idx, row := range m.rows {
-		if !row.focusable() {
-			continue
-		}
-		matched, ok := matchRow(row, query, needleRunes)
-		if !ok {
-			continue
-		}
-		m.searchMatches[idx] = matched
-		m.matchRows = append(m.matchRows, idx)
+	terms := searchTerms(m.query.Value())
+	candidates := m.ranked
+	if !narrowing || candidates == nil {
+		candidates = nil
 	}
+	scored := make([]rankedRow, 0, len(m.rows))
+	score := func(idx int) {
+		r := &m.rows[idx]
+		if !r.focusable() {
+			return
+		}
+		total, ok := m.scoreRow(r, terms)
+		if ok {
+			scored = append(scored, rankedRow{idx: idx, score: total})
+		}
+	}
+	if candidates != nil {
+		for _, idx := range candidates {
+			score(idx)
+		}
+	} else {
+		for idx := range m.rows {
+			score(idx)
+		}
+	}
+	// Stable: equal scores keep the published (recency) order.
+	slices.SortStableFunc(scored, func(a, b rankedRow) int {
+		if a.score != b.score {
+			return b.score - a.score
+		}
+		return a.idx - b.idx
+	})
+	ranked := make([]int, len(scored))
+	matched := make([]bool, len(m.rows))
+	for i, s := range scored {
+		ranked[i] = s.idx
+		matched[s.idx] = true
+	}
+	m.ranked, m.matched = ranked, matched
 	m.refreshView()
 	if selectFirst {
 		m.selected = -1
-		if len(m.matchRows) > 0 {
-			m.selected = m.matchRows[0]
+		if len(ranked) > 0 {
+			m.selected = ranked[0]
 		}
+		return
+	}
+	m.normalizeCursor()
+}
+
+// scoreRow sums every term's best score against the row; every term must
+// match. It reuses the model's scratch buffer.
+func (m *Model) scoreRow(r *row, terms [][]rune) (int, bool) {
+	total := 0
+	for _, term := range terms {
+		if need := fuzzy.RankBufferLen(len(term)); len(m.scratch) < need {
+			m.scratch = make([]int, need)
+		}
+		s, _, ok := fuzzy.Rank(r.hay.runes, term, m.scratch)
+		if !ok {
+			return 0, false
+		}
+		total += s
+	}
+	return total, true
+}
+
+// matchPositions reports the matched rune positions of one drawn field, for
+// highlighting. It re-scores only the rows being drawn.
+func (m *Model) matchPositions(idx int, field matchField) []int {
+	if m == nil || !m.Filtered() || !m.rowMatches(idx) {
+		return nil
+	}
+	r := &m.rows[idx]
+	var positions []int
+	for _, term := range searchTerms(m.query.Value()) {
+		_, pos, ok := fuzzy.Rank(r.hay.runes, term, nil)
+		if !ok {
+			return nil
+		}
+		positions = append(positions, pos...)
+	}
+	slices.Sort(positions)
+	positions = slices.Compact(positions)
+	h := r.hay
+	switch field {
+	case matchContext:
+		return fieldPositions(positions, 0, h.contextWidth)
+	case matchName:
+		return fieldPositions(positions, h.labelStart, h.detailStart-1)
+	default:
+		return fieldPositions(positions, h.detailStart, len(h.runes))
 	}
 }
 
+type matchField uint8
+
+const (
+	matchName matchField = iota
+	matchDetail
+	matchContext
+)
+
 // normalizeCursor places the cursor on a drawn row. It keeps the current row
-// when it qualifies; otherwise a query takes its first match, a fold hands the
+// when it qualifies; otherwise a query takes its best match, a fold hands the
 // cursor to the collapsed section, and anything else takes the nearest
 // eligible row. It clears the cursor when nothing qualifies.
 func (m *Model) normalizeCursor() {
 	if m == nil || m.eligible(m.selected) {
 		return
 	}
-	if m.searchRestricted() {
-		// The query shows nothing the cursor may rest on.
+	if m.Filtered() {
 		m.selected = -1
-		if len(m.matchRows) > 0 {
-			m.selected = m.matchRows[0]
+		if len(m.ranked) > 0 {
+			m.selected = m.ranked[0]
 		}
 		return
 	}
@@ -238,31 +413,19 @@ func (m *Model) normalizeCursor() {
 	}
 }
 
-func matchRow(row row, query string, needleRunes []rune) (searchMatch, bool) {
-	fields := []struct {
-		kind matchField
-		text string
-	}{
-		{matchName, row.foldedLabel},
-		{matchDetail, row.foldedDetail},
-		{matchContext, row.foldedContext},
+func textCellWidth(text string) int {
+	width := 0
+	for _, r := range text {
+		width += renderer.RuneWidth(r)
 	}
-
-	var result searchMatch
-	for _, field := range fields {
-		match, ok := scoreField(field.kind, field.text, query, needleRunes)
-		if !ok {
-			continue
-		}
-		result.fieldMatches = append(result.fieldMatches, match)
-	}
-	return result, len(result.fieldMatches) != 0
+	return width
 }
 
-func scoreField(field matchField, text, query string, needle []rune) (fieldMatch, bool) {
-	matched, ok := fuzzy.Match(text, query, needle)
-	if !ok {
-		return fieldMatch{}, false
+// contextLabel is the owning session's name drawn before a tab row in the
+// ranked list.
+func (r row) contextLabel() string {
+	if r.line.Kind != protocol.PickerLineTab {
+		return ""
 	}
-	return fieldMatch{field: field, positions: matched.Positions}, true
+	return r.context
 }
