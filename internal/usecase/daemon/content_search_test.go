@@ -231,3 +231,49 @@ func TestContentSearchCommandStopsWhenThePeerLeaves(t *testing.T) {
 		<-d.contentSearchSlot
 	})
 }
+
+// TestSearchContentDoesNotSealHistory pins that searching never rotates the
+// pane's mutable history tail into a sealed chunk: repeated searches between
+// output bursts leave history laid out exactly as output alone would.
+func TestSearchContentDoesNotSealHistory(t *testing.T) {
+	lines := make([]string, 0, 40)
+	for i := range 40 {
+		lines = append(lines, fmt.Sprintf("needle %d", i))
+	}
+	d, byName := contentSearchDaemon(t, map[string][]string{"api": lines}, nil)
+	p := byName["api"].tabs[0].panes["pane-1"]
+	chunks := func() int {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.history.View().ChunkCount()
+	}
+	before := chunks()
+	for i := range 10 {
+		_, err := d.SearchContent(context.Background(), "needle")
+		require.NoError(t, err)
+		writeContentLines(p, []string{fmt.Sprintf("output %d", i)})
+	}
+	_, err := d.SearchContent(context.Background(), "needle")
+	require.NoError(t, err)
+	require.Equal(t, before, chunks(), "a search must not seal the history tail")
+}
+
+// TestScanContentAllocatesPerKeptLine pins that a scan over many matching
+// rows allocates for the lines it keeps, not for every matching row.
+func TestScanContentAllocatesPerKeptLine(t *testing.T) {
+	lines := make([]string, 0, 400)
+	for i := range 400 {
+		lines = append(lines, fmt.Sprintf("needle %d", i))
+	}
+	_, byName := contentSearchDaemon(t, map[string][]string{"api": lines}, nil)
+	snapshot, ok := captureContentSnapshot(byName["api"].tabs[0].panes["pane-1"])
+	require.True(t, ok)
+	needles := [][]rune{[]rune("needle")}
+	var scratch []rune
+	inBudget := func() bool { return true }
+	allocs := testing.AllocsPerRun(10, func() {
+		_, _ = scanContentSnapshot(context.Background(), snapshot, needles, &scratch, inBudget)
+	})
+	// One slot and one result string per kept line, plus the ring itself.
+	require.LessOrEqual(t, allocs, float64(4*catalogue.ContentSearchMaxHitsPerPane))
+}

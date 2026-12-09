@@ -141,24 +141,31 @@ func ParseContentSearchResult(data string) (ContentSearchResult, error) {
 // bidi runes become spaces, whitespace runs collapse, and the text is cut to
 // ContentSearchMaxTextBytes on a rune boundary.
 func ContentSearchLineText(line string) string {
-	var b strings.Builder
+	return string(AppendContentSearchLineText(nil, []rune(line)))
+}
+
+// AppendContentSearchLineText appends the cleaned text of one scrollback row
+// to dst, exactly as ContentSearchLineText cleans it. A caller reusing dst
+// cleans rows without allocating.
+func AppendContentSearchLineText(dst []byte, runes []rune) []byte {
+	start := len(dst)
 	space := false
-	for _, r := range line {
-		if r == utf8.RuneError || !validText(string(r)) || r == '\t' || r == ' ' {
-			space = b.Len() > 0
+	for _, r := range runes {
+		if r == utf8.RuneError || !validTextRune(r) || r == '\t' || r == ' ' {
+			space = len(dst) > start
 			continue
 		}
 		if space {
-			if b.Len()+1 > ContentSearchMaxTextBytes {
+			if len(dst)-start+1 > ContentSearchMaxTextBytes {
 				break
 			}
-			b.WriteByte(' ')
+			dst = append(dst, ' ')
 			space = false
 		}
-		if b.Len()+utf8.RuneLen(r) > ContentSearchMaxTextBytes {
+		if len(dst)-start+utf8.RuneLen(r) > ContentSearchMaxTextBytes {
 			break
 		}
-		b.WriteRune(r)
+		dst = utf8.AppendRune(dst, r)
 	}
-	return b.String()
+	return dst
 }

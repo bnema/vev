@@ -256,11 +256,17 @@ func validText(value string) bool {
 		return false
 	}
 	for _, r := range value {
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
+		if !validTextRune(r) {
 			return false
 		}
 	}
 	return true
+}
+
+// validTextRune reports whether r may appear in catalogue text: no control,
+// bidi control, or line/paragraph separator runes.
+func validTextRune(r rune) bool {
+	return !unicode.IsControl(r) && !unicode.Is(unicode.Bidi_Control, r) && r != '\u2028' && r != '\u2029'
 }
 
 func validReason(reason string) bool {

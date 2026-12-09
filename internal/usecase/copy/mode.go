@@ -222,15 +222,73 @@ func (s Snapshot) FindRowID(id vt.RowID) int {
 // The slices are only valid during the callback.
 type textRows func(yield func(row int, runes []rune, columns []int, width int) bool) error
 
+// TextSnapshot is an immutable text-only view of a pane's scrollback: the
+// history view plus the visible screen's runes. Unlike Snapshot it neither
+// seals the history tail nor copies styles, bounds, row IDs or graphics, so a
+// search can capture it repeatedly without fragmenting history.
+type TextSnapshot struct {
+	history vt.HistoryView
+	// screen holds the visible rows' runes back to back; rowEnds[y] ends row y.
+	screen  []rune
+	rowEnds []int
+}
+
+// NewTextSnapshot captures history and screen text while the owner holds the
+// pane lock. The history view reuses the tail copy the history already
+// caches, and sealed pages are shared, not copied.
+func NewTextSnapshot(history *vt.History, screen vt.CellSource) TextSnapshot {
+	var snapshot TextSnapshot
+	if history != nil {
+		snapshot.history = history.View()
+	}
+	if screen == nil {
+		return snapshot
+	}
+	rows, cols := screen.Rows(), screen.Columns()
+	snapshot.screen = make([]rune, 0, rows*cols)
+	snapshot.rowEnds = make([]int, 0, rows)
+	for y := range rows {
+		for x := range cols {
+			cell := screen.Cell(x, y)
+			if cell.Continuation {
+				continue
+			}
+			r := cell.Rune
+			if r == 0 {
+				r = ' '
+			}
+			snapshot.screen = append(snapshot.screen, r)
+		}
+		snapshot.rowEnds = append(snapshot.rowEnds, len(snapshot.screen))
+	}
+	return snapshot
+}
+
 // RangeText streams every row's text, oldest first: one rune per
 // non-continuation cell, zero runes reading as spaces. runes is only valid
 // during the callback. It restores at most one cold history page at a time
 // and never populates the page cache, so scanning a large scrollback keeps
 // memory flat.
-func (s Snapshot) RangeText(yield func(row int, runes []rune) bool) error {
-	return s.rangeText(func(row int, runes []rune, _ []int, _ int) bool {
-		return yield(row, runes)
+func (s TextSnapshot) RangeText(yield func(row int, runes []rune) bool) error {
+	stopped := false
+	err := s.history.RangeText(func(i int, runes []rune, _ []int, _ int) bool {
+		if !yield(i, runes) {
+			stopped = true
+			return false
+		}
+		return true
 	})
+	if err != nil || stopped {
+		return err
+	}
+	offset, start := s.history.Len(), 0
+	for y, end := range s.rowEnds {
+		if !yield(offset+y, s.screen[start:end:end]) {
+			return nil
+		}
+		start = end
+	}
+	return nil
 }
 
 func (s Snapshot) rangeText(yield func(int, []rune, []int, int) bool) error {

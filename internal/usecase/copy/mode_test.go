@@ -42,6 +42,29 @@ func TestNewSnapshotFromRowsPreservesWideRows(t *testing.T) {
 	}
 }
 
+// TestTextSnapshotStreamsHistoryThenScreen pins the text capture: history rows
+// then screen rows, oldest first, wide-rune continuations skipped and empty
+// cells read as spaces. Later screen writes never reach the captured text.
+func TestTextSnapshotStreamsHistoryThenScreen(t *testing.T) {
+	history := vt.NewHistory(vt.HistoryConfig{MaxRows: 8, MaxBytes: 1 << 20, ChunkRows: 4})
+	require.NoError(t, history.Append(row("old"), vt.LineBound{End: 3}))
+	screen := renderer.NewFrame(4, 2)
+	screen.Set(0, 0, renderer.Cell{Rune: '界'})
+	screen.Set(1, 0, renderer.Cell{Continuation: true})
+	screen.Set(2, 0, renderer.Cell{Rune: 'x'})
+	screen.Set(0, 1, renderer.Cell{Rune: 'y'})
+
+	snapshot := NewTextSnapshot(history, screen)
+	screen.Set(0, 1, renderer.Cell{Rune: 'z'})
+
+	var got []string
+	require.NoError(t, snapshot.RangeText(func(_ int, runes []rune) bool {
+		got = append(got, string(runes))
+		return true
+	}))
+	require.Equal(t, []string{"old", "界x ", "y   "}, got)
+}
+
 func TestSnapshotCarriesImmutableRowIDsAndDocumentsResolveBookmarks(t *testing.T) {
 	history := vt.NewHistory(vt.HistoryConfig{MaxRows: 8})
 	require.NoError(t, history.AppendWithID(row("hist"), vt.LineBound{End: 4}, vt.RowID(11)))

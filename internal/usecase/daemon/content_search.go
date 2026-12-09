@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sort"
@@ -165,22 +166,23 @@ func (d *Daemon) contentSearchTargets() []contentSearchTarget {
 	return targets
 }
 
-// captureContentSnapshot takes one pane's immutable scrollback view under its
-// lock, exactly as copy mode does. Sealed pages are shared, not copied.
-func captureContentSnapshot(p *pane) (scopy.Snapshot, bool) {
+// captureContentSnapshot takes one pane's immutable text view under its lock.
+// It does not seal the history tail, so repeated searches never fragment the
+// pane's history; sealed pages are shared, not copied.
+func captureContentSnapshot(p *pane) (scopy.TextSnapshot, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.screen == nil {
-		return scopy.Snapshot{}, false
+		return scopy.TextSnapshot{}, false
 	}
-	return scopy.NewSnapshotFromScreen(p.history, p.screen), true
+	return scopy.NewTextSnapshot(p.history, p.screen), true
 }
 
 // scanContentSnapshot streams one snapshot off-lock and returns the matching
 // lines, newest first, at most ContentSearchMaxHitsPerPane per pane. Equal
 // adjacent lines (a prompt redrawn twice) are reported once. partial reports
 // a scan cut short by the per-pane bound, the budget, or cancellation.
-func scanContentSnapshot(ctx context.Context, snapshot scopy.Snapshot, needles [][]rune, scratch *[]rune, inBudget func() bool) (hits []string, partial bool) {
+func scanContentSnapshot(ctx context.Context, snapshot scopy.TextSnapshot, needles [][]rune, scratch *[]rune, inBudget func() bool) (hits []string, partial bool) {
 	// The stream runs oldest first, so a ring keeps the newest matches.
 	ring := newestLines{limit: catalogue.ContentSearchMaxHitsPerPane}
 	stopped := false
@@ -192,43 +194,55 @@ func scanContentSnapshot(ctx context.Context, snapshot scopy.Snapshot, needles [
 		folded := foldRunes((*scratch)[:0], runes)
 		*scratch = folded
 		if containsAll(folded, needles) {
-			ring.add(catalogue.ContentSearchLineText(string(runes)))
+			ring.add(runes)
 		} else {
-			ring.last = ""
+			ring.breakRun()
 		}
 		return true
 	})
 	return ring.newestFirst(), stopped || ring.dropped
 }
 
-// newestLines keeps the last limit lines added, skipping a line equal to the
-// matching line right before it in the scrollback.
+// newestLines keeps the cleaned text of the last limit matching lines,
+// skipping a line equal to the matching line right before it in the
+// scrollback. Its slots are byte buffers reused as the ring wraps, so a scan
+// allocates per kept line only, never per matching row.
 type newestLines struct {
 	limit   int
-	lines   []string
-	start   int // oldest line once the ring is full
-	last    string
+	slots   [][]byte
+	start   int // oldest slot once the ring is full
+	newest  int // slot of the line added last, or -1 after a non-matching row
 	dropped bool
+	spare   []byte
 }
 
-func (n *newestLines) add(text string) {
-	if text == "" || (len(n.lines) > 0 && text == n.last) {
+func (n *newestLines) breakRun() { n.newest = -1 }
+
+func (n *newestLines) add(runes []rune) {
+	text := catalogue.AppendContentSearchLineText(n.spare[:0], runes)
+	n.spare = text
+	if len(text) == 0 {
 		return
 	}
-	n.last = text
-	if len(n.lines) < n.limit {
-		n.lines = append(n.lines, text)
+	if len(n.slots) > 0 && n.newest >= 0 && bytes.Equal(text, n.slots[n.newest]) {
 		return
 	}
-	n.lines[n.start] = text
+	if len(n.slots) < n.limit {
+		n.slots = append(n.slots, append([]byte(nil), text...))
+		n.newest = len(n.slots) - 1
+		return
+	}
+	// Swap the evicted slot's buffer in as the next spare.
+	n.slots[n.start], n.spare = text, n.slots[n.start]
+	n.newest = n.start
 	n.start = (n.start + 1) % n.limit
 	n.dropped = true
 }
 
 func (n *newestLines) newestFirst() []string {
-	out := make([]string, 0, len(n.lines))
-	for i := len(n.lines) - 1; i >= 0; i-- {
-		out = append(out, n.lines[(n.start+i)%len(n.lines)])
+	out := make([]string, 0, len(n.slots))
+	for i := len(n.slots) - 1; i >= 0; i-- {
+		out = append(out, string(n.slots[(n.start+i)%len(n.slots)]))
 	}
 	return out
 }
