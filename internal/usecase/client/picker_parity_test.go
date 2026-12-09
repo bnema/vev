@@ -494,10 +494,13 @@ func TestPickerControllerKillKeyWakesSupervisor(t *testing.T) {
 	}{
 		{name: "local row", daemon: func(now time.Time) ports.BrokerDaemonObservation {
 			return pickerTestLocalObservation(now, pickerTestSession("alpha", 1, catalogue_Up))
-		}, input: "x", wantKill: true, wantKey: true},
+		}, input: "xy", wantKill: true, wantKey: true},
+		{name: "x alone only asks for confirmation", daemon: func(now time.Time) ports.BrokerDaemonObservation {
+			return pickerTestLocalObservation(now, pickerTestSession("alpha", 1, catalogue_Up))
+		}, input: "x"},
 		{name: "remote row authorises no kill", daemon: func(now time.Time) ports.BrokerDaemonObservation {
 			return pickerTestRemoteObservation("user@arch", 1, 1, now, pickerTestSession("alpha", 1, catalogue_Up))
-		}, input: "x", wantKill: true},
+		}, input: "xy"},
 		{name: "search types x", daemon: func(now time.Time) ports.BrokerDaemonObservation {
 			return pickerTestLocalObservation(now, pickerTestSession("alpha", 1, catalogue_Up))
 		}, input: "/x"},

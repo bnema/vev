@@ -85,7 +85,7 @@ Type a code or fuzzy-search the palette. Common default codes:
 | `MFP` / `MAT` | move pane / tab | `SSP` | session picker |
 | `DET` | detach | `NTC` | notifications |
 
-- **Session picker** (`SSP`): ↑/↓ or `j`/`k` to move, `/` to search, `s` to sort, `x` to kill, Escape or `q` to close.
+- **Session picker** (`SSP`): ↑/↓ or `j`/`k` to move, `/` to fuzzy-search sessions and tabs, Tab to search scrollback, `r` to rename, `x` to delete, `s` to sort, Escape or `q` to close.
 - **Copy mode**: scroll up, then vim motions, `v` to select, `y` to copy.
 - With local and remote daemons attached, `CNS` asks where to create the session.
 

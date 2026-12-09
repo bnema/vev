@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -28,13 +29,17 @@ const pickerPendingLimit = 8
 // apart without ever falling back to the session pipeline.
 const pickerEscapeDeadline = 20 * time.Millisecond
 
-// Bracketed-paste delimiters. Their content is dropped: a paste must never
-// become a run of modal commands, and the picker has no text field that
-// wants pasted input.
+// Bracketed-paste delimiters. A paste is delivered as one text event: it
+// never becomes a run of modal commands, and only a focused text field
+// (query or rename) inserts it.
 const (
 	pasteOpenMarker  = "\x1b[200~"
 	pasteCloseMarker = "\x1b[201~"
 )
+
+// pickerPasteLimit bounds the pasted text kept for one paste; the rest is
+// dropped.
+const pickerPasteLimit = 1024
 
 // pickerInputState is the attach loop's publication of the current input
 // owner: zero interaction with drain unset means the session owns input.
@@ -53,6 +58,7 @@ type pickerEventKind uint8
 const (
 	pickerEventKey pickerEventKind = iota
 	pickerEventRune
+	pickerEventPaste
 )
 
 // pickerEvent is one decoded input event.
@@ -60,6 +66,7 @@ type pickerEvent struct {
 	kind pickerEventKind
 	key  string
 	r    rune
+	text string
 }
 
 // pickerConsumer is the slot shared between the attach loop and the stdin
@@ -71,6 +78,7 @@ type pickerConsumer struct {
 	pending   []byte
 	pasting   bool
 	pasteTail []byte
+	pasteText []byte
 }
 
 // setOwned publishes the interaction that now owns user input.
@@ -101,6 +109,7 @@ func (c *pickerConsumer) resetDecoderLocked() {
 	c.pending = nil
 	c.pasting = false
 	c.pasteTail = nil
+	c.pasteText = nil
 }
 
 // consume decodes one read or admitted automation batch into an identified
@@ -127,7 +136,7 @@ func (c *pickerConsumer) consume(record terminalReadResult) (pickerConsumeOutcom
 		c.resetDecoderLocked()
 	case record.keys == nil && record.text == "":
 		var batch pickerInputBatch
-		c.pending, c.pasting, c.pasteTail = c.decodeLocked(record.data, &batch)
+		c.decodeLocked(record.data, &batch)
 		outcome.events = batch.events
 	default:
 		outcome.events = automationEvents(record.keys, record.text)
@@ -181,19 +190,28 @@ func automationEvents(keys []string, text string) []pickerEvent {
 }
 
 // decoder carries the paste state across reads: a paste's boundaries can
-// span several terminal reads, and its content must never be interpreted.
+// span several terminal reads, and its content is never interpreted as keys.
 type decoder struct {
 	pending []byte
 	pasting bool
 	tail    []byte
+	// text accumulates the current paste's content, bounded.
+	text []byte
 }
 
-// decodeLocked decodes bytes under the consumer lock and returns the next
-// pending prefix, paste state, and paste tail.
-func (c *pickerConsumer) decodeLocked(data []byte, batch *pickerInputBatch) ([]byte, bool, []byte) {
-	d := decoder{pending: c.pending, pasting: c.pasting, tail: c.pasteTail}
+// decodeLocked decodes bytes under the consumer lock and stores the next
+// pending prefix and paste state.
+func (c *pickerConsumer) decodeLocked(data []byte, batch *pickerInputBatch) {
+	d := decoder{pending: c.pending, pasting: c.pasting, tail: c.pasteTail, text: c.pasteText}
 	d.decode(data, batch)
-	return d.pending, d.pasting, d.tail
+	c.pending, c.pasting, c.pasteTail, c.pasteText = d.pending, d.pasting, d.tail, d.text
+}
+
+// keepPaste appends pasted bytes up to the paste limit.
+func (d *decoder) keepPaste(b []byte) {
+	if room := pickerPasteLimit - len(d.text); room > 0 {
+		d.text = append(d.text, b[:min(len(b), room)]...)
+	}
 }
 
 // decode consumes one read into ordered events. A non-nil pending result is
@@ -213,15 +231,21 @@ func (d *decoder) decode(data []byte, batch *pickerInputBatch) {
 			end := bytes.Index(buf[i:], []byte(pasteCloseMarker))
 			if end < 0 {
 				// Hold only enough trailing bytes to recognize a marker split
-				// across reads; everything else in the paste is dropped.
+				// across reads; the rest is kept as paste text.
 				keep := len(pasteCloseMarker) - 1
 				if len(buf)-i > keep {
+					d.keepPaste(buf[i : len(buf)-keep])
 					d.tail = append([]byte(nil), buf[len(buf)-keep:]...)
 				} else {
 					d.tail = append([]byte(nil), buf[i:]...)
 				}
 				return
 			}
+			d.keepPaste(buf[i : i+end])
+			if text := strings.ToValidUTF8(string(d.text), ""); text != "" {
+				batch.events = append(batch.events, pickerEvent{kind: pickerEventPaste, text: text})
+			}
+			d.text = nil
 			i += end + len(pasteCloseMarker)
 			d.pasting = false
 			continue
@@ -233,8 +257,14 @@ func (d *decoder) decode(data []byte, batch *pickerInputBatch) {
 		case b == 0x7f || b == 0x08:
 			batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: "Backspace"})
 			i++
+		case b == '\t':
+			batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: "Tab"})
+			i++
 		case b == 0x03:
 			batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: "Ctrl+C"})
+			i++
+		case b < 0x20 && pickerCtrlKeys[b] != "":
+			batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: pickerCtrlKeys[b]})
 			i++
 		case b == 0x1b:
 			consumed, held, paste := decodeEscape(buf[i:], batch)
@@ -285,18 +315,8 @@ func decodeEscape(buf []byte, batch *pickerInputBatch) (consumed int, held []byt
 	if len(buf) == 2 {
 		return 0, append([]byte(nil), buf...), false
 	}
-	switch buf[2] {
-	case 'A':
-		batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: "Up"})
-		return 3, nil, false
-	case 'B':
-		batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: "Down"})
-		return 3, nil, false
-	case 'C':
-		batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: "Right"})
-		return 3, nil, false
-	case 'D':
-		batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: "Left"})
+	if key, ok := pickerFinalKeys[buf[2]]; ok {
+		batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: key})
 		return 3, nil, false
 	}
 	// Any other CSI/SS3 sequence (mouse reports, probes, paste markers) is
@@ -318,7 +338,56 @@ func decodeEscape(buf []byte, batch *pickerInputBatch) (consumed int, held []byt
 	if string(seq) == pasteOpenMarker {
 		return final + 1, nil, true
 	}
+	if key := pickerCSIKey(seq); key != "" {
+		batch.events = append(batch.events, pickerEvent{kind: pickerEventKey, key: key})
+	}
 	return final + 1, nil, false
+}
+
+// pickerCtrlKeys names the control bytes the picker's text fields answer.
+var pickerCtrlKeys = [0x20]string{
+	0x01: "Ctrl+A", 0x04: "Ctrl+D", 0x05: "Ctrl+E", 0x0e: "Ctrl+N",
+	0x10: "Ctrl+P", 0x15: "Ctrl+U", 0x17: "Ctrl+W",
+}
+
+// pickerFinalKeys names the three-byte CSI and SS3 keys: arrows, Home, End,
+// and Shift+Tab.
+var pickerFinalKeys = map[byte]string{
+	'A': "Up", 'B': "Down", 'C': "Right", 'D': "Left",
+	'H': "Home", 'F': "End", 'Z': "Shift+Tab",
+}
+
+// pickerCSIKey names the longer CSI keys the picker answers: Home, End,
+// Delete, PageUp, PageDown, and modified arrows (CSI 1;mods X), which act as
+// their plain key.
+func pickerCSIKey(seq []byte) string {
+	if len(seq) < 4 || seq[1] != '[' {
+		return ""
+	}
+	final := seq[len(seq)-1]
+	params := string(seq[2 : len(seq)-1])
+	if final == '~' {
+		if i := strings.IndexByte(params, ';'); i >= 0 {
+			params = params[:i]
+		}
+		switch params {
+		case "1", "7":
+			return "Home"
+		case "4", "8":
+			return "End"
+		case "3":
+			return "Delete"
+		case "5":
+			return "PageUp"
+		case "6":
+			return "PageDown"
+		}
+		return ""
+	}
+	if strings.HasPrefix(params, "1;") {
+		return pickerFinalKeys[final]
+	}
+	return ""
 }
 
 // utf8PrefixIncomplete reports whether b is a valid but incomplete UTF-8

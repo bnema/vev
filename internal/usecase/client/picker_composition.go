@@ -7,7 +7,9 @@ import (
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
+	"bnema.dev/vev/internal/protocol/catalogue"
 	"bnema.dev/vev/internal/usecase/keys/kittykey"
+	pickerusecase "bnema.dev/vev/internal/usecase/picker"
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
@@ -40,7 +42,12 @@ type Picker struct {
 
 // Picker is the supervisor's picker seam: the value assigned to
 // SupervisorConfig.Picker.
-var _ pickerHost = (*Picker)(nil)
+var (
+	_ pickerHost         = (*Picker)(nil)
+	_ pickerRenameHost   = (*Picker)(nil)
+	_ pickerContentHost  = (*Picker)(nil)
+	_ pickerKillResolver = (*Picker)(nil)
+)
 
 // PickerPresentation reports whether composition-owned picker bytes may be
 // written for state. This is intentionally narrower than "not attached": an
@@ -96,6 +103,46 @@ func (p *Picker) ResolveKill(key string) (pickerKillTarget, error) {
 		return (*pickerController)(nil).ResolveKill(key)
 	}
 	return p.controller.ResolveKill(key)
+}
+
+// TakeRename returns and clears the newest confirmed rename.
+func (p *Picker) TakeRename() (pickerRename, bool) {
+	if p == nil || p.controller == nil {
+		return pickerRename{}, false
+	}
+	return p.controller.TakeRename()
+}
+
+// ResolveRename revalidates one confirmed rename for the supervisor.
+func (p *Picker) ResolveRename(key, to string) (pickerRenameTarget, error) {
+	if p == nil || p.controller == nil {
+		return (*pickerController)(nil).ResolveRename(key, to)
+	}
+	return p.controller.ResolveRename(key, to)
+}
+
+// ContentRequest reports a new scrollback search the Content tab needs.
+func (p *Picker) ContentRequest() (pickerusecase.ContentRequest, bool) {
+	if p == nil || p.controller == nil {
+		return pickerusecase.ContentRequest{}, false
+	}
+	return p.controller.ContentRequest()
+}
+
+// ApplyContent shows one scrollback search answer.
+func (p *Picker) ApplyContent(generation uint64, result catalogue.ContentSearchResult, err error) bool {
+	if p == nil || p.controller == nil {
+		return false
+	}
+	return p.controller.ApplyContent(generation, result, err)
+}
+
+// LocalRoute is the control route to the local daemon.
+func (p *Picker) LocalRoute() (BrokerOperationRoute, bool) {
+	if p == nil || p.controller == nil {
+		return BrokerOperationRoute{}, false
+	}
+	return p.controller.LocalRoute()
 }
 
 // SetCurrent names the attachment the picker is presented over.

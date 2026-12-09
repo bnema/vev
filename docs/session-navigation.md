@@ -4,18 +4,40 @@
 
 Open it with `SSP` in the palette. It lists local sessions and, if you added hosts, remote sessions as `session@host`.
 
-| Key | Action |
+The picker has two tabs, switched with Tab:
+
+- **Sessions** lists sessions and their tabs. The query fuzzy-matches session names, tab names, and pane titles; the best match comes first, and a tab shows its session (`work › shell`).
+- **Content** searches the scrollback of your local live sessions for lines that contain every query word, newest first. Enter opens the tab the line is in.
+
+Like vim, the list and the query line take turns having focus.
+
+| Key (list) | Action |
 |---|---|
 | ↑/↓ or `j`/`k` | move |
+| `g`/`G`, PageUp/PageDown | jump to the top or bottom, or by a page |
 | Enter | open the session or tab |
-| `/` | search (Escape leaves search) |
+| `/` or `i` | type in the query line |
+| Tab | switch between Sessions and Content |
 | `s` | switch sort: recent first, or named before numbered |
-| `x` | kill the selected session |
-| Escape or `q` | close and go back |
+| `r` | rename the selected session |
+| `x` | delete the selected session (asks to confirm with `y`) |
+| Escape | clear the query, then close |
+| `q` | close and go back |
+
+| Key (query line) | Action |
+|---|---|
+| letters | type; the list filters as you type |
+| ↑/↓, Ctrl+N/Ctrl+P | move through the matches |
+| ←/→, Home/End, Ctrl+A/Ctrl+E | move the cursor |
+| Backspace, Delete, Ctrl+W, Ctrl+U | delete a character, a word, or everything before the cursor |
+| Enter | open the selected row |
+| Escape | back to the list; the query keeps filtering |
 
 - Each row can expand to show its tabs, with a live preview of the selected one.
 - Remote sessions that cannot be opened show a tag such as `down` or `broken`.
 - While the picker is open, your keys never reach the shell underneath.
+- The sort you choose stays for as long as the client runs.
+- The Content tab reads scrollback without loading it all: one compressed page at a time, for up to 2 seconds per search, and at most 20 lines per pane. Stopped and remote sessions are not searched.
 
 ## Jumping between sessions
 

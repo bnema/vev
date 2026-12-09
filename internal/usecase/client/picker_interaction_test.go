@@ -210,7 +210,7 @@ func TestPickerLoopMergesSourcesAndCommitsOwningIdentity(t *testing.T) {
 		remote.Cursor = protocol.PickerCursor{Key: "aa/work", Index: 0}
 		loop.replaceLines(remote)
 
-		loop.down()
+		loop.model.Down()
 		selection, ok := loop.selection(protocol.PickerActionNavigate, 9)
 		require.True(t, ok)
 		require.Equal(t, "authority/remote-a", selection.SourceID)
@@ -233,7 +233,7 @@ func TestPickerLoopRefreshesOneSourceWithoutInvalidatingAnother(t *testing.T) {
 		remote.Lines = []protocol.PickerLine{{Key: "remote/session", Kind: protocol.PickerLineSession, Label: "remote", Focusable: true, Actions: protocol.PickerCanNavigate}}
 		remote.Cursor = protocol.PickerCursor{Key: "remote/session", Index: 0}
 		loop.replaceLines(remote)
-		loop.down()
+		loop.model.Down()
 
 		local.SourceRevision++
 		local.Lines[0].Detail = "refreshed"
@@ -280,36 +280,72 @@ func TestPickerLoopCursorSearchCommit(t *testing.T) {
 
 		// Cursor movement selects the non-initial row: the committed key follows
 		// the client cursor, never the daemon cursor.
-		loop.down()
+		loop.model.Down()
 		require.Equal(t, "bb/perso", pickedKey(t, loop))
-		loop.down()
+		loop.model.Down()
 		require.Equal(t, "cc/remote", pickedKey(t, loop))
-		loop.up()
+		loop.model.Up()
 		require.Equal(t, "bb/perso", pickedKey(t, loop))
 	})
 }
 
-func TestPickerLoopSearchExitVsClose(t *testing.T) {
+// TestPickerLoopEscapeLadder pins the Escape order: leave the query line and
+// keep the filter, then clear the filter, then close.
+func TestPickerLoopEscapeLadder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		loop := pickerLoopFixture(t)
 
-		// Text enters search; Escape exits search without closing.
-		loop.insert('w')
+		op, _ := loop.drive([]string{"/", "w", "o"}, "")
+		require.False(t, op.close)
 		require.True(t, loop.model.SearchActive())
-		require.False(t, loop.escape(), "search-exit Escape must not close")
+		require.Equal(t, "wo", loop.model.Query())
+
+		op, _ = loop.drive([]string{"Escape"}, "")
+		require.False(t, op.close, "the first Escape leaves the query line")
 		require.False(t, loop.model.SearchActive())
+		require.Equal(t, "wo", loop.model.Query(), "the filter stays")
+		require.True(t, loop.model.Filtered())
 
-		// Escape with no search reports picker-close.
-		require.True(t, loop.escape(), "idle Escape must close")
+		op, _ = loop.drive([]string{"Escape"}, "")
+		require.False(t, op.close, "the second Escape clears the filter")
+		require.Empty(t, loop.model.Query())
 
-		// Literal s/x in search are text; backspace deletes.
-		loop.insert('s')
-		loop.insert('x')
-		require.True(t, loop.model.SearchActive())
-		require.Equal(t, "sx", loop.model.Query())
-		loop.backspace()
-		require.Equal(t, "s", loop.model.Query())
+		op, _ = loop.drive([]string{"Escape"}, "")
+		require.True(t, op.close, "an idle Escape closes")
 	})
+}
+
+// TestPickerLoopSearchKeysAreText pins that command letters type while the
+// query line has focus, and that the editing keys edit at the caret.
+func TestPickerLoopSearchKeysAreText(t *testing.T) {
+	tests := []struct {
+		name      string
+		keys      []string
+		text      string
+		wantQuery string
+		wantCaret int
+	}{
+		{name: "command letters type", keys: []string{"/", "s", "x", "q", "j", "k", "r"}, wantQuery: "sxqjkr", wantCaret: 6},
+		{name: "backspace deletes before the caret", keys: []string{"/", "a", "b", "Backspace"}, wantQuery: "a", wantCaret: 1},
+		{name: "left then insert", keys: []string{"/", "a", "c", "Left", "b"}, wantQuery: "abc", wantCaret: 2},
+		{name: "home and delete", keys: []string{"/", "x", "a", "Home", "Delete"}, wantQuery: "a", wantCaret: 0},
+		{name: "ctrl+w deletes a word", keys: []string{"/", "a", " ", "b", "c", "Ctrl+W"}, wantQuery: "a ", wantCaret: 2},
+		{name: "ctrl+u deletes to start", keys: []string{"/", "a", "b", "Left", "Ctrl+U"}, wantQuery: "b", wantCaret: 0},
+		{name: "paste inserts one line", keys: []string{"/"}, text: "a\nb", wantQuery: "a b", wantCaret: 3},
+		{name: "paste in the list starts a search", text: "wo", wantQuery: "wo", wantCaret: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				loop := pickerLoopFixture(t)
+				op, _ := loop.drive(tt.keys, tt.text)
+				require.Equal(t, pickerOp{}, op)
+				require.True(t, loop.model.SearchActive())
+				require.Equal(t, tt.wantQuery, loop.model.Query())
+				require.Equal(t, tt.wantCaret, loop.model.QueryCaret())
+			})
+		})
+	}
 }
 
 func TestPickerLoopKillRequiresAuthorisedRow(t *testing.T) {
@@ -325,7 +361,7 @@ func TestPickerLoopKillRequiresAuthorisedRow(t *testing.T) {
 		require.Equal(t, uint64(3), selection.SourceRevision)
 
 		// The stopped row is navigable but not destructible from here.
-		loop.down()
+		loop.model.Down()
 		require.Equal(t, "bb/perso", pickedKey(t, loop))
 		_, ok = loop.selection(protocol.PickerActionKill, 0)
 		require.False(t, ok, "a row without the kill action must not be destroyed")
@@ -345,9 +381,9 @@ func TestPickerDecisionCapturesRowWithDecision(t *testing.T) {
 	}{
 		{name: "no decision", ops: []pickerOp{{}}},
 		{name: "commit captures cursor row", ops: []pickerOp{{commit: true}}, moveAfter: true, wantKey: "aa/work", wantAction: true},
-		{name: "kill captures cursor row", ops: []pickerOp{{kill: true}}, moveAfter: true, wantKey: "aa/work", wantAction: true},
+		{name: "kill captures the confirmed row", ops: []pickerOp{{kill: true, killKey: "7:serving:aa/work"}}, moveAfter: true, wantKey: "aa/work", wantAction: true},
 		{name: "close carries no row", ops: []pickerOp{{close: true}}, wantAction: true},
-		{name: "commit wins over kill", ops: []pickerOp{{kill: true}, {commit: true}}, wantKey: "aa/work", wantAction: true},
+		{name: "commit wins over kill", ops: []pickerOp{{kill: true, killKey: "7:serving:bb/perso"}, {commit: true}}, wantKey: "aa/work", wantAction: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -358,7 +394,7 @@ func TestPickerDecisionCapturesRowWithDecision(t *testing.T) {
 					decision.record(op, loop)
 				}
 				if tt.moveAfter {
-					loop.down()
+					loop.model.Down()
 				}
 				require.Equal(t, tt.wantAction, decision.actionable())
 				require.Equal(t, tt.wantKey, decision.key())
@@ -377,7 +413,7 @@ func TestPickerLoopKeepsPublishedLineOrderAndKeys(t *testing.T) {
 		loop.model.SelectNearestRow(0)
 		keys := []string{pickedKey(t, loop)}
 		for range len(snapshot.Lines) - 1 {
-			loop.down()
+			loop.model.Down()
 			keys = append(keys, pickedKey(t, loop))
 		}
 		require.Equal(t, []string{"aa/work", "bb/perso", "cc/remote"}, keys)
@@ -400,8 +436,17 @@ func TestPickerDriverOpReportsActionsAndLocalSort(t *testing.T) {
 
 		op, _ = loop.drive([]string{"Enter"}, "")
 		require.True(t, op.commit)
+
+		// x asks for confirmation; any key but y cancels, y deletes.
 		op, _ = loop.drive([]string{"x"}, "")
+		require.False(t, op.kill)
+		require.Equal(t, picker.ModeConfirmDelete, loop.model.Mode())
+		op, _ = loop.drive([]string{"n"}, "")
+		require.False(t, op.kill)
+		require.Equal(t, picker.ModeList, loop.model.Mode())
+		op, _ = loop.drive([]string{"x", "y"}, "")
 		require.True(t, op.kill)
+		require.Equal(t, "aa/work", loop.sourceKey(op.killKey))
 		require.False(t, op.close)
 
 		// q and Ctrl+C close in normal mode.
@@ -420,9 +465,43 @@ func TestPickerDriverOpReportsActionsAndLocalSort(t *testing.T) {
 		require.Equal(t, "aa/work", pickedKey(t, loop))
 
 		// While searching, Enter still commits and printable keys are text.
-		loop.insert('w')
-		_, changed = loop.drive([]string{"o", "r"}, "")
+		_, changed = loop.drive([]string{"/", "w", "o", "r"}, "")
 		require.True(t, changed)
 		require.Equal(t, "wor", loop.model.Query())
+		op, _ = loop.drive([]string{"Enter"}, "")
+		require.True(t, op.commit)
 	})
+}
+
+// TestPickerDriverRename pins the rename flow: r opens the field prefilled
+// with the session name, Enter reports the rename, Escape cancels it.
+func TestPickerDriverRename(t *testing.T) {
+	tests := []struct {
+		name     string
+		keys     []string
+		wantName string
+	}{
+		{name: "append to the name", keys: []string{"r", "-", "2", "Enter"}, wantName: "work-2"},
+		{name: "replace the name", keys: []string{"r", "Ctrl+U", "a", "p", "i", "Enter"}, wantName: "api"},
+		{name: "empty name keeps the field open", keys: []string{"r", "Ctrl+U", "Enter", "o", "k", "Enter"}, wantName: "ok"},
+		{name: "escape cancels", keys: []string{"r", "x", "Escape"}},
+		{name: "unchanged name renames nothing", keys: []string{"r", "Enter"}},
+		{name: "spaces are refused", keys: []string{"r", " ", "Enter"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				loop := pickerLoopFixture(t)
+				op, _ := loop.drive(tt.keys, "")
+				require.Equal(t, picker.ModeList, loop.model.Mode())
+				if tt.wantName == "" {
+					require.Nil(t, op.rename)
+					return
+				}
+				require.NotNil(t, op.rename)
+				require.Equal(t, tt.wantName, op.rename.name)
+				require.Equal(t, "aa/work", loop.sourceKey(op.rename.key))
+			})
+		})
+	}
 }

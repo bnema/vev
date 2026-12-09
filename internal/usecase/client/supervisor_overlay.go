@@ -114,6 +114,7 @@ func (o *attachmentPickerOverlay) drop() {
 	}
 	o.active = false
 	o.sup.picker.preview.close(o.picker())
+	o.sup.retirePickerContent()
 	o.picker().SetOwnsInput(false)
 }
 
@@ -137,6 +138,8 @@ func (o *attachmentPickerOverlay) resize() {
 // takeOp carries out one picker decision over the live attachment.
 func (o *attachmentPickerOverlay) takeOp() {
 	s := o.sup
+	s.pollPickerContent()
+	s.startPickerRename(o.service)
 	op, key := o.picker().TakeOp()
 	switch {
 	case op.close:

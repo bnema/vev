@@ -593,6 +593,7 @@ func (s *Supervisor) Run(ctx context.Context) (retErr error) {
 	)
 	retire := func() {
 		s.retirePickerKill()
+		s.retirePickerContent()
 		s.picker.preview.close(s.cfg.Picker)
 		s.nav.readySub = nil
 		if sub != nil {
@@ -929,7 +930,14 @@ func (s *Supervisor) awaitReady(ctx context.Context, input *terminalInputLifetim
 			}
 		case outcome := <-s.picker.kills.results():
 			s.finishPickerKill(service, outcome)
+		case <-s.picker.content.wake():
+			s.startPickerContent(service)
+			s.renderCurrent()
+		case answer := <-s.picker.content.answers():
+			s.finishPickerContent(answer)
 		case <-ops:
+			s.pollPickerContent()
+			s.startPickerRename(service)
 			op, key := s.cfg.Picker.TakeOp()
 			if op.kill && !op.commit && !op.close {
 				s.startPickerKill(service, key)
@@ -956,8 +964,10 @@ func (s *Supervisor) awaitReady(ctx context.Context, input *terminalInputLifetim
 			}
 			if op.commit && key != "" {
 				s.picker.preview.close(s.cfg.Picker)
+				s.retirePickerContent()
 				return readyOutcome{commitKey: key}
 			}
+			s.renderCurrent()
 		case <-ctx.Done():
 			return readyOutcome{terminated: true, termErr: ctx.Err()}
 		case err := <-input.EOF():

@@ -113,6 +113,8 @@ type pickerController struct {
 	opsReady  chan struct{}
 	// pending is the decision accumulated since the last TakeOp.
 	pending pickerDecision
+	// rename is the newest confirmed rename not yet taken.
+	rename *pickerRename
 	// hostHealth is the last remote host state seen, so each host transition
 	// is judged once by domain.RemoteHealthNotice.
 	hostHealth map[string]domain.RemoteHealth
@@ -213,14 +215,16 @@ type pickerDecision struct {
 	killKey   string
 }
 
-// record merges op, capturing the cursor row for a commit or a kill.
+// record merges op, capturing the cursor row for a commit and the confirmed
+// row of a kill, translated to its source key.
 func (d *pickerDecision) record(op pickerOp, loop *pickerLoop) {
 	if op.commit {
 		d.commitKey = loop.selectionKey(protocol.PickerActionNavigate)
 	}
 	if op.kill {
-		d.killKey = loop.selectionKey(protocol.PickerActionKill)
+		d.killKey = loop.sourceKey(op.killKey)
 	}
+	op.rename = nil
 	d.op = mergePickerOps(d.op, op)
 }
 
@@ -239,6 +243,12 @@ func (d pickerDecision) key() string {
 // recordOpLocked accumulates one read's presentation decision and wakes the
 // driver once when it became actionable. Callers hold p.mu.
 func (p *pickerController) recordOpLocked(op pickerOp) {
+	if op.rename != nil {
+		if key := p.loop.sourceKey(op.rename.key); key != "" {
+			p.rename = &pickerRename{key: key, name: op.rename.name}
+			p.wakeLocked()
+		}
+	}
 	p.pending.record(op, p.loop)
 	if p.pending.actionable() {
 		p.wakeLocked()
@@ -289,6 +299,23 @@ func (p *pickerController) TakeOp() (pickerOp, string) {
 	decision := p.pending
 	p.pending = pickerDecision{}
 	return decision.op, decision.key()
+}
+
+// TakeRename returns and clears the newest confirmed rename, its row key
+// translated to the source's. It is separate from TakeOp: a rename never
+// leaves the picker.
+func (p *pickerController) TakeRename() (pickerRename, bool) {
+	if p == nil {
+		return pickerRename{}, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.rename == nil {
+		return pickerRename{}, false
+	}
+	rename := *p.rename
+	p.rename = nil
+	return rename, true
 }
 
 // FlushPending resolves a withheld escape or UTF-8 prefix once its
@@ -422,7 +449,8 @@ func (p *pickerController) PreviewRequest(size domain.Size) (ports.BrokerPreview
 		return ports.BrokerPreviewRoute{}, protocol.RemotePreviewRequest{}, false
 	}
 	key, ok := p.CursorKey()
-	if !ok || p.catalogue == nil {
+	if !ok || p.catalogue == nil || p.contentTabShown() {
+		// The Content tab draws no preview pane.
 		return refuse()
 	}
 	ref, ok := p.catalogue.Ref(key)
@@ -502,6 +530,10 @@ func (p *pickerController) RenderNotice(size domain.Size) []byte {
 	}
 	if buffer.Len() == 0 {
 		return nil
+	}
+	if p.loop != nil && p.loop.model != nil {
+		// Toasts move the cursor: return it to the focused input line.
+		return appendPickerCursor(buffer.Bytes(), p.loop.model, pickerusecase.Modal.Resolve(size).Inner)
 	}
 	return buffer.Bytes()
 }
@@ -646,6 +678,91 @@ func (p *pickerController) ResolveKill(key string) (pickerKillTarget, error) {
 		return pickerKillTarget{}, err
 	}
 	return target, nil
+}
+
+// ResolveRename revalidates one confirmed rename against the latest
+// catalogue. A refusal is also surfaced as a notice.
+func (p *pickerController) ResolveRename(key, to string) (pickerRenameTarget, error) {
+	if p == nil || p.catalogue == nil {
+		return pickerRenameTarget{}, pickerCatalogueError{Code: pickerCatalogueNoSelection, Text: "picker is not available"}
+	}
+	target, err := p.catalogue.ResolveRename(key, to)
+	if err != nil {
+		p.Notify(pickerRefusalNotice(err))
+		return pickerRenameTarget{}, err
+	}
+	return target, nil
+}
+
+// ContentRequest reports a new scrollback search the Content tab needs.
+func (p *pickerController) ContentRequest() (pickerusecase.ContentRequest, bool) {
+	if p == nil {
+		return pickerusecase.ContentRequest{}, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loop == nil || p.loop.model == nil {
+		return pickerusecase.ContentRequest{}, false
+	}
+	return p.loop.model.ContentRequest()
+}
+
+// ApplyContent shows one search answer. Each hit is resolved to the presented
+// row of its tab, so opening it uses the ordinary commit path; a hit whose
+// tab left the catalogue stays visible but cannot be opened.
+func (p *pickerController) ApplyContent(generation uint64, result catalogue.ContentSearchResult, err error) bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loop == nil || p.loop.model == nil {
+		return false
+	}
+	if err != nil {
+		return p.loop.model.ApplyContent(generation, nil, false, pickerContentErrorText(err))
+	}
+	hits := make([]pickerusecase.ContentHit, 0, len(result.Hits))
+	for _, hit := range result.Hits {
+		presented := ""
+		if key, ok := p.catalogue.LocalTabKey(hit.LifecycleID, domain.TabStableID(hit.TabID)); ok {
+			presented = p.loop.presentedKey(pickerCatalogueSourceID, key)
+		}
+		hits = append(hits, pickerusecase.ContentHit{Key: presented, Session: hit.Session, Tab: hit.Tab, Text: hit.Text})
+	}
+	return p.loop.model.ApplyContent(generation, hits, result.Partial, "")
+}
+
+// LocalRoute is the control route to the local daemon in the latest
+// catalogue.
+func (p *pickerController) LocalRoute() (BrokerOperationRoute, bool) {
+	if p == nil || p.catalogue == nil {
+		return BrokerOperationRoute{}, false
+	}
+	epoch := p.catalogue.Epoch()
+	if epoch == 0 {
+		return BrokerOperationRoute{}, false
+	}
+	return BrokerOperationRoute{Epoch: epoch, Destination: ports.BrokerEndpointFence{Local: true}}, true
+}
+
+// contentTabShown reports whether the Content tab is shown.
+func (p *pickerController) contentTabShown() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.loop != nil && p.loop.model != nil && p.loop.model.Tab() == pickerusecase.TabContent
+}
+
+// pickerContentErrorText is the Content tab's one-line failure.
+func pickerContentErrorText(err error) string {
+	switch {
+	case errors.Is(err, errPickerContentUnavailable):
+		return err.Error()
+	case errors.Is(err, ErrBrokerOperationNotSent):
+		return "search unavailable: daemon not reachable"
+	default:
+		return "search failed"
+	}
 }
 
 // SetCurrent names the attachment the picker is about to be presented over

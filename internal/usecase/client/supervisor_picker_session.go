@@ -11,6 +11,9 @@ type pickerSession struct {
 	// revalidated against the adopted service just like a ready-phase commit.
 	pendingKey string
 	preview    previewManager
-	// kills runs the picker's `x` operations off the run goroutine.
+	// kills runs the picker's delete and rename operations off the run
+	// goroutine.
 	kills pickerKills
+	// content debounces and runs the Content tab's scrollback searches.
+	content pickerContent
 }

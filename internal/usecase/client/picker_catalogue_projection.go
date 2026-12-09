@@ -565,6 +565,47 @@ func (c *pickerCatalogue) ResolveKill(key string) (pickerKillTarget, error) {
 	}, nil
 }
 
+// LocalTabKey reports the row key of one local live tab, named by its
+// session lifecycle and stable tab ID, or false when the catalogue has no
+// such row.
+func (c *pickerCatalogue) LocalTabKey(lifecycle domain.SessionLifecycleID, tabID domain.TabStableID) (string, bool) {
+	if c == nil || tabID == "" {
+		return "", false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, ref := range c.refs {
+		if ref.local && ref.kind == pickerSelectionExact && ref.lifecycle == lifecycle && ref.tab.present && ref.tab.id == tabID {
+			return key, true
+		}
+	}
+	return "", false
+}
+
+// pickerRenameTarget is one resolved rename: the exact local control route,
+// the session's current name, and its new one.
+type pickerRenameTarget struct {
+	route BrokerOperationRoute
+	name  string
+	to    string
+}
+
+// ResolveRename revalidates one row key for a rename of its session, exactly
+// as a kill: a local live session that still has the same lifecycle and name.
+func (c *pickerCatalogue) ResolveRename(key, to string) (pickerRenameTarget, error) {
+	if err := domain.ValidateSessionName(to); err != nil {
+		return pickerRenameTarget{}, pickerCatalogueError{Code: pickerCatalogueInvalidName, Text: "new session name is not valid"}
+	}
+	target, err := c.ResolveKill(key)
+	if err != nil {
+		return pickerRenameTarget{}, err
+	}
+	if target.stopped {
+		return pickerRenameTarget{}, pickerCatalogueError{Code: pickerCatalogueUnavailable, Text: "stopped sessions cannot be renamed"}
+	}
+	return pickerRenameTarget{route: target.route, name: target.name, to: to}, nil
+}
+
 // pickerHostHealth is one remote host's notice-relevant state.
 type pickerHostHealth struct {
 	key         string

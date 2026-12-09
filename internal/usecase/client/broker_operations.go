@@ -191,6 +191,26 @@ func (o *BrokerOperations) Command(ctx context.Context, route BrokerOperationRou
 	return result, nil
 }
 
+// Query dispatches one read-only control command, such as a scrollback
+// search, to a daemon that already runs. It never starts a daemon and never
+// asks for a reconcile: a cancelled or lost query changed nothing, so the
+// caller simply asks again.
+func (o *BrokerOperations) Query(ctx context.Context, route BrokerOperationRoute, slug string, args []string) (protocol.CommandResult, error) {
+	request := protocol.CommandRequest{
+		Version: protocol.Version, RequestID: brokerOperationRequestID,
+		Slug: slug, Args: append([]string(nil), args...), JSON: true,
+	}
+	reply, err := o.exchange(ctx, route, ports.BrokerDaemonExistingOnly, request)
+	if err != nil {
+		return protocol.CommandResult{}, err
+	}
+	result, ok := reply.(protocol.CommandResult)
+	if !ok || result.RequestID != brokerOperationRequestID || !result.Valid() {
+		return protocol.CommandResult{}, fmt.Errorf("unexpected query reply %T", reply)
+	}
+	return result, nil
+}
+
 // Kill asks the daemon to terminate one named session on its own control
 // stream. The name is validated session-name authority and addresses the
 // session's current incarnation at execution time, exactly as the v58 Kill

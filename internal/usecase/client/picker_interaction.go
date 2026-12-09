@@ -183,63 +183,6 @@ func (l *pickerLoop) rebuild(cursor protocol.PickerCursor, sort picker.SortMode,
 	l.model = picker.New(lines, picker.Config{Intent: l.intent, Cursor: modelCursor, Sort: sort})
 }
 
-// up moves the cursor one focusable row up.
-func (l *pickerLoop) up() {
-	if l == nil || l.model == nil {
-		return
-	}
-	l.model.Up()
-}
-
-// down moves the cursor one focusable row down.
-func (l *pickerLoop) down() {
-	if l == nil || l.model == nil {
-		return
-	}
-	l.model.Down()
-}
-
-// enterSearch begins search mode; text inserts through insert().
-func (l *pickerLoop) enterSearch() {
-	if l == nil || l.model == nil {
-		return
-	}
-	if !l.model.SearchActive() {
-		l.model.EnterSearch()
-	}
-}
-
-// insert types one rune into the active search, entering search first.
-func (l *pickerLoop) insert(r rune) {
-	if l == nil || l.model == nil {
-		return
-	}
-	l.enterSearch()
-	l.model.InsertSearch(r)
-}
-
-// backspace deletes one search rune; Escape handling distinguishes
-// search-exit from picker-close at the call site.
-func (l *pickerLoop) backspace() {
-	if l == nil || l.model == nil {
-		return
-	}
-	l.model.BackspaceSearch()
-}
-
-// escape handles one Escape press: exit search when searching, else report
-// picker-close. The boolean is true when the caller must send PickerClose.
-func (l *pickerLoop) escape() bool {
-	if l == nil || l.model == nil {
-		return true
-	}
-	if l.model.SearchActive() {
-		l.model.ExitSearch()
-		return false
-	}
-	return true
-}
-
 // toggleSort flips the local ordering between recency and grouped and reports
 // whether the display changed.
 func (l *pickerLoop) toggleSort() bool {
@@ -403,7 +346,18 @@ func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview pick
 	}
 	bounds := presentation.Bounds
 	r.prevBounds = &bounds
-	return data
+	return appendPickerCursor(data, loop.model, presentation.Inner)
+}
+
+// appendPickerCursor shows the terminal cursor at the focused input line's
+// caret, or hides it. The daemon's next full repaint after the picker closes
+// restores the session's own cursor.
+func appendPickerCursor(data []byte, model *picker.Model, inner domain.Rect) []byte {
+	x, y, ok := model.Caret(picker.Size(inner))
+	if !ok {
+		return append(data, "\x1b[?25l"...)
+	}
+	return append(data, fmt.Sprintf("\x1b[%d;%dH\x1b[?25h", inner.Y+y+1, inner.X+x+1)...)
 }
 
 // invalidate forgets everything the renderer believes is on screen. The next
@@ -480,6 +434,20 @@ func (l *pickerLoop) selection(action protocol.PickerAction, causeActionID uint6
 	return selection, true
 }
 
+// presentedKey is the presented row key of one source's row key.
+func (l *pickerLoop) presentedKey(sourceID, key string) string {
+	return fmt.Sprintf("%d:%s:%s", len(sourceID), sourceID, key)
+}
+
+// sourceKey translates one presented row key back to its source key, or the
+// empty string when the row is gone.
+func (l *pickerLoop) sourceKey(presented string) string {
+	if l == nil || presented == "" {
+		return ""
+	}
+	return l.rows[presented].key
+}
+
 // selectionKey returns the source key a selection of action would carry, or
 // the empty string when the cursor row does not admit it.
 func (l *pickerLoop) selectionKey(action protocol.PickerAction) string {
@@ -512,137 +480,6 @@ func (l *pickerLoop) sortMode() (picker.SortMode, bool) {
 	return l.model.SortMode(), true
 }
 
-// pickerOp is the presentation decision one driver operation asks the attach
-// loop to carry out. Close wins over commit when both land in one op,
-// mirroring the overlay exit short-circuit.
-type pickerOp struct {
-	commit bool
-	kill   bool
-	close  bool
-	// exit marks the explicit exit key (Ctrl+C). It always travels with close:
-	// over a live attachment it cancels back to that attachment like any close,
-	// and only a picker with no attachment to return to ends the process on it.
-	exit bool
-}
-
-// drive applies one ui-driver operation to an open loop. Keys
-// drive cursor/search/exit: arrows and j/k move in normal mode (j/k are
-// literal in search), Left/Right and h/l fold the section header under the
-// cursor (Left/h from a row first climbs to its section), Enter on a section
-// header toggles it, `/` enters search, `s` reorders locally, `x` asks to
-// destroy the cursor row, `q`/Ctrl-C/Escape close in normal mode (Escape
-// exits search first), Backspace edits the query. Text runes insert only
-// while search is active; normal-mode typing is ignored exactly like the
-// overlay.
-func (loop *pickerLoop) drive(keys []string, text string) (op pickerOp, changed bool) {
-	if loop == nil || loop.model == nil {
-		return pickerOp{}, false
-	}
-	insertLit := func(r rune) {
-		if loop.model.SearchActive() {
-			loop.insert(r)
-		}
-	}
-	for _, key := range keys {
-		active := loop.model.SearchActive()
-		beforeIndex, beforeSearch := loop.model.SelectedIndex(), active
-		beforeQuery := loop.model.Query()
-		switch key {
-		case "Up":
-			loop.up()
-		case "Down":
-			loop.down()
-		case "j":
-			if active {
-				loop.insert('j')
-			} else {
-				loop.down()
-			}
-		case "k":
-			if active {
-				loop.insert('k')
-			} else {
-				loop.up()
-			}
-		case "Left":
-			changed = loop.model.Left() || changed
-		case "Right":
-			changed = loop.model.Right() || changed
-		case "h":
-			if active {
-				loop.insert('h')
-			} else {
-				changed = loop.model.Left() || changed
-			}
-		case "l":
-			if active {
-				loop.insert('l')
-			} else {
-				changed = loop.model.Right() || changed
-			}
-		case "Enter":
-			// Enter on a section header folds it; it names no destination.
-			if loop.model.CursorOnSection() {
-				changed = loop.model.ToggleSection() || changed
-				continue
-			}
-			// Commit is typed at the call site via selection; the
-			// key itself sends zero bytes toward the PTY.
-			op.commit = true
-		case "Escape":
-			if loop.escape() {
-				return pickerOp{close: true}, changed
-			}
-		case "Backspace":
-			if active {
-				loop.backspace()
-			}
-		case "/":
-			if active {
-				loop.insert('/')
-			} else {
-				loop.enterSearch()
-			}
-		case "s":
-			if active {
-				loop.insert('s')
-			} else {
-				changed = loop.toggleSort() || changed
-			}
-		case "x":
-			if active {
-				loop.insert('x')
-			} else {
-				op.kill = true
-			}
-		case "q":
-			if active {
-				loop.insert('q')
-			} else {
-				return pickerOp{close: true}, changed
-			}
-		case "Ctrl+C":
-			// The overlay exits on Ctrl-C in both modes; the byte
-			// itself never reaches the query. It is the explicit exit key.
-			return pickerOp{close: true, exit: true}, changed
-		default:
-			if len(key) == 1 {
-				insertLit(rune(key[0]))
-			}
-		}
-		if loop.model.SelectedIndex() != beforeIndex || loop.model.SearchActive() != beforeSearch || loop.model.Query() != beforeQuery {
-			changed = true
-		}
-	}
-	for _, r := range text {
-		if loop.model.SearchActive() {
-			loop.insert(r)
-			changed = true
-		}
-	}
-	return op, changed
-}
-
 // pickerInputBatch is one decoded batch: ordered input events.
 type pickerInputBatch struct {
 	events []pickerEvent
@@ -667,32 +504,4 @@ type pickerConsumeOutcome struct {
 // interactions drop.
 func (o pickerConsumeOutcome) acceptOutcome(interaction, generation uint64) bool {
 	return o.consumed && o.interaction != 0 && o.interaction == interaction && o.generation == generation
-}
-
-// apply applies one decoded batch in arrival order. Every event
-// is applied: a terminal read can legitimately carry several keystrokes, so
-// batch size never decides whether input is a command. Paste protection is
-// the decoder's paste state, not a heuristic here: a bracketed paste's
-// content never reaches this function.
-func (loop *pickerLoop) apply(events []pickerEvent) (op pickerOp, changed bool) {
-	if loop == nil || loop.model == nil || len(events) == 0 {
-		return pickerOp{}, false
-	}
-	for _, event := range events {
-		if event.kind == pickerEventRune {
-			if loop.model.SearchActive() {
-				loop.insert(event.r)
-				changed = true
-			}
-			continue
-		}
-		eventOp, eventChanged := loop.drive([]string{event.key}, "")
-		changed = changed || eventChanged
-		if eventOp.close {
-			return pickerOp{close: true, exit: eventOp.exit}, changed
-		}
-		op.commit = op.commit || eventOp.commit
-		op.kill = op.kill || eventOp.kill
-	}
-	return op, changed
 }

@@ -904,6 +904,19 @@ settlement:
 			s.renderCurrent()
 		case outcome := <-s.picker.kills.results():
 			s.finishPickerKill(service, outcome)
+		case <-s.picker.content.wake():
+			if overlay.active {
+				s.startPickerContent(service)
+				s.renderCurrent()
+			} else {
+				s.retirePickerContent()
+			}
+		case answer := <-s.picker.content.answers():
+			if overlay.active {
+				s.finishPickerContent(answer)
+			} else {
+				s.picker.content.running = false
+			}
 		case <-service.Done():
 			brokerLost = true
 			// The broker connection is gone; the supervisor cancels the run and

@@ -228,21 +228,32 @@ func TestPickerControllerInputNeverReachesPTY(t *testing.T) {
 			[]byte("j"),                          // down -> beta
 			[]byte("\x1b[A"),                     // Up -> alpha
 			[]byte("\x1b[<0;10;5M"),              // mouse report: consumed and dropped
-			[]byte("\x1b[200~rm -rf /\x1b[201~"), // bracketed paste: content dropped
-			[]byte("\x00\x01\x7f"),               // control bytes: consumed and dropped
+			[]byte("\x00\x7f"),                   // control bytes: consumed and dropped
+			[]byte("\x1b[200~rm -rf /\x1b[201~"), // bracketed paste: only ever query text
 			[]byte("\x1b"),                       // lone ESC withheld for disambiguation
 		}
 		for _, chunk := range chunks {
 			reader.push(chunk)
 			spy.await(t)
 		}
-		require.Equal(t, alphaKey, mustCursorKey(t, controller), "arrow keys moved the local cursor")
-		require.False(t, controller.modelSearchActive(t), "mouse, paste, and control bytes never opened search")
 		require.Equal(t, betaKey, pickerRowKeyByLabel(t, controller, "beta"))
+		require.Equal(t, "rm -rf /", controller.modelQuery(t), "a paste became query text, never commands")
 
-		// A withheld lone ESC resolves through the bounded window as one Escape.
+		// A withheld lone ESC resolves through the bounded window as one Escape:
+		// it leaves the query line, then two more clear the filter and close.
 		controller.FlushPending()
+		require.False(t, controller.modelSearchActive(t))
 		op, _ := controller.TakeOp()
+		require.False(t, op.close)
+		reader.push([]byte("\x1b"))
+		spy.await(t)
+		controller.FlushPending()
+		require.Empty(t, controller.modelQuery(t))
+		require.Equal(t, alphaKey, mustCursorKey(t, controller), "arrow keys moved the local cursor")
+		reader.push([]byte("\x1b"))
+		spy.await(t)
+		controller.FlushPending()
+		op, _ = controller.TakeOp()
 		require.True(t, op.close, "Escape retires the picker locally")
 
 		require.Empty(t, terminal.out.Bytes(), "the picker wrote nothing to the terminal")
@@ -273,7 +284,12 @@ func TestPickerControllerInputRouting(t *testing.T) {
 		{name: "search entry", chunk: []byte("/"), wantCursor: "alpha", wantSearch: true},
 		{name: "search text", chunk: []byte("/al"), wantCursor: "alpha", wantSearch: true, wantQuery: "al"},
 		{name: "enter commits", chunk: []byte("/al\r"), wantCursor: "alpha", wantSearch: true, wantQuery: "al", wantOp: pickerOp{commit: true}},
-		{name: "kill", chunk: []byte("x"), wantCursor: "alpha", wantOp: pickerOp{kill: true}},
+		{name: "kill asks then deletes", chunk: []byte("xy"), wantCursor: "alpha", wantOp: pickerOp{kill: true}},
+		{name: "tab switches to content and back", chunk: []byte("\t\t"), wantCursor: "alpha"},
+		{name: "home end and arrows edit the query", chunk: []byte("/lp\x1b[H\x1b[3~a\x1b[F\x1b[Dh"), wantNoSelection: true, wantSearch: true, wantQuery: "ahp"},
+		{name: "ctrl+w deletes a word", chunk: []byte("/al be\x17"), wantCursor: "alpha", wantSearch: true, wantQuery: "al "},
+		{name: "paste types into the query", chunk: []byte("/\x1b[200~al\x1b[201~"), wantCursor: "alpha", wantSearch: true, wantQuery: "al"},
+		{name: "escape keeps the filter", chunk: []byte("/al\x1b"), flush: true, wantCursor: "alpha", wantQuery: "al"},
 		{name: "escape exits search first", chunk: []byte("/al\x1b"), flush: true, wantCursor: "alpha"},
 		{name: "escape closes", chunk: []byte("\x1b"), flush: true, wantCursor: "alpha", wantOp: pickerOp{close: true}},
 		{name: "f1 is consumed", chunk: []byte("\x1b[11~"), wantCursor: "alpha"},
