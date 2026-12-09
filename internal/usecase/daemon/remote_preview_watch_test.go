@@ -492,23 +492,44 @@ func TestCaptureRemotePreviewCapsStyles(t *testing.T) {
 // screen holds fewer rows than the preview (a pane restored after a daemon
 // restart, or cleared), and never history while the alternate screen shows.
 func TestCaptureRemotePreviewFillsFromScrollback(t *testing.T) {
-	var scroll strings.Builder
-	for i := range 40 {
-		fmt.Fprintf(&scroll, "old %d\r\n", i)
+	lines := func(prefix string, n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "%s %d\r\n", prefix, i)
+		}
+		return b.String()
+	}
+	scroll := lines("old", 40)
+	var shown []string // a 0..a 19, written on a cleared screen
+	for i := range 20 {
+		shown = append(shown, fmt.Sprintf("a %d", i))
+	}
+	// A 40-row request shows all 23 history rows above the 24-row screen.
+	fullScreen := make([]string, 0, 24)
+	for i := 17; i < 40; i++ {
+		fullScreen = append(fullScreen, fmt.Sprintf("old %d", i))
 	}
 	tests := []struct {
-		name  string
-		seq   string
-		want  []string // frame rows, trimmed
-		empty bool     // expect only blank rows
+		name   string
+		seq    string
+		height uint16   // preview rows requested; 5 when zero
+		want   []string // frame rows, trimmed
+		empty  bool     // expect only blank rows
 	}{
-		{name: "full screen shows its newest rows", seq: scroll.String() + "prompt", want: []string{"old 36", "old 37", "old 38", "old 39", "prompt"}},
+		{name: "full screen shows its newest rows", seq: scroll + "prompt", want: []string{"old 36", "old 37", "old 38", "old 39", "prompt"}},
 		// 40 lines on a 24-row screen scroll old 0..16 into history; the clear
 		// erases the rest without scrolling it.
-		{name: "cleared screen tops up from history", seq: scroll.String() + "\x1b[H\x1b[2Jfresh", want: []string{"old 13", "old 14", "old 15", "old 16", "fresh"}},
+		{name: "cleared screen tops up from history", seq: scroll + "\x1b[H\x1b[2Jfresh", want: []string{"old 13", "old 14", "old 15", "old 16", "fresh"}},
 		{name: "short screen without history stays short", seq: "\x1b[H\x1b[2Jonly", want: []string{"only"}},
-		{name: "alternate screen never borrows history", seq: scroll.String() + "\x1b[?1049h\x1b[H\x1b[2Jvim", want: []string{"vim"}},
+		{name: "alternate screen never borrows history", seq: scroll + "\x1b[?1049h\x1b[H\x1b[2Jvim", want: []string{"vim"}},
 		{name: "blank pane shows blank rows", seq: "", empty: true},
+		{name: "blank screen with history shows only history", seq: scroll + "\x1b[H\x1b[2J", want: []string{"old 12", "old 13", "old 14", "old 15", "old 16"}},
+		// 26 lines scroll old 0..2 into history: fewer than the gap.
+		{name: "history shorter than the gap", seq: lines("old", 26) + "\x1b[H\x1b[2Jfresh", want: []string{"old 0", "old 1", "old 2", "fresh"}},
+		{name: "request taller than the screen", seq: scroll + "prompt", height: 40, want: append(fullScreen, "prompt")},
+		// 20 content rows with 4 blank rows below: the window ends on the last
+		// content row and stays full height.
+		{name: "content above blank rows fills the window", seq: "\x1b[H\x1b[2J" + strings.TrimSuffix(lines("a", 20), "\r\n"), height: 8, want: shown[12:]},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -516,13 +537,12 @@ func TestCaptureRemotePreviewFillsFromScrollback(t *testing.T) {
 				h := newPreviewWatchHarness(t, "tab-1")
 				writePreviewContent(t, h.tabs[0].focusedPane(), tt.seq)
 				request := buildPreviewWatch(h.sess, "tab-1", protocol.RemotePreviewWatchMinInterval).Request
+				if tt.height != 0 {
+					request.Height = tt.height
+				}
 				got, err := h.d.captureRemotePreview(request)
 				require.NoError(t, err)
-				require.NoError(t, protocol.ValidateRemotePreview(got))
-				rows := make([]string, 0, got.Height)
-				for _, row := range got.FrameRows() {
-					rows = append(rows, strings.TrimRight(previewFrameText(protocol.RemotePreview{Cells: row}), " "))
-				}
+				rows := previewFrameRowTexts(t, got)
 				if tt.empty {
 					require.NotEmpty(t, rows)
 					require.Empty(t, strings.Join(rows, ""))
@@ -580,11 +600,7 @@ func requireRestoredPreview(t *testing.T, lines int) {
 		writePreviewContent(t, p, "fresh")
 		got, err := h.d.captureRemotePreview(buildPreviewWatch(h.sess, "tab-1", protocol.RemotePreviewWatchMinInterval).Request)
 		require.NoError(t, err)
-		require.NoError(t, protocol.ValidateRemotePreview(got))
-		rows := make([]string, 0, got.Height)
-		for _, row := range got.FrameRows() {
-			rows = append(rows, strings.TrimRight(previewFrameText(protocol.RemotePreview{Cells: row}), " "))
-		}
+		rows := previewFrameRowTexts(t, got)
 		want := []string{fmt.Sprintf("line %d", lines-3), fmt.Sprintf("line %d", lines-2), fmt.Sprintf("line %d", lines-1), "$", "fresh"}
 		require.Equal(t, want, rows)
 	})
@@ -597,13 +613,10 @@ func TestCaptureRemotePreviewCropsAndPadsHistoryRows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newPreviewWatchHarness(t, "tab-1")
 		p := h.tabs[0].focusedPane()
-		wide := make([]vtcore.Cell, 0, 40)
-		for range 9 {
-			wide = append(wide, vtcore.Cell{Rune: 'w'})
-		}
 		// The wide rune starts on column 19 and its right half lands on 20,
 		// one past the 20-column preview.
-		for range 10 {
+		wide := make([]vtcore.Cell, 0, 21)
+		for range 19 {
 			wide = append(wide, vtcore.Cell{Rune: 'w'})
 		}
 		wide = append(wide, vtcore.Cell{Rune: '界'}, vtcore.Cell{Continuation: true})
@@ -614,11 +627,18 @@ func TestCaptureRemotePreviewCropsAndPadsHistoryRows(t *testing.T) {
 
 		got, err := h.d.captureRemotePreview(buildPreviewWatch(h.sess, "tab-1", protocol.RemotePreviewWatchMinInterval).Request)
 		require.NoError(t, err)
-		require.NoError(t, protocol.ValidateRemotePreview(got))
-		rows := make([]string, 0, got.Height)
-		for _, row := range got.FrameRows() {
-			rows = append(rows, strings.TrimRight(previewFrameText(protocol.RemotePreview{Cells: row}), " "))
-		}
-		require.Equal(t, []string{strings.Repeat("w", 19), "n"}, rows)
+		require.Equal(t, []string{strings.Repeat("w", 19), "n"}, previewFrameRowTexts(t, got))
 	})
+}
+
+// previewFrameRowTexts validates preview and returns its rows as text with
+// trailing blanks trimmed.
+func previewFrameRowTexts(t *testing.T, preview protocol.RemotePreview) []string {
+	t.Helper()
+	require.NoError(t, protocol.ValidateRemotePreview(preview))
+	rows := make([]string, 0, preview.Height)
+	for _, row := range preview.FrameRows() {
+		rows = append(rows, strings.TrimRight(previewFrameText(protocol.RemotePreview{Cells: row}), " "))
+	}
+	return rows
 }

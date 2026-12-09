@@ -46,43 +46,19 @@ func (d *Daemon) captureRemotePreview(request protocol.RemotePreviewRequest) (pr
 		return protocol.RemotePreview{}, errRemotePreviewNoSuchTarget
 	}
 	sess.mu.Unlock()
-	tab.mu.Lock()
-	pane := tab.focusedPane()
-	if pane == nil {
-		tab.mu.Unlock()
+	capture, ok := capturePreviewPane(tab, int(request.Width), int(request.Height))
+	if !ok {
 		return protocol.RemotePreview{}, errRemotePreviewNoSuchTarget
 	}
-	pane.mu.Lock()
-	if pane.screen == nil {
-		pane.mu.Unlock()
-		tab.mu.Unlock()
-		return protocol.RemotePreview{}, errRemotePreviewNoSuchTarget
-	}
-	source := pane.screen.Snapshot()
-	width := min(int(request.Width), source.Columns())
-	height := min(int(request.Height), source.Rows())
-	if width <= 0 || height <= 0 {
-		pane.mu.Unlock()
-		tab.mu.Unlock()
-		return protocol.RemotePreview{}, errRemotePreviewNoSuchTarget
-	}
-	// The screen ends at its last row with content. When it holds fewer rows
-	// than the preview, the newest scrollback fills the space above: a pane
-	// restored after a daemon restart, or cleared, starts on a near-empty
-	// screen while its history still holds the earlier output. The alternate
-	// screen never borrows the main screen's history.
-	screenRows := remotePreviewLastContentRow(source, width, 0, source.Rows()) + 1
-	var history renderer.HistoryView
-	if screenRows < height && pane.history != nil && !pane.screen.AltScreenActive() {
-		history = pane.history.View()
-	}
-	revision := pane.syncGen
-	pane.mu.Unlock()
-	tab.mu.Unlock()
+	source, history, revision := capture.source, capture.history, capture.revision
+	width, height := capture.width, capture.height
 	if revision == 0 {
 		revision = 1
 	}
 
+	// The screen ends at its last row with content; newest scrollback fills
+	// any space above it (see capturePreviewPane).
+	screenRows := remotePreviewLastContentRow(source, width, 0, source.Rows()) + 1
 	historyRows := min(history.Len(), height-min(screenRows, height))
 	screenStart := max(0, screenRows-height)
 	if screenRows == 0 && historyRows == 0 {
@@ -114,6 +90,46 @@ func (d *Daemon) captureRemotePreview(request protocol.RemotePreviewRequest) (pr
 		return protocol.RemotePreview{}, err
 	}
 	return preview, nil
+}
+
+// previewPaneCapture is what captureRemotePreview needs from one pane.
+type previewPaneCapture struct {
+	source        renderer.ScreenSnapshot
+	history       renderer.HistoryView
+	revision      uint64
+	width, height int
+}
+
+// capturePreviewPane snapshots the tab's focused pane under its locks. When
+// the screen holds fewer content rows than the preview, it also takes the
+// history view, so the newest scrollback can fill the space above: a pane
+// restored after a daemon restart, or cleared, starts on a near-empty screen
+// while its history still holds the earlier output. The alternate screen
+// never borrows the main screen's history. Under the locks it only checks
+// whether rows from height-1 down are blank; the exact scan runs unlocked.
+func capturePreviewPane(tab *tab, requestWidth, requestHeight int) (previewPaneCapture, bool) {
+	tab.mu.Lock()
+	defer tab.mu.Unlock()
+	pane := tab.focusedPane()
+	if pane == nil {
+		return previewPaneCapture{}, false
+	}
+	pane.mu.Lock()
+	defer pane.mu.Unlock()
+	if pane.screen == nil {
+		return previewPaneCapture{}, false
+	}
+	capture := previewPaneCapture{source: pane.screen.Snapshot(), revision: pane.syncGen}
+	capture.width = min(requestWidth, capture.source.Columns())
+	capture.height = min(requestHeight, capture.source.Rows())
+	if capture.width <= 0 || capture.height <= 0 {
+		return previewPaneCapture{}, false
+	}
+	if pane.history != nil && pane.history.Len() > 0 && !pane.screen.AltScreenActive() &&
+		remotePreviewLastContentRow(capture.source, capture.width, capture.height-1, capture.source.Rows()) < 0 {
+		capture.history = pane.history.View()
+	}
+	return capture, true
 }
 
 // appendRemotePreviewRow appends row cropped or padded to width. History rows
