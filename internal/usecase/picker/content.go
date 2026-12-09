@@ -31,11 +31,17 @@ type ContentHit struct {
 	Text    string
 }
 
-// ContentRequest is one content search the presenter must run.
+// ContentRequest is one content search the presenter must run. An empty
+// Query retires the pending and running search: the query no longer asks for
+// one.
 type ContentRequest struct {
 	Generation uint64
 	Query      string
 }
+
+// Retire reports whether the request cancels the search instead of running
+// one.
+func (r ContentRequest) Retire() bool { return r.Query == "" }
 
 // contentState holds the Content tab: the newest issued query and the answer
 // to the newest answered one.
@@ -84,7 +90,9 @@ func (m *Model) contentQuery() string { return strings.TrimSpace(m.query.Value()
 
 // ContentRequest reports a new content search for the current query, once
 // per distinct query, while the Content tab is shown. The presenter debounces
-// it; a newer request supersedes an older one by generation.
+// it; a newer request supersedes an older one by generation. When the query
+// drops below MinContentQueryRunes after a search was issued, it reports one
+// retiring request so the presenter cancels that search.
 func (m *Model) ContentRequest() (ContentRequest, bool) {
 	if m == nil || m.tab != TabContent || m.content == nil {
 		return ContentRequest{}, false
@@ -92,14 +100,16 @@ func (m *Model) ContentRequest() (ContentRequest, bool) {
 	c := m.content
 	query := m.contentQuery()
 	if utf8.RuneCountInString(query) < MinContentQueryRunes {
-		if c.issued != "" || c.loading {
-			// Retire any in-flight answer: it belongs to a query the user
-			// no longer has on the line.
-			c.generation++
-		}
+		retire := c.issued != "" || c.loading
 		c.issued, c.loading, c.err = "", false, ""
 		c.hits, c.answered, c.partial, c.selected = nil, "", false, 0
-		return ContentRequest{}, false
+		if !retire {
+			return ContentRequest{}, false
+		}
+		// The in-flight answer belongs to a query the user no longer has
+		// on the line: a new generation drops it.
+		c.generation++
+		return ContentRequest{Generation: c.generation}, true
 	}
 	if query == c.issued {
 		return ContentRequest{}, false

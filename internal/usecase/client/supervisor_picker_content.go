@@ -23,8 +23,10 @@ import (
 const pickerContentDebounce = 150 * time.Millisecond
 
 var (
-	errPickerContentUnavailable = errors.New("search unavailable: no local daemon")
-	errPickerContentFailed      = errors.New("search failed")
+	errPickerContentUnavailable  = errors.New("search unavailable: no local daemon")
+	errPickerContentFailed       = errors.New("search failed")
+	errPickerContentTooManyWords = errors.New("too many words to search")
+	errPickerContentUnsupported  = errors.New("restart the daemon to search scrollback")
 )
 
 // pickerContentHost is the optional content seam of the real picker.
@@ -79,6 +81,12 @@ func (s *Supervisor) pollPickerContent() {
 		return
 	}
 	c := &s.picker.content
+	if request.Retire() {
+		// The query no longer asks for a search: drop the pending one and
+		// stop the running one rather than scanning for nobody.
+		s.retirePickerContent()
+		return
+	}
 	c.pending = request
 	if c.timer == nil {
 		c.timer = s.cfg.Clock.NewTimer(pickerContentDebounce)
@@ -118,17 +126,30 @@ func (s *Supervisor) startPickerContent(service ports.BrokerNavigator) {
 	request, done := c.pending, c.done
 	go func() {
 		answer := pickerContentAnswer{generation: request.Generation}
-		result, err := operations.Query(ctx, route, "content-search", []string{request.Query})
+		result, err := operations.Query(ctx, route, catalogue.ContentSearchSlug, []string{request.Query})
 		switch {
 		case err != nil:
 			answer.err = err
 		case result.Outcome != protocol.CommandSucceeded:
-			answer.err = errPickerContentFailed
+			answer.err = pickerContentFailure(result.Code)
 		default:
 			answer.result, answer.err = catalogue.ParseContentSearchResult(result.Output)
 		}
 		done <- answer
 	}()
+}
+
+// pickerContentFailure names a failed search by its command error code.
+func pickerContentFailure(code uint16) error {
+	switch code {
+	case protocol.ErrInvalidCommandArgs:
+		return errPickerContentTooManyWords
+	case protocol.ErrUnknownCommand:
+		// A daemon older than this client does not know the command.
+		return errPickerContentUnsupported
+	default:
+		return errPickerContentFailed
+	}
 }
 
 // finishPickerContent shows one settled search.

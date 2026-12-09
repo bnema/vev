@@ -43,6 +43,20 @@ func (d *Daemon) handleCommand(tr ports.ServerConnection, request protocol.Comma
 	}
 	commandCtx, cancel := context.WithCancel(commandCtx)
 	defer cancel()
+	if request.Slug == catalogue.ContentSearchSlug {
+		// The picker abandons a superseded search by closing its stream:
+		// the scan stops instead of holding the search slot for nobody.
+		readerDone := make(chan struct{})
+		go func() {
+			defer close(readerDone)
+			_, _ = tr.ReceiveClient()
+			cancel()
+		}()
+		defer func() {
+			_ = tr.Close()
+			<-readerDone
+		}()
+	}
 	go func() {
 		result := d.dispatchCommand(commandCtx, request)
 		result.RequestID = request.RequestID

@@ -72,6 +72,9 @@ func TestContentAnswerAfterClearedQueryIsDropped(t *testing.T) {
 	require.True(t, ok)
 	m.LeaveSearch()
 	m.ClearSearch()
+	retire, ok := m.ContentRequest()
+	require.True(t, ok)
+	require.True(t, retire.Retire(), "the cleared query retires the running search")
 	_, ok = m.ContentRequest()
 	require.False(t, ok)
 

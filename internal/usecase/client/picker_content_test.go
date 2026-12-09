@@ -76,6 +76,9 @@ func TestPickerControllerContentErrors(t *testing.T) {
 	}{
 		{name: "no daemon", err: errPickerContentUnavailable, want: "search unavailable: no local daemon"},
 		{name: "not sent", err: ErrBrokerOperationNotSent, want: "search unavailable: daemon not reachable"},
+		{name: "too many words", err: pickerContentFailure(protocol.ErrInvalidCommandArgs), want: "too many words to search"},
+		{name: "older daemon", err: pickerContentFailure(protocol.ErrUnknownCommand), want: "restart the daemon to search scrollback"},
+		{name: "refused", err: pickerContentFailure(protocol.ErrInternal), want: "search failed"},
 		{name: "other", err: errors.New("boom"), want: "search failed"},
 	}
 	for _, tt := range tests {
@@ -83,6 +86,30 @@ func TestPickerControllerContentErrors(t *testing.T) {
 			require.Equal(t, tt.want, pickerContentErrorText(tt.err))
 		})
 	}
+}
+
+// TestPickerControllerContentRetire pins that clearing the query after a
+// search was issued asks the supervisor once to retire it, and that its late
+// answer is dropped.
+func TestPickerControllerContentRetire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		controller := contentTestController(t)
+		require.True(t, controller.ConsumeTerminalRead([]byte("\t/panic")))
+		request, ok := controller.ContentRequest()
+		require.True(t, ok)
+
+		require.True(t, controller.ConsumeTerminalRead([]byte("\x15")))
+		retire, ok := controller.ContentRequest()
+		require.True(t, ok)
+		require.True(t, retire.Retire())
+		_, ok = controller.ContentRequest()
+		require.False(t, ok, "a retire is asked once")
+
+		result := catalogue.ContentSearchResult{SchemaVersion: catalogue.ContentSearchSchemaVersion, Hits: []catalogue.ContentSearchHit{
+			{LifecycleID: pickerTestLifecycle(1), Session: "work", TabID: "t_logs", Tab: "logs", Text: "panic: nil map"},
+		}}
+		require.False(t, controller.ApplyContent(request.Generation, result, nil), "the retired answer is dropped")
+	})
 }
 
 // TestPickerControllerRenameDecision pins that a confirmed rename wakes the

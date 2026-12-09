@@ -74,8 +74,15 @@ func (d *Daemon) SearchContent(ctx context.Context, query string) (catalogue.Con
 		needles[i] = []rune(term)
 	}
 	var scratch []rune
+	var budget catalogue.ContentSearchBudget
+	full := false
 	for _, target := range d.contentSearchTargets() {
+		if full {
+			break
+		}
 		if ctx.Err() != nil || !clock.Now().Before(deadline) || len(result.Hits) >= catalogue.ContentSearchMaxHits {
+			// A search abandoned while it waited for the slot ends here,
+			// before any scan.
 			result.Partial = true
 			break
 		}
@@ -92,10 +99,15 @@ func (d *Daemon) SearchContent(ctx context.Context, query string) (catalogue.Con
 				result.Partial = true
 				break
 			}
-			result.Hits = append(result.Hits, catalogue.ContentSearchHit{
+			hit := catalogue.ContentSearchHit{
 				LifecycleID: target.lifecycle, Session: target.session,
 				TabID: target.tabID, Tab: target.tab, Text: text,
-			})
+			}
+			if !budget.Fits(hit) {
+				result.Partial, full = true, true
+				break
+			}
+			result.Hits = append(result.Hits, hit)
 		}
 	}
 	return result, nil
@@ -107,8 +119,16 @@ func (d *Daemon) SearchContent(ctx context.Context, query string) (catalogue.Con
 func (d *Daemon) contentSearchTargets() []contentSearchTarget {
 	var targets []contentSearchTarget
 	for _, sess := range d.sessionsSnapshot() {
+		// Tab names are written under sess.mu (renameTab), so they are
+		// copied here, not under tb.mu.
 		sess.mu.Lock()
 		name, lifecycle, tabs := sess.name, sess.incarnation, append([]*tab(nil), sess.tabs...)
+		tabNames := make([]string, len(tabs))
+		for i, tb := range tabs {
+			if tb != nil {
+				tabNames[i] = tb.name
+			}
+		}
 		sess.mu.Unlock()
 		mru := sess.mruAt.Load()
 		for i, tb := range tabs {
@@ -120,7 +140,7 @@ func (d *Daemon) contentSearchTargets() []contentSearchTarget {
 			if tb.floating.pane != nil {
 				panes = append(panes, tb.floating.pane)
 			}
-			stableID, tabName := tb.stableID, tb.name
+			stableID, tabName := tb.stableID, tabNames[i]
 			tb.mu.Unlock()
 			if stableID == "" {
 				continue
@@ -157,12 +177,12 @@ func captureContentSnapshot(p *pane) (scopy.Snapshot, bool) {
 }
 
 // scanContentSnapshot streams one snapshot off-lock and returns the matching
-// lines, newest first, at most ContentSearchMaxHitsPerTab per pane. Equal
+// lines, newest first, at most ContentSearchMaxHitsPerPane per pane. Equal
 // adjacent lines (a prompt redrawn twice) are reported once. partial reports
 // a scan cut short by the per-pane bound, the budget, or cancellation.
 func scanContentSnapshot(ctx context.Context, snapshot scopy.Snapshot, needles [][]rune, scratch *[]rune, inBudget func() bool) (hits []string, partial bool) {
 	// The stream runs oldest first, so a ring keeps the newest matches.
-	ring := newestLines{limit: catalogue.ContentSearchMaxHitsPerTab}
+	ring := newestLines{limit: catalogue.ContentSearchMaxHitsPerPane}
 	stopped := false
 	_ = snapshot.RangeText(func(row int, runes []rune) bool {
 		if row&255 == 0 && (ctx.Err() != nil || !inBudget()) {

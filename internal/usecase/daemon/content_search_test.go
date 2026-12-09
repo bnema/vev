@@ -99,7 +99,7 @@ func TestSearchContentBoundsHitsPerPane(t *testing.T) {
 	d, _ := contentSearchDaemon(t, map[string][]string{"api": lines}, nil)
 	result, err := d.SearchContent(context.Background(), "match")
 	require.NoError(t, err)
-	require.Len(t, result.Hits, catalogue.ContentSearchMaxHitsPerTab)
+	require.Len(t, result.Hits, catalogue.ContentSearchMaxHitsPerPane)
 	require.True(t, result.Partial)
 	require.Equal(t, "match 59", result.Hits[0].Text, "the newest lines are kept")
 }
@@ -117,6 +117,26 @@ func TestSearchContentStopsOnCancel(t *testing.T) {
 	cancel()
 	_, err := d.SearchContent(ctx, "needle")
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// TestSearchContentReadsTabNamesBesideRenames searches while a tab is renamed:
+// -race sees the tab name read under the same lock that writes it.
+func TestSearchContentReadsTabNamesBesideRenames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, byName := contentSearchDaemon(t, map[string][]string{"api": {"needle"}}, nil)
+		sess := byName["api"]
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for i := range 200 {
+				require.NoError(t, d.renameTab(sess, sess.tabs[0], fmt.Sprintf("t%d", i)))
+			}
+		})
+		for range 20 {
+			_, err := d.SearchContent(context.Background(), "needle")
+			require.NoError(t, err)
+		}
+		wg.Wait()
+	})
 }
 
 // TestSearchContentRunsBesideOutput scans while the pane keeps printing and

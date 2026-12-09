@@ -1,6 +1,10 @@
 package command
 
-import "strings"
+import (
+	"strings"
+
+	"bnema.dev/vev/internal/protocol/catalogue"
+)
 
 // Registry returns all palette and control commands in stable display order.
 func Registry() []Command {
@@ -194,7 +198,7 @@ func remoteCatalogCommand() Command {
 // sessions that contain every word of one query, as versioned JSON.
 func contentSearchCommand() Command {
 	return Command{
-		Slug: "content-search", Name: "Search scrollback",
+		Slug: catalogue.ContentSearchSlug, Name: "Search scrollback",
 		Desc:  "Find scrollback lines containing every query word",
 		Usage: "content-search --json <query>", Scriptable: true, Target: TargetNone,
 		Control: func(ctx ControlContext, args []string, opts ControlOptions) (ControlResult, error) {

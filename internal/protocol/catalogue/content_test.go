@@ -13,6 +13,24 @@ func validContentHit() ContentSearchHit {
 	return ContentSearchHit{LifecycleID: domain.SessionLifecycleID{1}, Session: "work", TabID: "t_1", Tab: "shell", Text: "go test ./..."}
 }
 
+// TestContentSearchBudgetKeepsEscapedResultsValid fills a result with the
+// most escape-dense hits allowed: the budget stops it before the encoded
+// bound, so the result stays valid.
+func TestContentSearchBudgetKeepsEscapedResultsValid(t *testing.T) {
+	result := ContentSearchResult{SchemaVersion: ContentSearchSchemaVersion, Partial: true}
+	var budget ContentSearchBudget
+	hit := validContentHit()
+	hit.Text = strings.Repeat("<", ContentSearchMaxTextBytes)
+	for len(result.Hits) < ContentSearchMaxHits && budget.Fits(hit) {
+		result.Hits = append(result.Hits, hit)
+	}
+	require.Less(t, len(result.Hits), ContentSearchMaxHits, "escaping must hit the byte budget first")
+	require.NoError(t, ValidateContentSearchResult(result))
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(encoded)+1, ContentSearchMaxBytes)
+}
+
 func TestContentSearchTerms(t *testing.T) {
 	tests := []struct {
 		name  string

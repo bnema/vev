@@ -9,6 +9,9 @@ import (
 	"bnema.dev/vev/internal/domain"
 )
 
+// ContentSearchSlug is the control command that runs a scrollback search.
+const ContentSearchSlug = "content-search"
+
 // ContentSearchSchemaVersion versions the scrollback search result schema
 // independently from the binary session protocol.
 const ContentSearchSchemaVersion uint16 = 1
@@ -16,12 +19,12 @@ const ContentSearchSchemaVersion uint16 = 1
 // Content search bounds. A result is one control reply, so it stays far below
 // the 1 MiB control envelope ceiling.
 const (
-	ContentSearchMaxQueryRunes = 256
-	ContentSearchMaxTerms      = 8
-	ContentSearchMaxHits       = 200
-	ContentSearchMaxHitsPerTab = 20
-	ContentSearchMaxTextBytes  = 512
-	ContentSearchMaxBytes      = 256 << 10
+	ContentSearchMaxQueryRunes  = 256
+	ContentSearchMaxTerms       = 8
+	ContentSearchMaxHits        = 200
+	ContentSearchMaxHitsPerPane = 20
+	ContentSearchMaxTextBytes   = 512
+	ContentSearchMaxBytes       = 256 << 10
 )
 
 // ContentSearchHit is one scrollback line that contains every query word.
@@ -37,11 +40,37 @@ type ContentSearchHit struct {
 
 // ContentSearchResult answers one scrollback search, newest lines first.
 // Partial reports that the search stopped at a bound (hit count, time
-// budget, or per-tab cap) before reading every line.
+// budget, per-pane cap, or encoded size) before reading every line.
 type ContentSearchResult struct {
 	SchemaVersion uint16             `json:"schema_version"`
 	Hits          []ContentSearchHit `json:"hits"`
 	Partial       bool               `json:"partial,omitempty"`
+}
+
+// contentSearchFrameBytes bounds the encoded result without its hits: the
+// schema version, the empty hit list, the partial flag, and the newline.
+const contentSearchFrameBytes = len(`{"schema_version":65535,"hits":[],"partial":true}`) + 1
+
+// ContentSearchBudget tracks the encoded size of a result as hits are added,
+// so a producer stops with a partial answer instead of exceeding
+// ContentSearchMaxBytes: JSON escaping can grow text up to six times.
+type ContentSearchBudget struct{ used int }
+
+// Fits reports whether hit still fits, and accounts for it when it does.
+func (b *ContentSearchBudget) Fits(hit ContentSearchHit) bool {
+	if b.used == 0 {
+		b.used = contentSearchFrameBytes
+	}
+	encoded, err := json.Marshal(hit)
+	if err != nil {
+		return false
+	}
+	n := len(encoded) + 1 // the separating comma
+	if b.used+n > ContentSearchMaxBytes {
+		return false
+	}
+	b.used += n
+	return true
 }
 
 // ContentSearchTerms folds a query into the lowercase words every matching

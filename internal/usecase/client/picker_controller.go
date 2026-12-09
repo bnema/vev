@@ -755,7 +755,9 @@ func (p *pickerController) contentTabShown() bool {
 // pickerContentErrorText is the Content tab's one-line failure.
 func pickerContentErrorText(err error) string {
 	switch {
-	case errors.Is(err, errPickerContentUnavailable):
+	case errors.Is(err, errPickerContentUnavailable),
+		errors.Is(err, errPickerContentTooManyWords),
+		errors.Is(err, errPickerContentUnsupported):
 		return err.Error()
 	case errors.Is(err, ErrBrokerOperationNotSent):
 		return "search unavailable: daemon not reachable"
