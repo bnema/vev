@@ -904,19 +904,13 @@ settlement:
 			s.renderCurrent()
 		case outcome := <-s.picker.kills.results():
 			s.finishPickerKill(service, outcome)
+		// Both content channels are nil unless the overlay is shown:
+		// overlay.drop retires the debounce and joins the running search.
 		case <-s.picker.content.wake():
-			if overlay.active {
-				s.startPickerContent(service)
-				s.renderCurrent()
-			} else {
-				s.retirePickerContent()
-			}
+			s.startPickerContent(service)
+			s.renderCurrent()
 		case answer := <-s.picker.content.answers():
-			if overlay.active {
-				s.finishPickerContent(answer)
-			} else {
-				s.picker.content.running = false
-			}
+			s.finishPickerContent(answer)
 		case <-service.Done():
 			brokerLost = true
 			// The broker connection is gone; the supervisor cancels the run and

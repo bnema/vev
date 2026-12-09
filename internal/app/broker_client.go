@@ -167,7 +167,9 @@ func (p *brokerClientPresentation) Render(state client.State) {
 		frame = p.picker.Render(geometry.Size)
 		notice = p.picker.RenderNotice(geometry.Size)
 	} else {
-		frame = client.RenderTransitionNotice(geometry.Size, p.frame, "Connecting to session…", p.glyphs)
+		// The picker left the terminal cursor shown at its query caret; the
+		// session's first frame restores the session's own cursor.
+		frame = append([]byte(client.CursorHide), client.RenderTransitionNotice(geometry.Size, p.frame, "Connecting to session…", p.glyphs)...)
 	}
 	if state.Connectivity == client.ConnectivityRetryWait {
 		notice = client.RenderTransitionNotice(geometry.Size, p.frame, "Connection lost; retrying…", p.glyphs)

@@ -340,13 +340,17 @@ func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview pick
 	return appendPickerCursor(data, loop.model, presentation.Inner)
 }
 
+// CursorHide hides the terminal cursor. The picker shows it only at a focused
+// input line's caret, so any presentation replacing the picker hides it.
+const CursorHide = "\x1b[?25l"
+
 // appendPickerCursor shows the terminal cursor at the focused input line's
 // caret, or hides it. The daemon's next full repaint after the picker closes
 // restores the session's own cursor.
 func appendPickerCursor(data []byte, model *picker.Model, inner domain.Rect) []byte {
 	x, y, ok := model.Caret(picker.Size(inner))
 	if !ok {
-		return append(data, "\x1b[?25l"...)
+		return append(data, CursorHide...)
 	}
 	return append(data, fmt.Sprintf("\x1b[%d;%dH\x1b[?25h", inner.Y+y+1, inner.X+x+1)...)
 }
