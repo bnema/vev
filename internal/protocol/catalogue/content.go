@@ -151,7 +151,7 @@ func AppendContentSearchLineText(dst []byte, runes []rune) []byte {
 	start := len(dst)
 	space := false
 	for _, r := range runes {
-		if r == utf8.RuneError || !validTextRune(r) || r == '\t' || r == ' ' {
+		if r == utf8.RuneError || !utf8.ValidRune(r) || !validTextRune(r) || r == '\t' || r == ' ' {
 			space = len(dst) > start
 			continue
 		}

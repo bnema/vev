@@ -152,12 +152,18 @@ func (s *Supervisor) startPickerRename(service ports.BrokerNavigator) {
 // finishPickerKill reports one settled operation and asks the broker to
 // re-observe the local daemon, so the change reaches the catalogue promptly.
 func (s *Supervisor) finishPickerKill(service ports.BrokerNavigator, outcome pickerOpOutcome) {
+	s.settlePickerKillQuiet(service, outcome)
+	s.renderCurrent()
+}
+
+// settlePickerKillQuiet records one settled operation without repainting, for
+// a caller that may not own the terminal.
+func (s *Supervisor) settlePickerKillQuiet(service ports.BrokerNavigator, outcome pickerOpOutcome) {
 	s.settlePickerKill()
 	s.notifyPicker(pickerOpNotice(outcome))
 	if !supervisorNil(service) {
 		service.RequestReconcile("")
 	}
-	s.renderCurrent()
 }
 
 // retirePickerKill cancels and joins an in-flight operation before its

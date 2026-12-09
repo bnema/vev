@@ -283,10 +283,11 @@ func TestBrokerClientSpinnerTimer(t *testing.T) {
 		default:
 			t.Fatal("the spinner never ticked when the notice became due")
 		}
+		before, _ := state.written()
 		presentation.AdvanceSpinner(connecting)
 		written, _ := state.written()
 		require.Contains(t, written, "Connecting to session")
-		require.Contains(t, written, client.CursorHide+"\x1b[s", "the picker's caret cursor is hidden before the notice")
+		require.True(t, strings.HasPrefix(written[len(before):], client.CursorHide), "the notice hides the picker's caret cursor first")
 		presentation.StopSpinner()
 		presentation.Render(client.State{Presentation: client.PresentAttached, Connectivity: client.ConnectivityReady, Generation: 1})
 		require.Nil(t, presentation.Spinner(), "a finished transition leaves no spinner")

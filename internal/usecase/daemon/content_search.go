@@ -17,12 +17,13 @@ import (
 //
 // The picker's Content tab asks for every scrollback line of the local live
 // sessions that contains all query words. Nothing is indexed and nothing is
-// loaded up front: each pane's history is captured as copy mode captures it
-// (an immutable view taken under the pane lock, sharing sealed pages by
-// identity), then scanned off every lock. A scan restores at most one cold
-// page at a time and never fills the page cache, so memory stays flat however
-// large the scrollback is. Panes are captured one at a time, just before each
-// is scanned, so a held view never pins more than one pane's pages.
+// loaded up front: each pane's history is captured as an unsealed text view
+// (scopy.NewTextSnapshot, taken under the pane lock, sharing sealed pages by
+// identity and never sealing the live tail), then scanned off every lock. A
+// scan restores at most one cold page at a time and never fills the page
+// cache, so memory stays flat however large the scrollback is. Panes are
+// captured one at a time, just before each is scanned, so a held view never
+// pins more than one pane's pages.
 //
 // One search runs at a time; a newer one waits for the slot. The scan stops at
 // its time budget, at its hit bound, or when the caller's context ends, and

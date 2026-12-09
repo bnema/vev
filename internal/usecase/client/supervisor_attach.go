@@ -901,9 +901,16 @@ settlement:
 		case <-overlay.invalidation():
 			overlay.resize()
 		case <-notices.arm(s.cfg.Picker):
-			s.renderCurrent()
+			// Only the shown overlay repaints: while Connecting, the
+			// attachment may already own the terminal.
+			if overlay.active {
+				s.renderCurrent()
+			}
 		case outcome := <-s.picker.kills.results():
-			s.finishPickerKill(service, outcome)
+			s.settlePickerKillQuiet(service, outcome)
+			if overlay.active {
+				s.renderCurrent()
+			}
 		// Both content channels are nil unless the overlay is shown:
 		// overlay.drop retires the debounce and joins the running search.
 		case <-s.picker.content.wake():

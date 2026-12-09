@@ -135,3 +135,14 @@ func TestContentSearchLineText(t *testing.T) {
 		})
 	}
 }
+
+// TestAppendContentSearchLineText pins the rune variant: it appends after
+// dst, turns runes that are not Unicode scalars into a space, and keeps the
+// byte bound for the appended text.
+func TestAppendContentSearchLineText(t *testing.T) {
+	got := AppendContentSearchLineText([]byte("keep:"), []rune{'a', 0xD800, 'b', -1, 0x110000, 'c'})
+	require.Equal(t, "keep:a b c", string(got))
+
+	long := append([]rune(strings.Repeat("a", ContentSearchMaxTextBytes-1)), 0xD800, 0xD800)
+	require.LessOrEqual(t, len(AppendContentSearchLineText(nil, long)), ContentSearchMaxTextBytes)
+}
