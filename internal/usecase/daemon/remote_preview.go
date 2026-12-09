@@ -59,6 +59,23 @@ func (d *Daemon) captureRemotePreview(request protocol.RemotePreviewRequest) (pr
 		return protocol.RemotePreview{}, errRemotePreviewNoSuchTarget
 	}
 	source := pane.screen.Snapshot()
+	width := min(int(request.Width), source.Columns())
+	height := min(int(request.Height), source.Rows())
+	if width <= 0 || height <= 0 {
+		pane.mu.Unlock()
+		tab.mu.Unlock()
+		return protocol.RemotePreview{}, errRemotePreviewNoSuchTarget
+	}
+	// The screen ends at its last row with content. When it holds fewer rows
+	// than the preview, the newest scrollback fills the space above: a pane
+	// restored after a daemon restart, or cleared, starts on a near-empty
+	// screen while its history still holds the earlier output. The alternate
+	// screen never borrows the main screen's history.
+	screenRows := remotePreviewLastContentRow(source, width, 0, source.Rows()) + 1
+	var history renderer.HistoryView
+	if screenRows < height && pane.history != nil && !pane.screen.AltScreenActive() {
+		history = pane.history.View()
+	}
 	revision := pane.syncGen
 	pane.mu.Unlock()
 	tab.mu.Unlock()
@@ -66,26 +83,19 @@ func (d *Daemon) captureRemotePreview(request protocol.RemotePreviewRequest) (pr
 		revision = 1
 	}
 
-	width := min(int(request.Width), source.Columns())
-	height := min(int(request.Height), source.Rows())
-	if width <= 0 || height <= 0 {
-		return protocol.RemotePreview{}, errRemotePreviewNoSuchTarget
+	historyRows := min(history.Len(), height-min(screenRows, height))
+	screenStart := max(0, screenRows-height)
+	if screenRows == 0 && historyRows == 0 {
+		// A blank pane with no history shows its blank bottom rows.
+		screenStart, screenRows = source.Rows()-height, source.Rows()
 	}
-	startY, endY := source.Rows()-height, source.Rows()
-	if last := remotePreviewLastContentRow(source, width, startY, endY); last >= startY {
-		endY = last + 1
-	} else if last := remotePreviewLastContentRow(source, width, 0, startY); last >= 0 {
-		startY = max(0, last-height+1)
-		endY = last + 1
-	}
-	height = endY - startY
+	height = historyRows + screenRows - screenStart
 	cells := make([]renderer.Cell, 0, width*height)
-	for y := 0; y < height; y++ {
-		row := source.Row(startY + y)
-		for x := 0; x < width; x++ {
-			cell, _ := cropRemotePreviewCell(row[x], x, width)
-			cells = append(cells, cell)
-		}
+	for i := history.Len() - historyRows; i < history.Len(); i++ {
+		cells = appendRemotePreviewRow(cells, history.Row(i), width)
+	}
+	for y := screenStart; y < screenRows; y++ {
+		cells = appendRemotePreviewRow(cells, source.Row(y), width)
 	}
 	protocol.CapRemotePreviewStyles(cells)
 	preview := protocol.RemotePreview{
@@ -104,6 +114,20 @@ func (d *Daemon) captureRemotePreview(request protocol.RemotePreviewRequest) (pr
 		return protocol.RemotePreview{}, err
 	}
 	return preview, nil
+}
+
+// appendRemotePreviewRow appends row cropped or padded to width. History rows
+// keep the width they were written at, which may differ from the screen's.
+func appendRemotePreviewRow(cells []renderer.Cell, row []renderer.Cell, width int) []renderer.Cell {
+	for x := range width {
+		if x >= len(row) {
+			cells = append(cells, renderer.BlankCell())
+			continue
+		}
+		cell, _ := cropRemotePreviewCell(row[x], x, width)
+		cells = append(cells, cell)
+	}
+	return cells
 }
 
 // remotePreviewLastContentRow finds the final row with a visible glyph inside

@@ -33,7 +33,7 @@ Like vim, the list and the query line take turns having focus.
 | Enter | open the selected row |
 | Escape | back to the list; the query keeps filtering |
 
-- Each row can expand to show its tabs, with a live preview of the selected one.
+- Each row can expand to show its tabs, with a live preview of the selected one. When the pane's screen is short, for example after a daemon restart or a `clear`, the preview fills the space above with the newest scrollback.
 - Remote sessions that cannot be opened show a tag such as `down` or `broken`.
 - While the picker is open, your keys never reach the shell underneath.
 - The sort you choose stays for as long as the client runs.

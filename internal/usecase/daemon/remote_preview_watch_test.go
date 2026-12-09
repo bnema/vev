@@ -11,6 +11,7 @@ import (
 	"time"
 
 	renderer "bnema.dev/vev-vt"
+	vtcore "bnema.dev/vev-vt/ansi"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -18,6 +19,7 @@ import (
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
+	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 // --- fake clock: distinguishes the watch's own interval/revalidate timers
@@ -483,4 +485,140 @@ func TestCaptureRemotePreviewCapsStyles(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestCaptureRemotePreviewFillsFromScrollback pins the preview window: the
+// newest screen rows with content, topped up by the newest scrollback when the
+// screen holds fewer rows than the preview (a pane restored after a daemon
+// restart, or cleared), and never history while the alternate screen shows.
+func TestCaptureRemotePreviewFillsFromScrollback(t *testing.T) {
+	var scroll strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&scroll, "old %d\r\n", i)
+	}
+	tests := []struct {
+		name  string
+		seq   string
+		want  []string // frame rows, trimmed
+		empty bool     // expect only blank rows
+	}{
+		{name: "full screen shows its newest rows", seq: scroll.String() + "prompt", want: []string{"old 36", "old 37", "old 38", "old 39", "prompt"}},
+		// 40 lines on a 24-row screen scroll old 0..16 into history; the clear
+		// erases the rest without scrolling it.
+		{name: "cleared screen tops up from history", seq: scroll.String() + "\x1b[H\x1b[2Jfresh", want: []string{"old 13", "old 14", "old 15", "old 16", "fresh"}},
+		{name: "short screen without history stays short", seq: "\x1b[H\x1b[2Jonly", want: []string{"only"}},
+		{name: "alternate screen never borrows history", seq: scroll.String() + "\x1b[?1049h\x1b[H\x1b[2Jvim", want: []string{"vim"}},
+		{name: "blank pane shows blank rows", seq: "", empty: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newPreviewWatchHarness(t, "tab-1")
+				writePreviewContent(t, h.tabs[0].focusedPane(), tt.seq)
+				request := buildPreviewWatch(h.sess, "tab-1", protocol.RemotePreviewWatchMinInterval).Request
+				got, err := h.d.captureRemotePreview(request)
+				require.NoError(t, err)
+				require.NoError(t, protocol.ValidateRemotePreview(got))
+				rows := make([]string, 0, got.Height)
+				for _, row := range got.FrameRows() {
+					rows = append(rows, strings.TrimRight(previewFrameText(protocol.RemotePreview{Cells: row}), " "))
+				}
+				if tt.empty {
+					require.NotEmpty(t, rows)
+					require.Empty(t, strings.Join(rows, ""))
+					return
+				}
+				require.Equal(t, tt.want, rows)
+			})
+		})
+	}
+}
+
+// TestCaptureRemotePreviewAfterRestoreShowsEarlierOutput pins the daemon
+// restart case: a pane restored from its snapshot starts on a fresh screen,
+// and the preview still shows the output from before the restart above the
+// new prompt.
+func TestCaptureRemotePreviewAfterRestoreShowsEarlierOutput(t *testing.T) {
+	tests := []struct {
+		name  string
+		lines int // output lines before the restart, on a 24-row screen
+	}{
+		{name: "full screen", lines: 30},
+		{name: "half-empty screen", lines: 6},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requireRestoredPreview(t, tt.lines)
+		})
+	}
+}
+
+func requireRestoredPreview(t *testing.T, lines int) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newPreviewWatchHarness(t, "tab-1")
+		p := h.tabs[0].focusedPane()
+
+		before := renderer.NewScreenWithHistory(80, 24, p.history.Limits())
+		for i := range lines {
+			before.Write(fmt.Appendf(nil, "line %d\r\n", i))
+		}
+		before.Write([]byte("$ "))
+		view := before.History().SnapshotView()
+		sealed := make([][]byte, view.ChunkCount())
+		for i := range sealed {
+			var err error
+			sealed[i], err = renderer.MarshalHistoryChunk(view.Chunk(i))
+			require.NoError(t, err)
+		}
+		tail, err := renderer.MarshalHistoryTail(view)
+		require.NoError(t, err)
+		transcript, err := before.RecoveryTranscriptSnapshot().Marshal()
+		require.NoError(t, err)
+		require.NoError(t, restorePaneTerminal(p, snapcodec.Pane{SealedChunks: sealed, Tail: tail, Transcript: transcript}))
+
+		// After the restart: the new shell prints its prompt.
+		writePreviewContent(t, p, "fresh")
+		got, err := h.d.captureRemotePreview(buildPreviewWatch(h.sess, "tab-1", protocol.RemotePreviewWatchMinInterval).Request)
+		require.NoError(t, err)
+		require.NoError(t, protocol.ValidateRemotePreview(got))
+		rows := make([]string, 0, got.Height)
+		for _, row := range got.FrameRows() {
+			rows = append(rows, strings.TrimRight(previewFrameText(protocol.RemotePreview{Cells: row}), " "))
+		}
+		want := []string{fmt.Sprintf("line %d", lines-3), fmt.Sprintf("line %d", lines-2), fmt.Sprintf("line %d", lines-1), "$", "fresh"}
+		require.Equal(t, want, rows)
+	})
+}
+
+// TestCaptureRemotePreviewCropsAndPadsHistoryRows pins history rows written
+// at another width: wider rows are cropped (a wide rune cut by the edge
+// becomes a blank) and narrower rows are padded, so the frame stays valid.
+func TestCaptureRemotePreviewCropsAndPadsHistoryRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newPreviewWatchHarness(t, "tab-1")
+		p := h.tabs[0].focusedPane()
+		wide := make([]vtcore.Cell, 0, 40)
+		for range 9 {
+			wide = append(wide, vtcore.Cell{Rune: 'w'})
+		}
+		// The wide rune starts on column 19 and its right half lands on 20,
+		// one past the 20-column preview.
+		for range 10 {
+			wide = append(wide, vtcore.Cell{Rune: 'w'})
+		}
+		wide = append(wide, vtcore.Cell{Rune: '界'}, vtcore.Cell{Continuation: true})
+		p.mu.Lock()
+		require.NoError(t, p.history.Append(wide, renderer.LineBound{End: len(wide)}))
+		require.NoError(t, p.history.Append([]vtcore.Cell{{Rune: 'n'}}, renderer.LineBound{End: 1}))
+		p.mu.Unlock()
+
+		got, err := h.d.captureRemotePreview(buildPreviewWatch(h.sess, "tab-1", protocol.RemotePreviewWatchMinInterval).Request)
+		require.NoError(t, err)
+		require.NoError(t, protocol.ValidateRemotePreview(got))
+		rows := make([]string, 0, got.Height)
+		for _, row := range got.FrameRows() {
+			rows = append(rows, strings.TrimRight(previewFrameText(protocol.RemotePreview{Cells: row}), " "))
+		}
+		require.Equal(t, []string{strings.Repeat("w", 19), "n"}, rows)
+	})
 }
