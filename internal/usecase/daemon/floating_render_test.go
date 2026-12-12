@@ -832,6 +832,19 @@ func benchmarkComposeCacheInput(state capturedRenderState) composeCacheInput {
 	return composeFrame(priming, composeCacheInput{}).cache
 }
 
+func BenchmarkComposeIdleBell(b *testing.B) {
+	state := benchmarkCapturedRenderState()
+	state.bars.status.tabs[0].attention = true
+	cache := composeFrame(state, composeCacheInput{}).cache
+	var spare composeCacheInput
+	b.ReportAllocs()
+	for b.Loop() {
+		state.bars.attentionFrame = (state.bars.attentionFrame + 1) % pulseFrameCount
+		composed := composeFrame(state, cache, spare)
+		spare, cache = cache, composed.cache
+	}
+}
+
 func BenchmarkComposeCapturedFrame(b *testing.B) {
 	state := benchmarkCapturedRenderState()
 	cache := benchmarkComposeCacheInput(state)

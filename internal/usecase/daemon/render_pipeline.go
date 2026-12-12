@@ -135,18 +135,9 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 		frame = renderer.NewFrame(width, frameHeight)
 	}
 	if in.frame.Width == width && in.frame.Height == frameHeight {
-		if state.overlays.copyMode != nil {
-			// A structural copy preserves page-local style IDs. Re-interning every
-			// cell costs more while scrolling. Copying into the spare page keeps
-			// committed state isolated from failed publications without a new page.
-			frame.CopyFrom(in.frame)
-		} else {
-			for y := 0; y < frame.Height; y++ {
-				for x := range frame.Width {
-					frame.Set(x, y, in.frame.Cell(x, y))
-				}
-			}
-		}
+		// Preserve page-local style IDs so even a bar-only animation tick
+		// doesn't have to decode and re-intern every unchanged pane cell.
+		frame.CopyFrom(in.frame)
 	}
 	styles := state.styles
 	if styles == (themeui.Styles{}) {
