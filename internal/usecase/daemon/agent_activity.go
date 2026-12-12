@@ -690,7 +690,15 @@ func (s *agentActivityScheduler) republish(tr *agentTabRecord) {
 	if s.indexStale {
 		s.refreshSessionIndex(tr.sess)
 	}
-	if after := tb.agentIndicator(); before != after {
+	// A second pane may finish while the same tab already shows Done.
+	newDone := false
+	for _, status := range tr.panes {
+		if status.done && status.doneGen == s.gen {
+			newDone = true
+			break
+		}
+	}
+	if after := tb.agentIndicator(); before != after || newDone {
 		if after == agentactivity.IndicatorDone || after == agentactivity.IndicatorBlocked {
 			d.pulseRestart.Store(true)
 		}
@@ -1243,9 +1251,18 @@ func (sess *session) agentAnimating(spinner, settled bool) bool {
 		if !spinner {
 			return false
 		}
-		for _, ac := range sess.snapshotAttachments() {
-			for _, tab := range sess.statusSegmentsWithAgents(ac, false, true).tabs {
-				if tab.activity == activityWorking {
+		sess.mu.Lock()
+		defer sess.mu.Unlock()
+		for _, ac := range sess.snapshotAttachmentsLocked() {
+			view, seen := ac.viewSnapshot(), ac.terminalFocus().MaySee()
+			for _, tb := range sess.tabs {
+				state := tb.agentState.Load()
+				if state == nil || !state.working {
+					continue
+				}
+				active := domain.TabStableID(tb.stableID) == view.tabID
+				bell := tb.attention && (!active || !seen || tb.attentionVisiblePaint)
+				if tabActivityWith(bell, state.indicator, state.working, active, seen && !state.doneHidden) == activityWorking {
 					return true
 				}
 			}

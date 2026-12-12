@@ -289,10 +289,12 @@ func TestNotificationPulseSettlesAndRestarts(t *testing.T) {
 				synctest.Wait()
 				require.False(t, d.animatorActive())
 				require.Equal(t, pulseFrameCount/2, d.attentionFrame())
-				if kind == "done" || kind == "blocked" {
+				if kind == "blocked" {
 					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle})
 					synctest.Wait()
-					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Blocked})
+				} else if kind == "done" {
+					seedAgentStatus(d, sess, tb, &pane{}, agentPaneStatus{state: agentactivity.Idle, done: true})
 				} else {
 					d.noteAttention(sess, tb)
 				}
