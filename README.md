@@ -38,7 +38,7 @@ Remote and hybrid need vev installed on the remote host. Use `vev host add --tra
 
 ```sh
 curl -fsSL https://git.bnema.dev/vev/raw/main/install.sh | sh
-# Arch Linux: yay -S vev-bin
+# Arch Linux: yay -S vev-bin (pre-built) or vev-git (built from source)
 # or: go install bnema.dev/vev@latest
 ```
 
