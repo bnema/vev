@@ -284,6 +284,29 @@ func TestStoreAckWithoutInFlightClaim(t *testing.T) {
 }
 
 // real I/O: reads and writes real files in temp directories.
+func TestStoreAckRejectsCrashedClaimItDidNotAdopt(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "vev")
+	crashed := New(dir)
+	require.NoError(t, crashed.Append(domain.Notification{Message: "left behind"}))
+	claimed, err := crashed.Claim()
+	require.NoError(t, err)
+	require.Len(t, claimed, 1)
+	// Releasing the claim lock simulates the kernel closing it when the daemon
+	// crashes, leaving the in-flight file without an owner.
+	crashed.releaseClaimLock()
+
+	require.ErrorIs(t, New(dir).Ack(), ErrNoClaimOwner)
+	_, err = os.Stat(filepath.Join(dir, inFlightFileName))
+	require.NoError(t, err, "a rejected Ack must keep the in-flight record")
+
+	// The record is still replayed by the next store that claims it.
+	replayed, err := New(dir).Claim()
+	require.NoError(t, err)
+	require.Equal(t, claimed, replayed)
+}
+
+// real I/O: reads and writes real files in temp directories.
 func TestStoreClaimMissingFileReturnsNil(t *testing.T) {
 	t.Parallel()
 
