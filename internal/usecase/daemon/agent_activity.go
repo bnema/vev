@@ -690,7 +690,10 @@ func (s *agentActivityScheduler) republish(tr *agentTabRecord) {
 	if s.indexStale {
 		s.refreshSessionIndex(tr.sess)
 	}
-	if before != tb.agentIndicator() {
+	if after := tb.agentIndicator(); before != after {
+		if after == agentactivity.IndicatorDone || after == agentactivity.IndicatorBlocked {
+			d.pulseRestart.Store(true)
+		}
 		d.pokeAttentionTicker()
 	}
 }
@@ -1233,20 +1236,25 @@ func (s *session) ackAgentDone(d *Daemon, tb *tab, ac *attachedClient, gen, visi
 	return true
 }
 
-// agentAnimating reports whether sess has a tab showing a pulsing Blocked
-// bell, a pulsing Done check to an attachment, or, with spinner set, a
-// Working spinner. A Done check lasts until it is viewed, so a session no
-// attachment displays keeps the animator parked.
+// After settlement, only a visible spinner needs another frame. Use the
+// same tab priority and visibility rules as the status bar.
 func (sess *session) agentAnimating(spinner, settled bool) bool {
+	if settled {
+		if !spinner {
+			return false
+		}
+		for _, ac := range sess.snapshotAttachments() {
+			for _, tab := range sess.statusSegmentsWithAgents(ac, false, true).tabs {
+				if tab.activity == activityWorking {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	for _, tb := range sess.tabs {
-		if settled {
-			if state := tb.agentState.Load(); spinner && state != nil && state.working && state.indicator != agentactivity.IndicatorBlocked {
-				return true
-			}
-			continue
-		}
 		switch tb.agentIndicator() {
 		case agentactivity.IndicatorBlocked:
 			return true

@@ -243,7 +243,7 @@ func TestAttentionAnimatorTicksForWorkingAgentAndParks(t *testing.T) {
 }
 
 func TestNotificationPulseSettlesAndRestarts(t *testing.T) {
-	for _, kind := range []string{"bell", "done", "blocked", "spinner"} {
+	for _, kind := range []string{"bell", "done", "blocked", "spinner", "masked"} {
 		t.Run(kind, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				d, sess, _, sends, releases := newManualTabSession(t, 2)
@@ -260,8 +260,11 @@ func TestNotificationPulseSettlesAndRestarts(t *testing.T) {
 					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
 				case "blocked":
 					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Blocked})
-				case "spinner":
+				case "spinner", "masked":
 					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Working})
+					if kind == "masked" {
+						d.noteAttention(sess, tb)
+					}
 				}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -282,7 +285,17 @@ func TestNotificationPulseSettlesAndRestarts(t *testing.T) {
 					return
 				}
 				require.Zero(t, bars.animTick)
-				d.noteAttention(sess, tb)
+				d.pokeAttentionTicker()
+				synctest.Wait()
+				require.False(t, d.animatorActive())
+				require.Equal(t, pulseFrameCount/2, d.attentionFrame())
+				if kind == "done" || kind == "blocked" {
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle})
+					synctest.Wait()
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+				} else {
+					d.noteAttention(sess, tb)
+				}
 				synctest.Wait()
 				timer.fire()
 				synctest.Wait()

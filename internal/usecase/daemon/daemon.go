@@ -157,6 +157,7 @@ type Daemon struct {
 	attnMu       sync.Mutex
 	animTick     uint64
 	pulseSettled bool
+	pulseRestart atomic.Bool
 	animWake     chan struct{}
 
 	// agents is the shared agent activity scheduler; see agent_activity.go.

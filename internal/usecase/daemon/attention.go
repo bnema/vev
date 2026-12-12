@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"bnema.dev/vev/internal/domain"
@@ -42,6 +43,7 @@ func (d *Daemon) noteAttention(sess *session, tb *tab) {
 	// The animator's first tick (<=120ms) delivers the repaint, and pulse
 	// frame 0 renders the bell as blank anyway, so nothing is visibly lost
 	// by not painting immediately.
+	d.pulseRestart.Store(true)
 	d.pokeAttentionTicker()
 }
 
@@ -347,6 +349,20 @@ func (s *session) anyAttention() bool {
 	return false
 }
 
+func raisesRouteBell(old, next protocol.RecentRouteSnapshot) bool {
+	for _, e := range next.Entries {
+		if !e.Attention {
+			continue
+		}
+		if !slices.ContainsFunc(old.Entries, func(prev protocol.RecentRouteEntry) bool {
+			return prev.Attention && prev.Key == e.Key && prev.AttentionSeq == e.AttentionSeq && prev.Target.LifecycleID == e.Target.LifecycleID
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Daemon) pokeAttentionTicker() {
 	if d == nil || d.animWake == nil {
 		return
@@ -359,19 +375,28 @@ func (d *Daemon) pokeAttentionTicker() {
 
 // attentionFrame returns the bell pulse frame derived from the animator tick.
 func (d *Daemon) attentionFrame() int {
-	return int(d.animationTick() % pulseFrameCount)
+	_, frame := d.animationSnapshot()
+	return frame
 }
 
 // animationTick returns the monotonic animator tick. The bell pulse uses it
 // modulo pulseFrameCount and the spinner modulo its frame count, so neither
 // wraps inside the other's cycle.
 func (d *Daemon) animationTick() uint64 {
+	tick, _ := d.animationSnapshot()
+	return tick
+}
+
+func (d *Daemon) animationSnapshot() (uint64, int) {
 	if d == nil {
-		return 0
+		return 0, 0
 	}
 	d.attnMu.Lock()
 	defer d.attnMu.Unlock()
-	return d.animTick
+	if d.pulseSettled {
+		return d.animTick, pulseFrameCount / 2
+	}
+	return d.animTick, int(d.animTick % pulseFrameCount)
 }
 
 // animationTargets says what a pulse tick must repaint. A pending bell may
@@ -387,9 +412,16 @@ type animationTargets struct {
 
 func (t animationTargets) active() bool { return t.all || len(t.sessions) > 0 }
 
-// animatorActive reports whether some displayed cell animates. A Done check
-// pulses until a paint acknowledges it.
-func (d *Daemon) animatorActive() bool { return d.animationTargets().active() }
+// animatorActive reports whether some displayed cell still animates.
+func (d *Daemon) animatorActive() bool {
+	d.attnMu.Lock()
+	settled := d.pulseSettled
+	d.attnMu.Unlock()
+	if settled {
+		return len(d.agentAnimatingSessions(true)) != 0
+	}
+	return d.animationTargets().active()
+}
 
 // animationTargets reads every session, attachment, and route snapshot, so
 // the animator computes it once per tick.
@@ -414,7 +446,7 @@ func (d *Daemon) agentAnimatingSessions(settled bool) []*session {
 	animating := d.agentAnimatingLifecycles(spinner, settled)
 	out := make([]*session, 0, len(sessions))
 	for _, sess := range sessions {
-		if sess.agentAnimating(spinner, settled) || sessionViewsLifecycle(sess, animating) {
+		if sess.agentAnimating(spinner, settled) || sessionViewsLifecycle(sess, animating, settled) {
 			out = append(out, sess)
 		}
 	}
@@ -447,11 +479,19 @@ func (d *Daemon) agentAnimatingLifecycles(spinner, settled bool) map[domain.Sess
 
 // sessionViewsLifecycle reports whether an attachment of sess lists one of
 // lifecycles in its bar.
-func sessionViewsLifecycle(sess *session, lifecycles map[domain.SessionLifecycleID]struct{}) bool {
+func sessionViewsLifecycle(sess *session, lifecycles map[domain.SessionLifecycleID]struct{}, settled bool) bool {
 	if len(lifecycles) == 0 {
 		return false
 	}
 	for _, ac := range sess.snapshotAttachments() {
+		if settled {
+			for _, e := range ac.routeSnapshotCopy().Entries {
+				if _, ok := lifecycles[e.Target.LifecycleID]; ok && e.Visited && !e.Attention {
+					return true
+				}
+			}
+			continue
+		}
 		if routeShowsLifecycle(ac, lifecycles) {
 			return true
 		}
@@ -472,11 +512,10 @@ func (d *Daemon) repaintAnimationTargets(targets animationTargets) {
 // attentionAnimator advances the pulse and spinner tick while some cell
 // animates and parks otherwise. It computes the animation targets once per
 // wake or tick and uses them both to repaint and to decide whether to park.
-// Open pickers are refreshed while a bell is pending and once more on the
-// wake or tick that finds the last bell cleared, so they drop its mark.
+// Picker marks refresh during the pulse and on changes after settlement.
 func (d *Daemon) attentionAnimator(ctx context.Context) {
 	// Notifications share a pulse phase. After two cycles, leave them at
-	// peak brightness and only schedule frames for working agents. A wake
+	// peak brightness and only schedule frames for working agents. A new alert
 	// starts a fresh burst without resetting the spinner's tick.
 	const burst = 2 * pulseFrameCount
 	frames := 0
@@ -486,7 +525,7 @@ func (d *Daemon) attentionAnimator(ctx context.Context) {
 	// next recomputes the targets and refreshes the pickers when a bell is
 	// or was pending.
 	next := func(wake bool) {
-		if wake {
+		if wake && d.pulseRestart.Swap(false) {
 			frames = 0
 		}
 		settled := frames >= burst
@@ -494,6 +533,9 @@ func (d *Daemon) attentionAnimator(ctx context.Context) {
 		d.pulseSettled = settled
 		d.attnMu.Unlock()
 		if settled {
+			if wake {
+				d.refreshClientPickers()
+			}
 			targets = animationTargets{sessions: d.agentAnimatingSessions(true)}
 			return
 		}
@@ -541,12 +583,12 @@ func (d *Daemon) attentionAnimator(ctx context.Context) {
 			frames++
 			previous := targets
 			next(false)
-			if frames == burst && targets.active() {
+			if frames == burst {
 				// Paint the final steady glyph even where no spinner remains.
 				d.repaintAnimationTargets(previous)
-			} else {
-				d.repaintAnimationTargets(targets)
+				continue
 			}
+			d.repaintAnimationTargets(targets)
 		}
 
 		if !targets.active() {

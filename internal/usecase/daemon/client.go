@@ -43,9 +43,8 @@
 // moveLifecycleMu, a session lock, or a pane lock. It is not an admission gate;
 // admission is the d.mu-guarded purgeAdmission* state.
 //
-// attnMu guards only the monotonic animation tick (animTick). It is
-// a leaf: animationTick, advanceAttentionFrame, and setAttentionFrame take it
-// for the read or write and call nothing while holding it.
+// attnMu guards the animation tick and pulse settlement. It is a leaf:
+// callers never acquire other locks while holding it.
 //
 // Agent activity (agent_activity.go) adds no lock. The scheduler goroutine
 // owns every pane and tab activity record and is the only writer of each

@@ -191,6 +191,9 @@ func (d *Daemon) handleActiveAttachmentClientMessage(capability attachmentCapabi
 	case protocol.ModifierState:
 		d.applyModifierStateForAttachment(effect, message)
 	case protocol.RecentRouteSnapshot:
+		if raisesRouteBell(effect.ac.routeSnapshotCopy(), message) {
+			d.pulseRestart.Store(true)
+		}
 		replayIdentity := effect.ac.setRouteSnapshot(message)
 		d.pokeAttentionTicker()
 		d.invalidateRender(effect.sess, effect.ac, false, "client_frame_routing.go:route-snapshot")
