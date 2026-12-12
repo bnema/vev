@@ -3,10 +3,16 @@
 Releases are cut by tagging: `git tag -s v0.X.Y -m v0.X.Y && git push origin v0.X.Y`.
 `origin` is ermite (git.bnema.dev). Its `release` workflow cross-compiles
 linux/amd64, linux/arm64 and darwin/arm64 (`CGO_ENABLED=0`), publishes the
-release on git.bnema.dev with `checksums.txt`, and pushes the `vev-bin`
-PKGBUILD to AUR (stable tags only: `skip_upload: auto` skips AUR for
-`-rc.*`/`-alpha.*` prerelease tags). The GitHub mirror receives the tag but
-publishes nothing.
+release on git.bnema.dev with `checksums.txt`, then its `aur` job publishes
+`vev-bin` and `vev-git` to the AUR. Prerelease tags (any tag with `-`, such as
+`-rc.1`) skip the AUR. The GitHub mirror receives the tag but publishes
+nothing.
+
+The `aur` job runs `packaging/aur/publish.sh` in an Arch container: it builds
+each package with `makepkg`, checks source checksums for every arch and that
+the packaged `vev --version` matches `pkgver`, then pushes the PKGBUILD and
+`.SRCINFO`. It needs the ermite secrets `AUR_SSH_PRIVATE_KEY`, `AUR_USERNAME`
+and `AUR_EMAIL`.
 
 ## Checklist
 
@@ -24,29 +30,26 @@ publishes nothing.
    rm -f "$installer"
    ```
    Confirm `vev --version` prints `vev 0.X.Y (commit ..., built ...)`.
-5. Stable tags only: confirm https://aur.archlinux.org/packages/vev-bin
-   picked up the new version.
+5. Stable tags only: confirm https://aur.archlinux.org/packages/vev-bin and
+   https://aur.archlinux.org/packages/vev-git picked up the new version.
 
 ## If the release publishes but AUR fails
 
 Do **not** delete or re-push the tag. The ermite release is the source of
-truth; only the PKGBUILD push failed (usually SSH/key, secret `AUR_KEY`). Fix
-the cause, then either:
+truth; only an `aur` matrix job failed (a build or version check, or the
+SSH push). Reproduce it locally without pushing:
 
-- Re-run the failed job (`ermite run rerun vev <n> --failed`), which
-  re-executes goreleaser idempotently for the same tag, or
-- For manual recovery, clone
-  `ssh://aur@aur.archlinux.org/vev-bin.git`, update its existing PKGBUILD for
-  the exact tag using that release's `checksums.txt`, and regenerate
-  `.SRCINFO` with `makepkg --printsrcinfo > .SRCINFO`. Review the diff, then
-  commit and push only the AUR repository.
+```sh
+DRY_RUN=1 packaging/aur/publish.sh vev-git packaging/aur/vev-git/PKGBUILD
+```
 
-## If AUR publishes but the release fails
+Fix the cause, then rerun the failed jobs (`ermite run rerun vev <n>
+--failed`). Publishing is idempotent: a package already up to date on the AUR
+is left alone.
 
-Do **not** delete or re-push the tag. Fix the workflow failure and rerun it
-(`ermite run rerun vev <n> --failed`); if necessary, repair the release with
-`ermite release upload vev v0.X.Y <files> --clobber`, then verify both
-publication targets before proceeding.
+The `aur` job only starts after the release succeeds. If the release fails,
+fix it and rerun; repair assets with
+`ermite release upload vev v0.X.Y <files> --clobber` if needed.
 
 ## Version stamping
 

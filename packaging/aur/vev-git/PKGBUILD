@@ -8,7 +8,6 @@ pkgdesc='Terminal multiplexer with a per-user daemon, server-side rendering, and
 arch=('x86_64' 'aarch64')
 url='https://git.bnema.dev/vev'
 license=('MIT')
-depends=('glibc')
 makedepends=('go>=2:1.27' 'git')
 provides=('vev')
 conflicts=('vev' 'vev-bin')

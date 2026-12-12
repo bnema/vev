@@ -42,9 +42,11 @@ jobs:
 
   # makepkg must run on Arch as a non-root user. publish.sh builds each
   # package, verifies every source checksum, then pushes it.
+  # Pre-releases (v0.12.0-rc.1) stay off the AUR: pacman sorts 0.12.0.rc.1
+  # after 0.12.0, so the final release would not look like an upgrade.
   aur:
     needs: release
-    if: github.server_url != 'https://github.com'
+    if: github.server_url != 'https://github.com' && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,10 +56,6 @@ jobs:
       fail-fast: false
       matrix:
         pkg: [vev-bin, vev-git]
-    # Pre-releases (v0.12.0-rc.1) stay off the AUR: pacman sorts 0.12.0.rc.1
-    # after 0.12.0, so the final release would not look like an upgrade.
-    env:
-      SKIP: ${{ contains(github.ref_name, '-') }}
     steps:
       - run: >-
           pacman -Syu --noconfirm --needed
@@ -65,7 +63,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - if: matrix.pkg == 'vev-bin' && env.SKIP != 'true'
+      - if: matrix.pkg == 'vev-bin'
         uses: actions/download-artifact@v8
         with:
           name: aur-bin
@@ -75,7 +73,6 @@ jobs:
           useradd -m builder
           echo 'builder ALL=(root) NOPASSWD: /usr/bin/pacman' >/etc/sudoers.d/builder
       - name: Build, verify and publish ${{ matrix.pkg }}
-        if: env.SKIP != 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           AUR_USERNAME: ${{ secrets.AUR_USERNAME }}

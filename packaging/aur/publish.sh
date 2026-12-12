@@ -11,6 +11,9 @@ set -euo pipefail
 CARCH=$(uname -m)
 
 pkgname=$1
+# Only the push needs the key: keep it out of makepkg, the PKGBUILD and vev.
+aur_key=${AUR_SSH_PRIVATE_KEY-}
+unset AUR_SSH_PRIVATE_KEY
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp "$2" "$work/PKGBUILD"
@@ -43,10 +46,11 @@ if [[ ${DRY_RUN:-} == 1 ]]; then
 	exit 0
 fi
 
+: "${aur_key:?AUR_SSH_PRIVATE_KEY is not set}" "${AUR_USERNAME:?}" "${AUR_EMAIL:?}"
 ssh_dir=$HOME/.ssh
 key=$ssh_dir/aur
 install -d -m 700 "$ssh_dir"
-(umask 077 && printf '%s\n' "$AUR_SSH_PRIVATE_KEY" >"$key")
+(umask 077 && printf '%s\n' "$aur_key" >"$key")
 # Pinned host key. Fingerprint SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4
 # is published on https://aur.archlinux.org.
 echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' >"$ssh_dir/known_hosts"
