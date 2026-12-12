@@ -12,7 +12,6 @@ import (
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
-	"bnema.dev/vev/internal/usecase/daemon"
 )
 
 // sandboxClockState is the shared state behind one newSandboxClockMock: time
@@ -155,6 +154,12 @@ func (s *lifecycleTimerState) fire() {
 	}
 }
 
+// lifecycleSnapshotShutdownTimeout is the snapshot shutdown budget the
+// lifecycle tests give the daemon (daemon.WithSnapshotShutdownTimeout). No
+// other daemon timer uses this duration, so newLifecycleShutdownClock can
+// recognise the shutdown deadline by its delay alone.
+const lifecycleSnapshotShutdownTimeout = 7*time.Second + 3*time.Millisecond
+
 // newLifecycleTimerMock is a manual ports.Timer that only accepts the shared
 // snapshot shutdown timeout.
 func newLifecycleTimerMock(t *testing.T) (*portsmocks.MockTimer, *lifecycleTimerState) {
@@ -163,8 +168,8 @@ func newLifecycleTimerMock(t *testing.T) (*portsmocks.MockTimer, *lifecycleTimer
 	timer := portsmocks.NewMockTimer(t)
 	timer.EXPECT().C().Return((<-chan time.Time)(state.ch)).Maybe()
 	timer.EXPECT().Reset(mock.Anything).RunAndReturn(func(delay time.Duration) bool {
-		if delay != daemon.SnapshotShutdownTimeout() {
-			t.Errorf("snapshot shutdown timer reset with delay %s, want %s", delay, daemon.SnapshotShutdownTimeout())
+		if delay != lifecycleSnapshotShutdownTimeout {
+			t.Errorf("snapshot shutdown timer reset with delay %s, want %s", delay, lifecycleSnapshotShutdownTimeout)
 		}
 		state.stopped.Store(false)
 		return false
@@ -187,7 +192,7 @@ func newLifecycleShutdownClock(t *testing.T) (*portsmocks.MockClock, *lifecycleS
 	clk := portsmocks.NewMockClock(t)
 	clk.EXPECT().Now().RunAndReturn(base.Now).Maybe()
 	clk.EXPECT().NewTimer(mock.Anything).RunAndReturn(func(delay time.Duration) ports.Timer {
-		if delay != daemon.SnapshotShutdownTimeout() {
+		if delay != lifecycleSnapshotShutdownTimeout {
 			return base.NewTimer(delay)
 		}
 		timer, timerState := newLifecycleTimerMock(t)

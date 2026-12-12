@@ -209,6 +209,8 @@ type Daemon struct {
 	notices               *noticeCenter
 	resumeParkGrace       time.Duration
 	suspendedSafetyExpiry time.Duration
+	// snapshotShutdownTimeout bounds each final-checkpoint and purge phase.
+	snapshotShutdownTimeout time.Duration
 	// tempDir overrides os.TempDir() for clipboard-image-transfer writes
 	// (see clipboard.go); empty means use os.TempDir().
 	tempDir string
@@ -593,6 +595,17 @@ func WithSuspendedSafetyExpiry(expiry time.Duration) Option {
 	}
 }
 
+// WithSnapshotShutdownTimeout overrides the budget of each final-checkpoint
+// and purge phase. Non-positive durations keep the default. Tests set a
+// distinct duration to recognise this timer among the daemon's others.
+func WithSnapshotShutdownTimeout(timeout time.Duration) Option {
+	return func(d *Daemon) {
+		if timeout > 0 {
+			d.snapshotShutdownTimeout = timeout
+		}
+	}
+}
+
 // WithConfig applies the initial user configuration.
 func WithConfig(cfg domain.Config) Option {
 	return func(d *Daemon) {
@@ -689,9 +702,10 @@ func New(ptys ports.PTYFactory, clock ports.Clock, log *slog.Logger, opts ...Opt
 			admitted: make(map[*snapshotCapture]struct{}),
 			wake:     make(chan struct{}, 1),
 		},
-		notices:               newNoticeCenter(),
-		resumeParkGrace:       defaultResumeParkGrace,
-		suspendedSafetyExpiry: defaultSuspendedSafetyExpiry,
+		notices:                 newNoticeCenter(),
+		resumeParkGrace:         defaultResumeParkGrace,
+		suspendedSafetyExpiry:   defaultSuspendedSafetyExpiry,
+		snapshotShutdownTimeout: snapshotFinalFlushTimeout,
 		barScripts: &barScriptState{
 			cfg:         barConfigFromDomain(domain.Defaults().Bar),
 			outputs:     make(map[domain.SessionID]barScriptOutputs),
@@ -820,7 +834,7 @@ func (d *Daemon) Serve(ctx context.Context, l ports.ServerListener) error {
 	// interval at either stage would make shutdown exceed its documented bound.
 	var snapshotDeadline *snapshotShutdownDeadline
 	if d.snapsEnabled {
-		snapshotDeadline = newSnapshotShutdownDeadline(d.clock)
+		snapshotDeadline = d.newSnapshotShutdownDeadline()
 		defer snapshotDeadline.stop()
 	}
 	d.terminateAllForShutdown(protocol.ReasonServerShutdown, snapshotDeadline)
@@ -957,9 +971,19 @@ type snapshotShutdownDeadline struct {
 	stopOnce sync.Once
 }
 
-func newSnapshotShutdownDeadline(clock ports.Clock) *snapshotShutdownDeadline {
+// snapshotShutdownBudget is the budget of one final-checkpoint or purge phase.
+// A Daemon built without New keeps the default rather than a zero budget.
+func (d *Daemon) snapshotShutdownBudget() time.Duration {
+	if d.snapshotShutdownTimeout > 0 {
+		return d.snapshotShutdownTimeout
+	}
+	return snapshotFinalFlushTimeout
+}
+
+// newSnapshotShutdownDeadline arms one shutdown budget on the daemon clock.
+func (d *Daemon) newSnapshotShutdownDeadline() *snapshotShutdownDeadline {
 	deadline := &snapshotShutdownDeadline{done: make(chan struct{}), stopCh: make(chan struct{}), finished: make(chan struct{})}
-	timer := clock.NewTimer(snapshotFinalFlushTimeout)
+	timer := d.clock.NewTimer(d.snapshotShutdownBudget())
 	go func() {
 		defer close(deadline.finished)
 		select {

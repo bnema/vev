@@ -1434,7 +1434,7 @@ func TestTerminateAllForShutdownReportsDeadlineSkippedSession(t *testing.T) {
 		d.sessions[live.id] = live
 		occupySessionTeardown(live)
 
-		deadline := newSnapshotShutdownDeadline(clock)
+		deadline := d.newSnapshotShutdownDeadline()
 		defer deadline.stop()
 		timer := requireReceived(t, clockTimers, "shutdown deadline did not arm")
 		timer.ch <- time.Now()

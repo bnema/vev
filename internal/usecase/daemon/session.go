@@ -1346,7 +1346,7 @@ func (d *Daemon) finishSnapshotPurge(ctx context.Context, name string, incarnati
 	if ctx == nil {
 		ctx = d.serveCtx
 	}
-	purgeCtx, cancel := context.WithTimeout(ctx, snapshotFinalFlushTimeout)
+	purgeCtx, cancel := context.WithTimeout(ctx, d.snapshotShutdownBudget())
 	defer cancel()
 	return d.recovery.DeleteExact(purgeCtx, name, incarnation, createdAt)
 }

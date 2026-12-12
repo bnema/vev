@@ -118,7 +118,7 @@ func (d *Daemon) waitForSnapshotGeneration(sess *session, generation uint64) boo
 	if d == nil || sess == nil || generation == 0 {
 		return true
 	}
-	deadline := newSnapshotShutdownDeadline(d.clock)
+	deadline := d.newSnapshotShutdownDeadline()
 	defer deadline.stop()
 	return d.waitForSnapshotGenerationWithDeadline(sess, generation, deadline)
 }

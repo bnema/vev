@@ -1119,6 +1119,7 @@ func TestLifecycleOwnershipOutlivesMaintenanceWriter(t *testing.T) {
 				pty.NewFactory(),
 				shutdownClock,
 				discardLog(),
+				daemon.WithSnapshotShutdownTimeout(lifecycleSnapshotShutdownTimeout),
 				daemon.WithSnapshotRepository(repository),
 				daemon.WithRecoveryCoordinator(recovery.NewCoordinator(catalogue, maintenanceRepository, nil)),
 				daemon.WithSnapshotGarbageCollection(),
@@ -1243,6 +1244,7 @@ func TestLifecycleOwnershipOutlivesRestorationWriter(t *testing.T) {
 				pty.NewFactory(),
 				shutdownClock,
 				discardLog(),
+				daemon.WithSnapshotShutdownTimeout(lifecycleSnapshotShutdownTimeout),
 				daemon.WithShell("/bin/cat", nil),
 				daemon.WithCatalogue(opened.Catalogue, opened.Records),
 				daemon.WithSnapshotRepository(blocking),
@@ -1368,6 +1370,7 @@ func runBlockedSnapshotWriterShutdown(t *testing.T) blockedSnapshotWriterShutdow
 				pty.NewFactory(),
 				shutdownClock,
 				discardLog(),
+				daemon.WithSnapshotShutdownTimeout(lifecycleSnapshotShutdownTimeout),
 				daemon.WithShell("/bin/cat", nil),
 				daemon.WithSnapshotRepository(repository),
 			)

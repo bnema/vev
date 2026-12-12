@@ -312,7 +312,7 @@ func (d *Daemon) purgeAllSessions(reason uint8) purgeResult {
 
 	// One deadline bounds the drain of every admitted transition. It is stopped
 	// before the destructive phase so teardown spends a fresh budget.
-	admissionDeadline := newSnapshotShutdownDeadline(d.clock)
+	admissionDeadline := d.newSnapshotShutdownDeadline()
 	defer admissionDeadline.stop()
 
 	ctx := d.serveCtx
@@ -386,7 +386,7 @@ func (d *Daemon) purgeAllSessions(reason uint8) purgeResult {
 	// every record the sweep did not finish is still stopped/broken authority and
 	// is reported as a typed failure, and admission is released promptly.
 	if len(inactive) > 0 {
-		stoppedDeadline := newSnapshotShutdownDeadline(d.clock)
+		stoppedDeadline := d.newSnapshotShutdownDeadline()
 		defer stoppedDeadline.stop()
 		stoppedCtx, cancelStopped := snapshotStopContext(stoppedDeadline)
 		defer cancelStopped()
@@ -400,7 +400,7 @@ func (d *Daemon) purgeAllSessions(reason uint8) purgeResult {
 	// The live phase gets its own bounded budget, armed here so neither the
 	// admission drain nor the stopped-record purge consumes it. It is shared by
 	// every live unit.
-	destructiveDeadline := newSnapshotShutdownDeadline(d.clock)
+	destructiveDeadline := d.newSnapshotShutdownDeadline()
 	defer destructiveDeadline.stop()
 	for _, sess := range live {
 		if d.purgeSupersededForShutdown() {

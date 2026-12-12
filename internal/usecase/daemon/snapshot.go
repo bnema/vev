@@ -101,6 +101,3 @@ const (
 	snapshotInterval          = 2 * time.Minute
 	snapshotFinalFlushTimeout = time.Second
 )
-
-// SnapshotShutdownTimeout reports the shared final-checkpoint shutdown budget.
-func SnapshotShutdownTimeout() time.Duration { return snapshotFinalFlushTimeout }
