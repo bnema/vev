@@ -29,9 +29,12 @@ import (
 )
 
 const (
-	brokerTestEndpoint    = "offline@daemon:2222"
-	brokerTestIdentity    = "offline-daemon"
-	brokerTestWait        = 5 * time.Second
+	brokerTestEndpoint = "offline@daemon:2222"
+	brokerTestIdentity = "offline-daemon"
+	// brokerTestWait bounds waits for an event that must happen. It only costs
+	// time when a test fails, so it is sized for a loaded race-enabled CI
+	// runner: at 5s a pooled carriage handshake could miss it there.
+	brokerTestWait        = 30 * time.Second
 	brokerTestIdleAdvance = brokerconfig.MaxIdleGrace
 )
 
