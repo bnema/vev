@@ -253,6 +253,37 @@ func TestStoreClaimOwnershipPreventsLiveReplayOrAck(t *testing.T) {
 }
 
 // real I/O: reads and writes real files in temp directories.
+func TestStoreAckWithoutInFlightClaim(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		claim bool
+	}{
+		{name: "after an empty claim", claim: true},
+		{name: "without a claim", claim: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := New(filepath.Join(t.TempDir(), "vev"))
+			if tt.claim {
+				claimed, err := store.Claim()
+				require.NoError(t, err)
+				require.Empty(t, claimed)
+			}
+			require.NoError(t, store.Ack())
+
+			// The store stays usable: a later notice is claimed normally.
+			require.NoError(t, store.Append(domain.Notification{Message: "later"}))
+			claimed, err := store.Claim()
+			require.NoError(t, err)
+			require.Len(t, claimed, 1)
+			require.NoError(t, store.Ack())
+		})
+	}
+}
+
+// real I/O: reads and writes real files in temp directories.
 func TestStoreClaimMissingFileReturnsNil(t *testing.T) {
 	t.Parallel()
 

@@ -54,7 +54,7 @@ var (
 	// its notices.
 	ErrClaimInProgress = errors.New("pending notice claim in progress")
 	// ErrNoClaimOwner means Ack was called by a Store that did not make the
-	// current claim.
+	// current in-flight claim.
 	ErrNoClaimOwner = errors.New("pending notice claim is not owned by this store")
 )
 
@@ -321,13 +321,18 @@ func appendNoticeFragment(line, fragment []byte) ([]byte, bool) {
 }
 
 // Ack permanently removes this Store's in-flight claim. It is only called once
-// the daemon has recorded and queued every claimed notice.
+// the daemon has recorded and queued every claimed notice. When Claim found
+// nothing, there is no in-flight record and Ack is a no-op; an in-flight record
+// this Store does not own is still rejected with ErrNoClaimOwner.
 func (s *Store) Ack() error {
-	if !s.ownsClaim() {
-		return ErrNoClaimOwner
-	}
 	return s.withLock(func() error {
 		if !s.ownsClaim() {
+			if _, err := os.Stat(s.inFlightPath()); err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					return nil
+				}
+				return fmt.Errorf("stat in-flight notices: %w", err)
+			}
 			return ErrNoClaimOwner
 		}
 		// Ack is terminal for this Store's claim even when removing or syncing

@@ -10,6 +10,7 @@ type NoticeStore interface {
 	// acknowledge it. The claim remains recoverable after the claimant process
 	// crashes, until its owning store calls Ack.
 	Claim() ([]domain.Notification, error)
-	// Ack permanently removes the notices returned by this store's claim.
+	// Ack permanently removes the notices returned by this store's claim. It is
+	// a no-op when no claim is in flight, such as after Claim found nothing.
 	Ack() error
 }
