@@ -154,9 +154,10 @@ type Daemon struct {
 	// mu; see graphicsNamespacePool.
 	graphics graphicsNamespacePool
 
-	attnMu   sync.Mutex
-	animTick uint64
-	animWake chan struct{}
+	attnMu       sync.Mutex
+	animTick     uint64
+	pulseSettled bool
+	animWake     chan struct{}
 
 	// agents is the shared agent activity scheduler; see agent_activity.go.
 	agents *agentActivityScheduler

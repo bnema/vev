@@ -1237,10 +1237,16 @@ func (s *session) ackAgentDone(d *Daemon, tb *tab, ac *attachedClient, gen, visi
 // bell, a pulsing Done check to an attachment, or, with spinner set, a
 // Working spinner. A Done check lasts until it is viewed, so a session no
 // attachment displays keeps the animator parked.
-func (sess *session) agentAnimating(spinner bool) bool {
+func (sess *session) agentAnimating(spinner, settled bool) bool {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	for _, tb := range sess.tabs {
+		if settled {
+			if state := tb.agentState.Load(); spinner && state != nil && state.working && state.indicator != agentactivity.IndicatorBlocked {
+				return true
+			}
+			continue
+		}
 		switch tb.agentIndicator() {
 		case agentactivity.IndicatorBlocked:
 			return true

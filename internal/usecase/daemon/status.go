@@ -552,9 +552,13 @@ func (d *Daemon) fillBarAnimation(state *barState, ac *attachedClient) {
 		state.glyphs = ui.NerdGlyphs()
 		return
 	}
-	tick := d.animationTick()
-	state.animTick = tick
-	state.attentionFrame = int(tick % pulseFrameCount)
+	d.attnMu.Lock()
+	state.animTick = d.animTick
+	state.attentionFrame = int(d.animTick % pulseFrameCount)
+	if d.pulseSettled {
+		state.attentionFrame = pulseFrameCount / 2
+	}
+	d.attnMu.Unlock()
 	state.glyphs = d.glyphsFor(ac)
 	state.spinner = d.spinnerFrames(state.glyphs)
 }

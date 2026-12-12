@@ -242,6 +242,56 @@ func TestAttentionAnimatorTicksForWorkingAgentAndParks(t *testing.T) {
 	})
 }
 
+func TestNotificationPulseSettlesAndRestarts(t *testing.T) {
+	for _, kind := range []string{"bell", "done", "blocked", "spinner"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d, sess, _, sends, releases := newManualTabSession(t, 2)
+				defer releases[0]()
+				defer releases[1]()
+				clk, timers := newSignalClock(t, 8)
+				d.clock = clk
+				selectTestAttachmentTab(sess, 0)
+				tb := sess.tabs[1]
+				switch kind {
+				case "bell":
+					d.noteAttention(sess, tb)
+				case "done":
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+				case "blocked":
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Blocked})
+				case "spinner":
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Working})
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				go d.attentionAnimator(ctx)
+				timer := requireReceived(t, timers, "missing initial timer")
+				synctest.Wait()
+				for range 2 * pulseFrameCount {
+					timer.fire()
+					synctest.Wait()
+					_ = drainAllFrames(sends)
+				}
+				bars := d.barStateFor(sess, "")
+				require.Equal(t, pulseFrameCount/2, bars.attentionFrame)
+				if kind == "spinner" {
+					timer.fire()
+					synctest.Wait()
+					require.Greater(t, d.animationTick(), bars.animTick)
+					return
+				}
+				require.Zero(t, bars.animTick)
+				d.noteAttention(sess, tb)
+				synctest.Wait()
+				timer.fire()
+				synctest.Wait()
+				require.Equal(t, 1, d.barStateFor(sess, "").attentionFrame)
+			})
+		})
+	}
+}
+
 func TestAttentionAnimatorPulsesDoneUntilAcknowledged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d, sess, ac, sends, releases := newManualTabSession(t, 2)

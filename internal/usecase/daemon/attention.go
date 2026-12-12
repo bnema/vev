@@ -397,12 +397,12 @@ func (d *Daemon) animationTargets() animationTargets {
 	if d.anyAttention() {
 		return animationTargets{all: true}
 	}
-	return animationTargets{sessions: d.agentAnimatingSessions()}
+	return animationTargets{sessions: d.agentAnimatingSessions(false)}
 }
 
 // agentAnimatingSessions lists the sessions with an animating agent tab and
 // the sessions with an attachment whose bar lists an animating session.
-func (d *Daemon) agentAnimatingSessions() []*session {
+func (d *Daemon) agentAnimatingSessions(settled bool) []*session {
 	cfg := d.currentRuntimeConfig().agents
 	if !cfg.Activity {
 		return nil
@@ -411,10 +411,10 @@ func (d *Daemon) agentAnimatingSessions() []*session {
 	d.mu.Lock()
 	sessions := sessionsSnapshot(d.sessions)
 	d.mu.Unlock()
-	animating := d.agentAnimatingLifecycles(spinner)
+	animating := d.agentAnimatingLifecycles(spinner, settled)
 	out := make([]*session, 0, len(sessions))
 	for _, sess := range sessions {
-		if sess.agentAnimating(spinner) || sessionViewsLifecycle(sess, animating) {
+		if sess.agentAnimating(spinner, settled) || sessionViewsLifecycle(sess, animating) {
 			out = append(out, sess)
 		}
 	}
@@ -424,7 +424,7 @@ func (d *Daemon) agentAnimatingSessions() []*session {
 // agentAnimatingLifecycles returns the lifecycles whose session entry
 // animates: a Blocked bell, a Done check, or a Working spinner when spinner
 // is set.
-func (d *Daemon) agentAnimatingLifecycles(spinner bool) map[domain.SessionLifecycleID]struct{} {
+func (d *Daemon) agentAnimatingLifecycles(spinner, settled bool) map[domain.SessionLifecycleID]struct{} {
 	if d.agents == nil {
 		return nil
 	}
@@ -434,7 +434,7 @@ func (d *Daemon) agentAnimatingLifecycles(spinner bool) map[domain.SessionLifecy
 	}
 	var out map[domain.SessionLifecycleID]struct{}
 	for lifecycle, indicator := range *p {
-		if indicator == agentactivity.IndicatorBlocked || indicator == agentactivity.IndicatorDone ||
+		if (!settled && (indicator == agentactivity.IndicatorBlocked || indicator == agentactivity.IndicatorDone)) ||
 			(spinner && indicator == agentactivity.IndicatorWorking) {
 			if out == nil {
 				out = make(map[domain.SessionLifecycleID]struct{})
@@ -475,12 +475,28 @@ func (d *Daemon) repaintAnimationTargets(targets animationTargets) {
 // Open pickers are refreshed while a bell is pending and once more on the
 // wake or tick that finds the last bell cleared, so they drop its mark.
 func (d *Daemon) attentionAnimator(ctx context.Context) {
+	// Notifications share a pulse phase. After two cycles, leave them at
+	// peak brightness and only schedule frames for working agents. A wake
+	// starts a fresh burst without resetting the spinner's tick.
+	const burst = 2 * pulseFrameCount
+	frames := 0
 	var timer ports.Timer
 	targets := d.animationTargets()
 	prevAll := targets.all
 	// next recomputes the targets and refreshes the pickers when a bell is
 	// or was pending.
-	next := func() {
+	next := func(wake bool) {
+		if wake {
+			frames = 0
+		}
+		settled := frames >= burst
+		d.attnMu.Lock()
+		d.pulseSettled = settled
+		d.attnMu.Unlock()
+		if settled {
+			targets = animationTargets{sessions: d.agentAnimatingSessions(true)}
+			return
+		}
 		targets = d.animationTargets()
 		if targets.all || prevAll {
 			d.refreshClientPickers()
@@ -495,7 +511,7 @@ func (d *Daemon) attentionAnimator(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-d.animWake:
-				next()
+				next(true)
 				continue
 			}
 		}
@@ -519,13 +535,18 @@ func (d *Daemon) attentionAnimator(ctx context.Context) {
 				default:
 				}
 			}
-			next()
+			next(true)
 		case <-timer.C():
 			d.advanceAttentionFrame()
-			// Picker marks are static except the pulsing bell: an agent's
-			// label change arrives through refreshAgentPickers.
-			next()
-			d.repaintAnimationTargets(targets)
+			frames++
+			previous := targets
+			next(false)
+			if frames == burst && targets.active() {
+				// Paint the final steady glyph even where no spinner remains.
+				d.repaintAnimationTargets(previous)
+			} else {
+				d.repaintAnimationTargets(targets)
+			}
 		}
 
 		if !targets.active() {

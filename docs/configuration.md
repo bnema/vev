@@ -155,9 +155,9 @@ With `agents.activity = on` (default), vev detects agent CLIs running in a pane 
 
 | State | Cell |
 |---|---|
-| Waiting for you (permission or question) | pulsing bell while it lasts; the bell is raised once per prompt |
+| Waiting for you (permission or question) | bell while it lasts; the bell is raised once per prompt |
 | Working | spinner |
-| Finished a turn you have not seen | pulsing green bell-check, until a focused client draws the agent's pane |
+| Finished a turn you have not seen | green bell-check until a focused client draws the agent's pane |
 | Idle | nothing |
 
 - The cell shows one state, by priority: a bell or a waiting agent, then a finished agent, then a working agent. A tab with several agent panes and a session entry with several agent tabs follow the same order, so a finished agent shows even while another one works. The tab you are viewing does not show a finished agent it draws: it shows the spinner while another of its agents works, and nothing otherwise. A finished agent in a hidden floating pane or a collapsed stack member shows until the pane is drawn.
@@ -204,7 +204,7 @@ Alt+M jumps to the oldest marked tab, then cycles across this daemon's sessions,
 
 - `auto` (default) uses `ascii` on the Linux console and other limited terminals (`TERM` of `linux`, `ansi`, `cons25`, `dumb`, `vt` followed by a digit such as `vt100`, or a monochrome name) and `nerd` everywhere else.
 - Each client resolves its own set from its `TERM`, so a console client and a desktop client attached to the same session each see glyphs their terminal can draw.
-- The bell and the Done glyph pulse on every set; on `ascii` they blink on and off.
+- Bells and Done checks pulse together for two cycles (7.2 seconds) on a quiet desktop, then stay visible without redrawing. New notifications restart the pulse. On `ascii` the pulse blinks on and off.
 
 ## Ephemeral sessions
 

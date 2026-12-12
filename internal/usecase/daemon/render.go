@@ -427,6 +427,7 @@ func (d *Daemon) paintLocked(entry *session, ac *attachedClient, tb *tab, reset 
 		}
 		ac.afterFrame.runReady()
 		if repaintAttachedClients {
+			d.pokeAttentionTicker()
 			d.repaintAllAttachedClients()
 		}
 	}
