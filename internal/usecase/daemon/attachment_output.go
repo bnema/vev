@@ -224,7 +224,7 @@ func (o *attachmentOutput) prepareFrame(d *Daemon, state *capturedRenderState, f
 	ansi.context = &context
 	ansi.viewRevision = state.view.revision
 	cursor := o.prepareCursorTail(desired, len(ansi.data) > 0)
-	graphicsReset := reset || o.forceSnapshot || !o.initialized
+	graphicsReset := ansi.graphicsReset
 	// Images share the frame's data limit. The unacknowledged byte window gates
 	// the next frame rather than this one: an upload must fit one frame, so
 	// clamping it here would drop large images and their deletes outright.
@@ -347,24 +347,29 @@ type preparedOutput struct {
 	context              *protocol.ViewContext
 	// boundary is the exact accepted semantic publication, not mutable stream
 	// state that a concurrent view rebase could replace before receipt send.
-	boundary  protocol.UIReceipt
-	size      domain.Size
-	data      []byte
-	reset     bool
-	attempted bool
-	sent      bool
+	boundary protocol.UIReceipt
+	size     domain.Size
+	data     []byte
+	reset    bool
+	// graphicsReset is read under the view lock with the rest of the
+	// transaction: a concurrent view rebase writes forceSnapshot there. Unlike
+	// reset it leaves out !initialized: a first frame repaints the text in full
+	// but resets graphics only when a rebase or a failed send asked for it.
+	graphicsReset bool
+	attempted     bool
+	sent          bool
 }
 
-func (s *attachmentOutput) prepare(frame renderer.Frame, damage []renderer.Damage, reset bool) (*preparedOutput, error) {
+func (s *attachmentOutput) prepare(frame renderer.Frame, damage []renderer.Damage, requested bool) (*preparedOutput, error) {
 	s.lockView()
 	defer s.unlockView()
 	if s.epoch == 0 {
 		s.epoch = 1
 	}
-	if reset && s.initialized {
+	if requested && s.initialized {
 		s.rebaseLocked()
 	}
-	reset = reset || s.forceSnapshot || !s.initialized
+	reset := requested || s.forceSnapshot || !s.initialized
 	if s.next == ^uint64(0) {
 		return nil, errors.New("output state number exhausted")
 	}
@@ -386,6 +391,7 @@ func (s *attachmentOutput) prepare(frame renderer.Frame, damage []renderer.Damag
 		size:                 domain.Size{Cols: frame.Width, Rows: frame.Height},
 		data:                 draw.Bytes(),
 		reset:                reset,
+		graphicsReset:        requested || s.forceSnapshot,
 	}, nil
 }
 

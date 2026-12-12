@@ -583,6 +583,80 @@ func TestAttachmentOutputByteWindow(t *testing.T) {
 	}
 }
 
+// TestAttachmentOutputPrepareFrameRacesViewRebase proves a paint transaction
+// reads the output reset state under the view lock: a view publication rebases
+// the stream (writing forceSnapshot) without holding sendMu, concurrently with
+// prepareFrame. Run with -race.
+func TestAttachmentOutputPrepareFrameRacesViewRebase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		output := newOutputStateStream()
+		ac := &attachedClient{output: output}
+		output.attachment = ac
+		state := &capturedRenderState{view: attachmentView{tabID: "tab-1"}}
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for revision := range uint64(50) {
+				ac.publishView(attachmentView{tabID: "tab-1", revision: revision + 1})
+			}
+		}()
+		for range 50 {
+			prepared, err := output.prepareFrame(nil, state, renderer.NewFrame(1, 1), []renderer.Damage{renderer.FullRedraw()}, false, cursorOut{})
+			require.NoError(t, err)
+			prepared.abort()
+		}
+		<-done
+	})
+}
+
+// TestAttachmentOutputPrepareFrameGraphicsReset pins when a paint transaction
+// resets graphics: after a view rebase or a failed send, never merely because
+// the stream has not painted yet.
+func TestAttachmentOutputPrepareFrameGraphicsReset(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, output *attachmentOutput, ac *attachedClient)
+		want  bool
+	}{
+		{name: "first frame", setup: func(*testing.T, *attachmentOutput, *attachedClient) {}, want: false},
+		{name: "after view rebase", setup: func(_ *testing.T, output *attachmentOutput, ac *attachedClient) {
+			ac.publishView(attachmentView{tabID: "tab-1", revision: 1})
+		}, want: true},
+		{name: "after failed send", setup: func(t *testing.T, output *attachmentOutput, _ *attachedClient) {
+			frame := renderer.NewFrame(1, 1)
+			fillOutputStateRows(frame, []string{"x"})
+			prepared, err := output.prepareFrame(nil, graphicsResetTestState(), frame, []renderer.Damage{renderer.FullRedraw()}, false, cursorOut{})
+			require.NoError(t, err)
+			sendErr := errors.New("send failed")
+			require.ErrorIs(t, prepared.send(0, outputFrameSender(func(wire.Envelope) error { return sendErr })), sendErr)
+		}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output := newOutputStateStream()
+			ac := &attachedClient{output: output}
+			output.attachment = ac
+			tt.setup(t, output, ac)
+
+			prepared, err := output.prepareFrame(nil, graphicsResetTestState(), renderer.NewFrame(1, 1), []renderer.Damage{renderer.FullRedraw()}, false, cursorOut{})
+			require.NoError(t, err)
+			require.Equal(t, tt.want, prepared.ansi.graphicsReset)
+		})
+	}
+}
+
+func graphicsResetTestState() *capturedRenderState {
+	return &capturedRenderState{
+		route: protocol.CommittedRouteIdentity{Target: protocol.ExactSessionTarget{LifecycleID: domain.SessionLifecycleID{1}, SessionName: "work"}},
+		view:  attachmentView{tabID: "tab-1"},
+		panes: []capturedPaneRenderState{{
+			stableID: "pane-1", focused: true,
+			placement: layout.Placement{Content: domain.Rect{Width: 1, Height: 1}},
+		}},
+	}
+}
+
 // TestAttachmentOutputFullByteWindowKeepsImages proves the byte window gates
 // when a frame goes out, never what it carries: an upload must fit one frame,
 // so trimming images to the remaining byte budget would drop them for good.
