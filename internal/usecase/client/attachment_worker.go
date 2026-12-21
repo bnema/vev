@@ -77,9 +77,9 @@ func (t AttachmentToken) String() string {
 	return fmt.Sprintf("gen=%d attempt=%d", t.Generation, t.Attempt)
 }
 
-// AttachmentEventKind classifies one worker's terminal outcome. Every kind
-// returns the client to the picker: a worker event never terminates the process
-// by itself. Only the supervisor's own state machine decides that.
+// AttachmentEventKind classifies one worker's terminal outcome. A
+// worker event never terminates the process or picks the next destination by
+// itself. Only the supervisor's own state machine decides that.
 type AttachmentEventKind uint8
 
 const (

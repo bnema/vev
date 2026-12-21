@@ -132,10 +132,7 @@ func (s *Supervisor) resolveDaemonNavigation(service ports.BrokerNavigator, toke
 		if !ok || routed.host {
 			return fail(protocol.RouteFailureStaleSelection)
 		}
-		target, err := s.resolveRouteSelection(service, pickerSelectionRef{
-			kind: pickerSelectionExact, local: routed.authority.local, endpoint: routed.authority.endpoint,
-			lifecycle: routed.target.LifecycleID, name: routed.target.SessionName,
-		})
+		target, err := s.resolveRouteSelection(service, exactRouteSelection(routed))
 		if err != nil {
 			return fail(routeNavigationFailureCode(err))
 		}
@@ -189,6 +186,31 @@ func (s *Supervisor) resolveServingHandoff(service ports.BrokerNavigator, reques
 		return pickerAttachmentTarget{}, false
 	}
 	return pickerAttachmentTarget{request: next, tab: attachmentTab{preferred: handoff.PreferredTabID}}, true
+}
+
+// returnToPrevious resolves where the client goes once the session ended on
+// authority is gone: the most recently visited session that can still be
+// opened, like the back-session command. It reports false when there is none,
+// which leaves the picker.
+func (s *Supervisor) returnToPrevious(service ports.BrokerNavigator, authority routeAuthority, ended protocol.ExactSessionTarget) (pickerAttachmentTarget, bool) {
+	id := routeID{authority: authority, lifecycle: ended.LifecycleID}
+	for _, routed := range s.nav.visitedExcept(id, service.Snapshot()) {
+		target, err := s.resolveRouteSelection(service, exactRouteSelection(routed))
+		if err != nil {
+			s.logger.Debug("client_return_skipped", "session", routed.target.SessionName, "endpoint", routed.authority.endpoint, "error", err)
+			continue
+		}
+		target.returning = true
+		return target, true
+	}
+	return pickerAttachmentTarget{}, false
+}
+
+func exactRouteSelection(routed routeLedgerTarget) pickerSelectionRef {
+	return pickerSelectionRef{
+		kind: pickerSelectionExact, local: routed.authority.local, endpoint: routed.authority.endpoint,
+		lifecycle: routed.target.LifecycleID, name: routed.target.SessionName,
+	}
 }
 
 // resolveRouteSelection resolves one route through the same catalogue rules

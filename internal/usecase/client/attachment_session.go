@@ -302,6 +302,9 @@ func (w *sessionAttachmentWorker) noteCommitted(fg AttachmentForeground, view pr
 var (
 	errDetachToPicker = errors.New("client: detach to picker")
 	errDetachAndExit  = errors.New("client: detach and exit")
+	// errSessionGone marks the orderly end of an attachment whose session was
+	// removed: its last shell exited, or it was killed.
+	errSessionGone = errors.New("client: session gone")
 )
 
 // pumpAttached publishes output and concurrently forwards the foreground's
@@ -661,6 +664,8 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 					// The daemon confirmed the user's explicit detach request: the
 					// client exits cleanly instead of falling back to the picker.
 					return attachmentLifecycleEnd(token, AttachmentDetachAndExit)
+				case protocol.ReasonSessionKilled:
+					return AttachmentEvent{Token: token, Kind: AttachmentEventEnded, Err: errSessionGone}
 				}
 				return AttachmentEvent{Token: token, Kind: AttachmentEventEnded}
 			}

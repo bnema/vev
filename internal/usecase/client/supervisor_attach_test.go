@@ -560,8 +560,8 @@ func awaitPickerState(t *testing.T, sup *Supervisor) {
 // TestSupervisorDetachedReasonDeterminesExitOrPicker pins the client-visible
 // consequence of every protocol.Detached reason the daemon can send while
 // attached: only the explicit user detach (ReasonDetach) ends the run and
-// exits the client cleanly. Every other daemon-driven reason returns to the
-// picker with a lifecycle notice instead of leaving the user stranded with no
+// exits the client cleanly. With no previous session to return to, every other
+// daemon-driven reason returns to the picker with a lifecycle notice instead of leaving the user stranded with no
 // way out short of Ctrl+C.
 func TestSupervisorDetachedReasonDeterminesExitOrPicker(t *testing.T) {
 	tests := []struct {

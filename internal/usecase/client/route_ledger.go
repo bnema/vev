@@ -1,6 +1,7 @@
 package client
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 
@@ -294,6 +295,44 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 func (l *routeLedger) resolve(ref protocol.RouteRef) (routeLedgerTarget, bool) {
 	target, ok := l.targets[ref]
 	return target, ok
+}
+
+// forget drops the recency of one lifecycle known to be gone, which the
+// catalogue may still list until its next publication.
+func (l *routeLedger) forget(id routeID) {
+	delete(l.attached, id)
+	if l.lastActive == id {
+		l.lastActive = routeID{}
+	}
+}
+
+// visited lists the sessions of snapshot this client attached to, most recent
+// first.
+func (l *routeLedger) visited(snapshot ports.BrokerSnapshot) []routeLedgerTarget {
+	type visit struct {
+		seq    uint64
+		target routeLedgerTarget
+	}
+	var visits []visit
+	for _, daemon := range snapshot.Daemons {
+		authority := routeAuthorityOf(daemon)
+		for _, session := range daemon.Sessions {
+			seq := l.attached[routeID{authority: authority, lifecycle: session.LifecycleID}]
+			if seq == 0 {
+				continue
+			}
+			visits = append(visits, visit{seq: seq, target: routeLedgerTarget{
+				authority: authority,
+				target:    protocol.ExactSessionTarget{LifecycleID: session.LifecycleID, SessionName: session.Name},
+			}})
+		}
+	}
+	slices.SortStableFunc(visits, func(a, b visit) int { return cmp.Compare(b.seq, a.seq) })
+	targets := make([]routeLedgerTarget, len(visits))
+	for i, visit := range visits {
+		targets[i] = visit.target
+	}
+	return targets
 }
 
 func (l *routeLedger) keyFor(id routeID) uint64 {

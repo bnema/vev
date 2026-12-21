@@ -89,6 +89,16 @@ func (n *navigationState) buildRoutes(snapshot ports.BrokerSnapshot, active rout
 	return n.routes.build(snapshot, active)
 }
 
+// visitedExcept forgets the ended session and lists the other sessions this
+// client attached to, most recent first.
+func (n *navigationState) visitedExcept(ended routeID, snapshot ports.BrokerSnapshot) []routeLedgerTarget {
+	if n.routes == nil {
+		return nil
+	}
+	n.routes.forget(ended)
+	return n.routes.visited(snapshot)
+}
+
 // resolveRoute resolves one route reference against the ledger.
 func (n *navigationState) resolveRoute(ref protocol.RouteRef) (routeLedgerTarget, bool) {
 	if n.routes == nil || ref.IsZero() {

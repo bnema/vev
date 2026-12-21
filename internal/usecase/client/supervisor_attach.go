@@ -249,7 +249,8 @@ const (
 	// detach-and-exit); cause is the run's termination error, possibly nil.
 	attachmentTerminated
 	// attachmentSwap attaches to target, which the picker overlay or a daemon
-	// navigation committed while this attachment was live.
+	// navigation committed while this attachment was live, or which is the
+	// previous session after the attached one ended.
 	attachmentSwap
 	// attachmentResume reconnects to target after a live attachment was lost
 	// with cause.
@@ -326,6 +327,9 @@ func (s *Supervisor) resolveCommittedStreamRequest(service ports.BrokerNavigator
 type pickerAttachmentTarget struct {
 	request ports.BrokerOpenStreamRequest
 	tab     attachmentTab
+	// returning marks a target the supervisor chose itself because the
+	// attached session ended, rather than one the user committed.
+	returning bool
 }
 
 // pendingInPlace is one in-place switch the supervisor is waiting on: its
@@ -820,7 +824,8 @@ func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLif
 		// session, so the outage's overflow ends here, not at stream open.
 		input.resumeOverflowed.Store(false)
 	}
-	return s.settleAttachment(ctx, input, service, deadline, run, request, resuming)
+	target.request = request
+	return s.settleAttachment(ctx, input, service, deadline, run, target, resuming)
 }
 
 // openStreamTicking opens one stream while advancing the Connecting spinner,
@@ -851,7 +856,8 @@ func (s *Supervisor) openStreamTicking(ctx context.Context, service ports.Broker
 // context, terminal EOF, and broker-connection loss. The deadline is the only
 // other stop: when it fires before the worker settled, the attachment ends as
 // a typed timeout without claiming attachment.
-func (s *Supervisor) settleAttachment(ctx context.Context, input *terminalInputLifetime, service ports.BrokerNavigator, deadline *attachmentDeadline, run *attachmentRun, request ports.BrokerOpenStreamRequest, resuming bool) attachmentOutcome {
+func (s *Supervisor) settleAttachment(ctx context.Context, input *terminalInputLifetime, service ports.BrokerNavigator, deadline *attachmentDeadline, run *attachmentRun, attached pickerAttachmentTarget, resuming bool) attachmentOutcome {
+	request := attached.request
 	settled := make(chan attachmentSettlement, 1)
 	go func() {
 		event, adopted := run.Wait(deadline.Context())
@@ -948,6 +954,7 @@ settlement:
 	}
 
 	// The attachment settled, so its foreground (and overlay slot) is gone.
+	pickerOpen := overlay.active
 	overlay.drop()
 	if !terminated && !brokerLost {
 		s.takeSettledNavigation(service, run.token, request)
@@ -988,6 +995,23 @@ settlement:
 		s.notifyLifecycle(LifecycleNoticeDetachToPicker)
 		return attachmentEndedOutcome()
 	}
+	if result.adopted && !brokerLost {
+		if ended, ok := endedSession(attached, run.fg, result.event); ok {
+			// The session is gone: go back to the previous one, or to the picker
+			// when there is none. An open picker stays, since the user is
+			// already choosing.
+			s.logger.Info("client_stream_closed", "local", request.Local, "endpoint", request.Endpoint, "lifecycle", ended.LifecycleID.String(), "session", ended.SessionName, "reason", "session_gone")
+			previous, found := s.returnToPrevious(service, requestAuthority(request), ended)
+			if found && !pickerOpen {
+				s.logger.Info("client_return_to_previous", "endpoint", previous.request.Endpoint, "session", previous.request.Target.SessionName)
+				s.notifyLifecycle(LifecycleNoticeSessionEnded)
+				return attachmentOutcome{kind: attachmentSwap, target: previous}
+			}
+			s.transition(supervisorEvent{kind: supervisorAttachEnded})
+			s.notifyLifecycle(LifecycleNoticeSessionEnded)
+			return attachmentEndedOutcome()
+		}
+	}
 	if result.adopted && result.event.Kind == AttachmentEventLost && run.fg.Attached() {
 		// The stream carrying a live attachment was lost while the broker stayed
 		// up. The daemon parks the session for resume, so reconnect to the exact
@@ -1019,6 +1043,21 @@ settlement:
 		s.notifyLifecycle(LifecycleNoticeSessionEnded)
 	}
 	return attachmentEndedOutcome()
+}
+
+// endedSession names the session event proves gone: the committed one the
+// daemon removed, or a previous session that vanished before the client could
+// return to it.
+func endedSession(attached pickerAttachmentTarget, fg *attachmentForeground, event AttachmentEvent) (protocol.ExactSessionTarget, bool) {
+	if errors.Is(event.Err, errSessionGone) {
+		target, _, known := fg.committedSnapshot()
+		return target, known
+	}
+	var refused *ProtocolError
+	if attached.returning && errors.As(event.Err, &refused) && refused.Code == protocol.ErrNoSuchSession {
+		return attached.request.Target, true
+	}
+	return protocol.ExactSessionTarget{}, false
 }
 
 // maxAttachmentResumes is the minimum number of resume attempts before the

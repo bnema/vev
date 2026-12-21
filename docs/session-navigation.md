@@ -49,6 +49,8 @@ Like vim, the list and the query line take turns having focus.
 | `CNS` | create a named session; asks where when several daemons are available |
 | `CES` | create a numbered session |
 
+When the session you are in ends (its last shell exits, or it is killed), vev takes you back to the previous session, like `BCK`. If that one cannot be opened, it tries the one before. With no previous session, the picker opens. If the picker is already open when the session ends, it stays open.
+
 Recent-session history belongs to one client and is not saved. A new client starts with an empty history. A session that rings a bell also shows in the history with its bell, after the sessions this client visited, until any client sees it.
 
 Alt+a goes to the oldest bell first: in the current session, then in other sessions, then on other daemons. With no bell left, it goes to the agent tab that finished first, current session first; finished agents on other daemons are not reached. The tab you are viewing is skipped, so pressing Alt+a again moves on.
