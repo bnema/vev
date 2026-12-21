@@ -1,5 +1,9 @@
-# zut d9588df (from source) layout at 80x24: resident subagent waiting for its model, usage wrapped below, status bar below the input
+# zut ed12baf redraw at 80x24: resident subagent waiting for its model, no activity row
 ---
+▌
+
+  answer 27 with some words
+
 ▌
 ▌ question 28
 ▌
@@ -7,15 +11,16 @@
   answer 28 with some words
 
 ▌
-▌ spawn a worker
+▌ question 29
 ▌
 
-  Delegated the task; waiting for its completion update.
+  answer 29 with some words
+
+                                                                     ctx 8%/272k
 
 ▌
-  ⠙ explorer · zZzz · activity 12s ago · 2h03m
-    ↑1.2M ↓48k R900k/ C75.0% $1.204 (sub) 41.3%/272k
-  ⠚ engineer · running · activity - ago · -
-  … 3 more active subagents
-  [1] gpt-5.4  ctx0%/272k
+  ⠋ explorer · zZzz · activity 13s ago · 2h03m       ↑12k ↓3.4k $0.042 8.1%/272k
+
+  [1] openai-codex/gpt-5.4
   ~/demo
+

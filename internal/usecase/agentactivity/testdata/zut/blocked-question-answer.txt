@@ -1,4 +1,4 @@
-# zut d9588df derived at 120x40: question dialog while typing a custom answer
+# zut ed12baf redraw at 120x40: question dialog while typing a custom answer
 ---
 ▌
 ▌ question 0
@@ -6,12 +6,12 @@
 
   answer 0 with some words
 
-  ⠋ Running tool: ask_user_question - 4s  [1] gpt-5.4  ctx0%/272k
-  ~/demo
+  ⠋ Running tool: ask_user_question · 4s                                                                     ctx 8%/272k
 
 ▌
 
-
+  [1] openai-codex/gpt-5.4
+  ~/demo
 
 
 

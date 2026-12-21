@@ -68,11 +68,12 @@ var classifyCases = map[Agent][]classifyCase{
 	},
 	Zut: {
 		{"working-above-input", working("zut.busy")},
-		{"working-below-input", working("zut.busy")},
-		{"working-status-prefix", working("zut.busy")},
 		{"working-fresh", working("zut.busy")},
 		{"working-narrow-split", working("zut.busy")},
-		{"working-subagent", working("zut.subagent")},
+		{"working-truncated", working("zut.busy")},
+		{"working-draft", working("zut.busy")},
+		{"working-subagent", working("zut.busy")},
+		{"working-subagent-only", working("zut.subagent")},
 		{"working-subagent-model", working("zut.subagent")},
 		{"working-subagent-narrow", working("zut.subagent")},
 		{"working-subagent-deep", working("zut.subagent")},
@@ -307,13 +308,25 @@ var inlineCases = []struct {
 	{
 		name:  "zut working line with hours",
 		agent: Zut,
-		lines: []string{"  ⣾ Compacting conversation history - 1h2m3s"},
+		lines: []string{"  ⣾ Compacting conversation history · 1h2m3s"},
+		want:  working("zut.busy"),
+	},
+	{
+		name:  "zut server tool",
+		agent: Zut,
+		lines: []string{"  ⠙ Consulting advisor… · 8s    ctx 8%/272k"},
+		want:  working("zut.busy"),
+	},
+	{
+		name:  "zut side chat uses a dash",
+		agent: Zut,
+		lines: []string{"  ⠙ Preparing request - 8s  (esc cancels)"},
 		want:  working("zut.busy"),
 	},
 	{
 		name:  "zut busy line wins over the subagent rule",
 		agent: Zut,
-		lines: []string{"  ⠙ Running tool: subagent - 2m14s  [1] gpt-5.4  ctx0%/272k"},
+		lines: []string{"  ⠙ Running tool: subagent · 2m14s    ctx 8%/272k", "▌", "  ⠋ worker · running · activity 3s ago · 5s"},
 		want:  working("zut.busy"),
 	},
 	{

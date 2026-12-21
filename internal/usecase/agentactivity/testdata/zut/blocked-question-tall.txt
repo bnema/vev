@@ -1,8 +1,5 @@
-# zut d9588df derived at 60x30: nine-option question drawer, title above the window
+# zut ed12baf redraw at 60x30: nine-option question drawer, title above the window
 ---
-  answer 25 with some words
-
-▌
 ▌ question 26
 ▌
 
@@ -13,6 +10,9 @@
 ▌
 
   answer 27 with some words
+
+▌
+▌ question 28
 ─────────────────── Question 1/1 · Scope ───────────────────
 Which of these packages should the refactor touch first,
 given the current test coverage?

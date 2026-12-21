@@ -1,7 +1,5 @@
-# zut 59bf5a6 redraw at 80x24: turn finished, long transcript
+# zut ed12baf redraw at 80x24: turn finished, long transcript
 ---
-
-▌
 ▌ question 27
 ▌
 
@@ -19,8 +17,10 @@
 
   answer 29 with some words
 
-  [1] gpt-5.4  ctx0%/272k
-  ~/demo
+                                                                     ctx 8%/272k
 
 ▌
+
+  [1] openai-codex/gpt-5.4
+  ~/demo
 

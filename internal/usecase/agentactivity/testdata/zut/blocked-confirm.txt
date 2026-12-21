@@ -1,4 +1,4 @@
-# zut 59bf5a6 redraw at 120x40: boxed confirm dialog over a short transcript
+# zut ed12baf redraw at 120x40: boxed confirm dialog over a short transcript
 ---
 ▌
 ▌ question 0
@@ -6,12 +6,12 @@
 
   answer 0 with some words
 
-  ⠋ Waiting for approval: bash - 12s  [1] gpt-5.4  ctx0%/272k
-  ~/demo
+  ⠋ Waiting for approval: bash · 12s                                                                         ctx 8%/272k
 
 ▌
 
-
+  [1] openai-codex/gpt-5.4
+  ~/demo
 
 
             ╭───────────────────────────────────── confirm tool call ──────────────────────────────────────╮

@@ -666,10 +666,10 @@ func TestAgentActivityRepublishesOnPaneMove(t *testing.T) {
 	require.Equal(t, agentactivity.IndicatorNone, source.agentIndicator())
 }
 
-// zut rows as its redraw paints them: status bar, cwd, blank, prompt.
+// zut rows as its redraw paints them: activity and meters, prompt, model, cwd.
 var (
-	zutIdleRows    = []string{"  answer 0 with some words", "", "  [1] gpt-5.4  ctx0%/272k", "  ~/dev/projects/demo", "", "▌"}
-	zutWorkingRows = []string{"  answer 0 with some words", "", "  ⠋ Running tool: bash - 3s  [1] gpt-5.4  ctx0%/272k", "  ~/dev/projects/demo", "", "▌"}
+	zutIdleRows    = []string{"  answer 0 with some words", "", "                              ctx 8%/272k", "", "▌", "", "  [1] openai-codex/gpt-5.4", "  ~/demo"}
+	zutWorkingRows = []string{"  answer 0 with some words", "", "  ⠋ Running tool: bash · 3s   ctx 8%/272k", "", "▌", "", "  [1] openai-codex/gpt-5.4", "  ~/demo"}
 )
 
 // outputTop writes rows from the top of pane i's screen, leaving the rows

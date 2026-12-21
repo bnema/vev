@@ -1,7 +1,5 @@
-# zut 59bf5a6 redraw at 44x24: narrow pane: status bar splits the working line onto its own row
+# zut ed12baf redraw at 44x24: narrow pane: meters wrap onto their own row below the activity
 ---
-▌
-▌ question 27
 ▌
 
   answer 27 with some words
@@ -18,9 +16,11 @@
 
   answer 29 with some words
 
-  ⠋ Receiving response from gpt-5.4 - 12s
-  [1] gpt-5.4  ctx0%/272k
-  ~/demo
+  ⠋ Receiving response from gpt-5.4 · 12s
+                                 ctx 8%/272k
 
 ▌
+
+  [1] openai-codex/gpt-5.4
+  ~/demo
 

@@ -1,6 +1,5 @@
-# zut 59bf5a6 redraw at 60x30: narrow pane: confirm dialog drawer hides the status bar
+# zut ed12baf redraw at 60x30: narrow pane: confirm dialog drawer
 ---
-▌
 ▌ question 26
 ▌
 
@@ -20,6 +19,7 @@
 
 ▌
 ▌ question 29
+▌
 ──────────────────── confirm tool call ─────────────────────
 
   bash  sleep 20 && printf 'hello world'

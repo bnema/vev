@@ -1,0 +1,26 @@
+# zut ed12baf redraw at 80x24: user drafts a multi-line follow-up while a tool runs
+---
+▌
+▌ question 28
+▌
+
+  answer 28 with some words
+
+▌
+▌ question 29
+▌
+
+  answer 29 with some words
+
+  ⠋ Running tool: bash · 12s                                         ctx 8%/272k
+
+▌ next:
+  one
+  two
+  three
+  four
+  five
+
+  [1] openai-codex/gpt-5.4
+  ~/demo
+

@@ -1,7 +1,5 @@
-# zut 59bf5a6 redraw at 80x24: assistant markdown that looks like a working line
+# zut ed12baf redraw at 80x24: assistant markdown that looks like an activity row
 ---
-  answer 0 with some words
-
 ▌
 ▌ question 1
 ▌
@@ -14,13 +12,15 @@
 
   Steps I took:
 
-  • Running tests - 12s
-  • ⠙ Running tool: bash - 3s
+  • Running tests · 12s
+  • ⠙ Running tool: bash · 3s
 
-  ┃ ⠙ Waiting for review - 1m5s
+  ┃ ⠙ Waiting for review · 1m5s
 
-  [1] gpt-5.4  ctx0%/272k
-  ~/demo
+                                                                     ctx 8%/272k
 
 ▌
+
+  [1] openai-codex/gpt-5.4
+  ~/demo
 

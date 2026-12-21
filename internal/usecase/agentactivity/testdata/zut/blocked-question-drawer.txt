@@ -1,8 +1,5 @@
-# zut d9588df derived at 60x30: narrow pane: question dialog drawer hides the status bar
+# zut ed12baf redraw at 60x30: narrow pane: question dialog drawer
 ---
-  answer 25 with some words
-
-▌
 ▌ question 26
 ▌
 
@@ -21,6 +18,9 @@
   answer 28 with some words
 
 ▌
+▌ question 29
+▌
+
 ────────────────── Question 1/2 · Format ───────────────────
 Which output format should the report use?
 

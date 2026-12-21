@@ -1,7 +1,5 @@
-# zut 59bf5a6 redraw at 200x50: tall pane: confirm dialog above the window, approval status visible
+# zut ed12baf redraw at 200x50: tall pane: confirm dialog above the window, approval activity visible
 ---
-
-  answer 22 with some words
 
 ▌
 ▌ question 23
@@ -19,19 +17,19 @@
 ▌ question 25
 ▌
 
-  answer 25 with som╭───────────────────────────────────────────────────────────────────── confirm tool call ──────────────────────────────────────────────────────────────────────╮
-                    │                                                                                                                                                              │
-▌                   │  bash  sleep 20 && printf 'hello world'                                                                                                                      │
-▌ question 26       │                                                                                                                                                              │
-▌                   │choose (↑/↓ or 1-4, enter to pick, esc to refuse, / for commands):                                                                                            │
-                    │  1. yes (run this call)                                                                                                                                      │
-  answer 26 with som│  2. yes, always this tool (skip prompts for this tool for the rest of the session)                                                                           │
-                    │  3. yes, always (skip all prompts for the rest of the session)                                                                                               │
-▌                   │  4. no (refuse and let the model try something else)                                                                                                         │
-▌ question 27       │                                                                                                                                                              │
-▌                   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  answer 25 with some words
 
-  answer 27 with some words
+▌                   ╭───────────────────────────────────────────────────────────────────── confirm tool call ──────────────────────────────────────────────────────────────────────╮
+▌ question 26       │                                                                                                                                                              │
+▌                   │  bash  sleep 20 && printf 'hello world'                                                                                                                      │
+                    │                                                                                                                                                              │
+  answer 26 with som│choose (↑/↓ or 1-4, enter to pick, esc to refuse, / for commands):                                                                                            │
+                    │  1. yes (run this call)                                                                                                                                      │
+▌                   │  2. yes, always this tool (skip prompts for this tool for the rest of the session)                                                                           │
+▌ question 27       │  3. yes, always (skip all prompts for the rest of the session)                                                                                               │
+▌                   │  4. no (refuse and let the model try something else)                                                                                                         │
+                    │                                                                                                                                                              │
+  answer 27 with som╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 ▌
 ▌ question 28
@@ -45,8 +43,10 @@
 
   answer 29 with some words
 
-  ⠋ Waiting for approval: bash - 12s  [1] gpt-5.4  ctx0%/272k
-  ~/demo
+  ⠋ Waiting for approval: bash · 12s                                                                                                                                                         ctx 8%/272k
 
 ▌
+
+  [1] openai-codex/gpt-5.4
+  ~/demo
 

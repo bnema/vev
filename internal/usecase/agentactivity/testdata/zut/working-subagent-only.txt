@@ -1,0 +1,26 @@
+# zut ed12baf redraw at 80x24: running resident subagent listed below the input without an activity row
+---
+
+  answer 27 with some words
+
+▌
+▌ question 28
+▌
+
+  answer 28 with some words
+
+▌
+▌ question 29
+▌
+
+  answer 29 with some words
+
+                                                                     ctx 8%/272k
+
+▌
+  ⠋ worker · running · activity 3s ago · 1m05s       ↑12k ↓3.4k $0.042 8.1%/272k
+  … reviewer · queued · activity 40s ago · 40s
+
+  [1] openai-codex/gpt-5.4
+  ~/demo
+
