@@ -121,11 +121,7 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 	activeID := routeID{}
 	if active.known {
 		activeID = routeID{authority: active.authority, lifecycle: active.target.LifecycleID}
-		if activeID != l.lastActive {
-			l.attachSeq++
-			l.attached[activeID] = l.attachSeq
-			l.lastActive = activeID
-		}
+		l.visit(activeID)
 	}
 
 	present := make(map[routeID]struct{})
@@ -295,6 +291,16 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 func (l *routeLedger) resolve(ref protocol.RouteRef) (routeLedgerTarget, bool) {
 	target, ok := l.targets[ref]
 	return target, ok
+}
+
+// visit makes id the most recently attached session.
+func (l *routeLedger) visit(id routeID) {
+	if id == l.lastActive {
+		return
+	}
+	l.attachSeq++
+	l.attached[id] = l.attachSeq
+	l.lastActive = id
 }
 
 // forget drops the recency of one lifecycle known to be gone, which the

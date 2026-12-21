@@ -330,6 +330,9 @@ type pickerAttachmentTarget struct {
 	// returning marks a target the supervisor chose itself because the
 	// attached session ended, rather than one the user committed.
 	returning bool
+	// earlier lists the sessions visited before a returning target, most
+	// recent first, to try when it cannot be opened.
+	earlier []routeLedgerTarget
 }
 
 // pendingInPlace is one in-place switch the supervisor is waiting on: its
@@ -582,6 +585,7 @@ func (s *Supervisor) runResolvedAttachment(ctx context.Context, input *terminalI
 	picker.SetOwnsInput(false)
 	input.releasePicker()
 	defer func() {
+		input.setDiscarding(false)
 		// A terminated run never returns to the picker: handing it input back
 		// during teardown would let a retired picker consume keys.
 		if terminated {
@@ -616,10 +620,13 @@ func (s *Supervisor) runResolvedAttachment(ctx context.Context, input *terminalI
 			// ended, refused).
 			return false, nil
 		case attachmentSwap:
-			// A commit from the picker overlay to another target: the previous
-			// attachment detached cleanly, and the swap goes through Connecting
-			// exactly like any committed selection.
+			// Another target replaces the attachment, chosen by the user, a
+			// daemon navigation, or the end of the attached session. It goes
+			// through Connecting exactly like any committed selection.
 			budget = attachmentResumeBudget{}
+			// The user did not choose a returning target, so keys typed before
+			// it is on screen were meant for the session that ended.
+			input.setDiscarding(outcome.target.returning)
 			// Keys kept for the previous session must not run in the next one;
 			// only a resume of the same target replays them.
 			if input != nil && input.pump != nil {
@@ -721,6 +728,12 @@ func (s *Supervisor) withFreshStream(service ports.BrokerNavigator, target picke
 // attachmentRetry instead of presented.
 func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLifetime, service ports.BrokerNavigator, target pickerAttachmentTarget, localProvenance SessionEnvironmentProvenance, resuming bool) attachmentOutcome {
 	request := target.request
+	fail := func(err error) attachmentOutcome {
+		if outcome, ok := s.returnFurther(ctx, service, target, err); ok {
+			return outcome
+		}
+		return s.attemptFailed(err, resuming)
+	}
 	// A live local session usually commits within the notice delay; a
 	// remote handshake, a resume, or a restore may not, and nothing can paint
 	// once the foreground owns the terminal, so their notice shows at once.
@@ -779,16 +792,16 @@ func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLif
 	}
 	if err != nil {
 		s.logger.Warn("client_stream_open_failed", "local", request.Local, "endpoint", request.Endpoint, "code", brokerErrorCode(err), "error", err, "cause", errors.Unwrap(err))
-		return s.attemptFailed(deadline.cause(err), resuming)
+		return fail(deadline.cause(err))
 	}
 	if supervisorNil(stream) {
-		return s.attemptFailed(ports.BrokerError{Code: ports.BrokerErrorUnavailable, Text: "broker returned no stream"}, resuming)
+		return fail(ports.BrokerError{Code: ports.BrokerErrorUnavailable, Text: "broker returned no stream"})
 	}
 	if err := deadline.adopt(stream); err != nil {
 		// The accepted absolute deadline already elapsed before this client
 		// saw the stream. Fail the attachment instead of restarting a budget.
 		_ = stream.Close()
-		return s.attemptFailed(attachmentTimeoutError(err), resuming)
+		return fail(attachmentTimeoutError(err))
 	}
 
 	worker, err := s.newAttachmentWorker(request, target.tab, func() error {
@@ -796,6 +809,8 @@ func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLif
 		if deadline.expired.Load() {
 			return errAttachmentDeadline
 		}
+		// The session is on screen: keys typed from now on are for it.
+		input.setDiscarding(false)
 		return nil
 	}, sessionEnv)
 	if err != nil {
@@ -956,14 +971,25 @@ settlement:
 	// The attachment settled, so its foreground (and overlay slot) is gone.
 	pickerOpen := overlay.active
 	overlay.drop()
+	s.recordVisits(run, request)
+	// A removed session leaves the history whatever comes next, since the
+	// catalogue may still list it.
+	var ended protocol.ExactSessionTarget
+	gone := false
+	if result.adopted && errors.Is(result.event.Err, errSessionGone) {
+		if ended, _, gone = run.fg.committedSnapshot(); gone {
+			s.nav.ledger().forget(routeID{authority: requestAuthority(request), lifecycle: ended.LifecycleID})
+		}
+	}
 	if !terminated && !brokerLost {
 		s.takeSettledNavigation(service, run.token, request)
 	}
 	// The overlay or a daemon navigation may have committed another target
 	// while this attachment was live; this attempt consumes it either way.
 	swap := s.nav.takeSwap()
-	// An in-place switch still in flight ended with its attachment; the
-	// resume or picker path below decides what comes next.
+	// An in-place switch still in flight ended with its attachment; the paths
+	// below decide what comes next.
+	inPlace := s.nav.pendingInPlace
 	s.nav.clearInPlace()
 	if terminated {
 		return attachmentTerminatedOutcome(termErr)
@@ -977,6 +1003,9 @@ settlement:
 	if deadline.TimedOut() && !result.adopted {
 		timeout := attachmentTimeoutError(errAttachmentDeadline)
 		if outcome, ok := s.resumeRetry(timeout, resuming); ok {
+			return outcome
+		}
+		if outcome, ok := s.returnFurther(ctx, service, attached, timeout); ok {
 			return outcome
 		}
 		s.transition(supervisorEvent{kind: supervisorAttachEnded, err: timeout})
@@ -995,21 +1024,21 @@ settlement:
 		s.notifyLifecycle(LifecycleNoticeDetachToPicker)
 		return attachmentEndedOutcome()
 	}
-	if result.adopted && !brokerLost {
-		if ended, ok := endedSession(attached, run.fg, result.event); ok {
-			// The session is gone: go back to the previous one, or to the picker
-			// when there is none. An open picker stays, since the user is
-			// already choosing.
-			s.logger.Info("client_stream_closed", "local", request.Local, "endpoint", request.Endpoint, "lifecycle", ended.LifecycleID.String(), "session", ended.SessionName, "reason", "session_gone")
-			previous, found := s.returnToPrevious(service, requestAuthority(request), ended)
-			if found && !pickerOpen {
-				s.logger.Info("client_return_to_previous", "endpoint", previous.request.Endpoint, "session", previous.request.Target.SessionName)
-				s.notifyLifecycle(LifecycleNoticeSessionEnded)
-				return attachmentOutcome{kind: attachmentSwap, target: previous}
-			}
+	if gone && !brokerLost {
+		s.logger.Info("client_stream_closed", "local", request.Local, "endpoint", request.Endpoint, "lifecycle", ended.LifecycleID.String(), "session", ended.SessionName, "reason", "session_gone")
+		next, ok := s.afterSessionEnded(service, run, ended, inPlace, pickerOpen)
+		if !ok {
 			s.transition(supervisorEvent{kind: supervisorAttachEnded})
-			s.notifyLifecycle(LifecycleNoticeSessionEnded)
+		}
+		s.notifyLifecycle(LifecycleNoticeSessionEnded)
+		if !ok {
 			return attachmentEndedOutcome()
+		}
+		return attachmentOutcome{kind: attachmentSwap, target: next}
+	}
+	if result.adopted && !brokerLost && !run.fg.Attached() {
+		if outcome, ok := s.returnFurther(ctx, service, attached, result.event.Err); ok {
+			return outcome
 		}
 	}
 	if result.adopted && result.event.Kind == AttachmentEventLost && run.fg.Attached() {
@@ -1045,19 +1074,25 @@ settlement:
 	return attachmentEndedOutcome()
 }
 
-// endedSession names the session event proves gone: the committed one the
-// daemon removed, or a previous session that vanished before the client could
-// return to it.
-func endedSession(attached pickerAttachmentTarget, fg *attachmentForeground, event AttachmentEvent) (protocol.ExactSessionTarget, bool) {
-	if errors.Is(event.Err, errSessionGone) {
-		target, _, known := fg.committedSnapshot()
-		return target, known
+// afterSessionEnded picks where the client goes once the attached session is
+// gone: the session it was already switching to in place, else the previously
+// visited one, like the back-session command. It reports false for the picker:
+// there is no such session, or the picker is open and the user is already
+// choosing.
+func (s *Supervisor) afterSessionEnded(service ports.BrokerNavigator, run *attachmentRun, ended protocol.ExactSessionTarget, inPlace *pendingInPlace, pickerOpen bool) (pickerAttachmentTarget, bool) {
+	if inPlace != nil && inPlace.target.request.Target != ended {
+		return inPlace.target, true
 	}
-	var refused *ProtocolError
-	if attached.returning && errors.As(event.Err, &refused) && refused.Code == protocol.ErrNoSuchSession {
-		return attached.request.Target, true
+	if s.cfg.UI != nil {
+		// A driver action still following a switch the daemon had offered
+		// never reaches that destination.
+		s.cfg.UI.failInPlace(run.fg.uiGeneration)
 	}
-	return protocol.ExactSessionTarget{}, false
+	if pickerOpen {
+		return pickerAttachmentTarget{}, false
+	}
+	snapshot := service.Snapshot()
+	return s.returnTo(service, snapshot, s.nav.ledger().visited(snapshot))
 }
 
 // maxAttachmentResumes is the minimum number of resume attempts before the

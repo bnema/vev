@@ -72,6 +72,10 @@ type terminalInputPump struct {
 	activation         uint64
 	closed             bool
 	active             bool
+	// discarding drops completed reads instead of publishing them, so keys
+	// typed while no session is on screen reach none. A read error still
+	// publishes.
+	discarding bool
 	// readCause stores the cause the terminal reader ended with. The reader
 	// enqueues its final result for a consumer to report, but the exit watcher
 	// can win that race, so the cause is recorded here as well: a read failure
@@ -211,6 +215,14 @@ func (p *terminalInputPump) enqueue(result terminalReadResult, activation uint64
 		p.space <- struct{}{}
 		return false
 	}
+	if p.discarding {
+		if result.err == nil {
+			p.mu.Unlock()
+			p.space <- struct{}{}
+			return true
+		}
+		result.data = nil
+	}
 	p.pending = &result
 	consumer := p.consumer
 	p.mu.Unlock()
@@ -321,6 +333,17 @@ func (p *terminalInputPump) dropUnclaimed() {
 		case p.space <- struct{}{}:
 		default:
 		}
+	}
+}
+
+// setDiscarding starts or stops dropping typed input. Starting also drops what
+// was read but not claimed yet.
+func (p *terminalInputPump) setDiscarding(discard bool) {
+	p.mu.Lock()
+	p.discarding = discard
+	p.mu.Unlock()
+	if discard {
+		p.dropUnclaimed()
 	}
 }
 

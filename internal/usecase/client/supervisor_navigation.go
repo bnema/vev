@@ -80,23 +80,17 @@ func (n *navigationState) takeInPlace(seq uint64) *pendingInPlace {
 	return pending
 }
 
-// buildRoutes rebuilds the route ledger over the broker snapshot, creating it
-// on first use.
-func (n *navigationState) buildRoutes(snapshot ports.BrokerSnapshot, active routeActive) (protocol.RecentRouteSnapshot, bool) {
+// ledger returns the route ledger, creating it on first use.
+func (n *navigationState) ledger() *routeLedger {
 	if n.routes == nil {
 		n.routes = newRouteLedger()
 	}
-	return n.routes.build(snapshot, active)
+	return n.routes
 }
 
-// visitedExcept forgets the ended session and lists the other sessions this
-// client attached to, most recent first.
-func (n *navigationState) visitedExcept(ended routeID, snapshot ports.BrokerSnapshot) []routeLedgerTarget {
-	if n.routes == nil {
-		return nil
-	}
-	n.routes.forget(ended)
-	return n.routes.visited(snapshot)
+// buildRoutes rebuilds the route ledger over the broker snapshot.
+func (n *navigationState) buildRoutes(snapshot ports.BrokerSnapshot, active routeActive) (protocol.RecentRouteSnapshot, bool) {
+	return n.ledger().build(snapshot, active)
 }
 
 // resolveRoute resolves one route reference against the ledger.

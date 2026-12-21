@@ -1,7 +1,9 @@
 package client
 
 import (
+	"context"
 	"errors"
+	"slices"
 
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
@@ -34,6 +36,7 @@ import (
 // publishRoutes rebuilds the ledger over the live attachment and hands a
 // changed snapshot, or the first one of this attachment, to its worker.
 func (s *Supervisor) publishRoutes(service ports.BrokerNavigator, run *attachmentRun, request ports.BrokerOpenStreamRequest) {
+	s.recordVisits(run, request)
 	target, _, known := s.attachments.committedView()
 	if !known {
 		return
@@ -188,22 +191,91 @@ func (s *Supervisor) resolveServingHandoff(service ports.BrokerNavigator, reques
 	return pickerAttachmentTarget{request: next, tab: attachmentTab{preferred: handoff.PreferredTabID}}, true
 }
 
-// returnToPrevious resolves where the client goes once the session ended on
-// authority is gone: the most recently visited session that can still be
-// opened, like the back-session command. It reports false when there is none,
-// which leaves the picker.
-func (s *Supervisor) returnToPrevious(service ports.BrokerNavigator, authority routeAuthority, ended protocol.ExactSessionTarget) (pickerAttachmentTarget, bool) {
-	id := routeID{authority: authority, lifecycle: ended.LifecycleID}
-	for _, routed := range s.nav.visitedExcept(id, service.Snapshot()) {
-		target, err := s.resolveRouteSelection(service, exactRouteSelection(routed))
+// recordVisits folds the sessions run committed into the route ledger. It runs
+// before every read of the ledger's recency.
+func (s *Supervisor) recordVisits(run *attachmentRun, request ports.BrokerOpenStreamRequest) {
+	for _, target := range run.fg.takeVisits() {
+		s.nav.ledger().visit(routeID{authority: requestAuthority(request), lifecycle: target.LifecycleID})
+	}
+}
+
+// returnTo resolves the first of candidates, most recently visited first, that
+// the catalogue can still open. The rest travel with the target, for when
+// opening it fails. It reports false when there is none, which leaves the
+// picker.
+func (s *Supervisor) returnTo(service ports.BrokerNavigator, snapshot ports.BrokerSnapshot, candidates []routeLedgerTarget) (pickerAttachmentTarget, bool) {
+	if len(candidates) == 0 {
+		return pickerAttachmentTarget{}, false
+	}
+	stream, err := service.NextStreamID()
+	if err != nil {
+		return pickerAttachmentTarget{}, false
+	}
+	base := pickerResolveBase{Connection: service.ConnectionID(), Stream: stream}
+	for i, routed := range candidates {
+		target, err := resolveRouteIn(snapshot, base, exactRouteSelection(routed))
 		if err != nil {
-			s.logger.Debug("client_return_skipped", "session", routed.target.SessionName, "endpoint", routed.authority.endpoint, "error", err)
+			s.logger.Debug("client_return_skipped", "endpoint", routed.authority.endpoint, "session", routed.target.SessionName, "error", err)
 			continue
 		}
-		target.returning = true
+		s.logger.Info("client_return_to_previous", "endpoint", routed.authority.endpoint, "session", routed.target.SessionName)
+		target.returning, target.earlier = true, candidates[i+1:]
 		return target, true
 	}
 	return pickerAttachmentTarget{}, false
+}
+
+// returnFurther carries an automatic return past a previous session that could
+// not be opened. It reports false when err must be presented instead: the
+// target was the user's choice, the run or the broker connection is ending, the
+// failure says nothing about the destination, or no candidate is left behind an
+// unreachable one.
+func (s *Supervisor) returnFurther(ctx context.Context, service ports.BrokerNavigator, failed pickerAttachmentTarget, err error) (attachmentOutcome, bool) {
+	if !failed.returning || ctx.Err() != nil {
+		return attachmentOutcome{}, false
+	}
+	select {
+	case <-service.Done():
+		return attachmentOutcome{}, false
+	default:
+	}
+	authority, earlier := requestAuthority(failed.request), failed.earlier
+	gone := returnTargetGone(err)
+	switch {
+	case gone:
+		s.nav.ledger().forget(routeID{authority: authority, lifecycle: failed.request.Target.LifecycleID})
+	case returnHostUnreachable(err):
+		// Its other sessions would fail the same way, one timeout each.
+		earlier = slices.DeleteFunc(slices.Clone(earlier), func(routed routeLedgerTarget) bool { return routed.authority == authority })
+	default:
+		return attachmentOutcome{}, false
+	}
+	s.logger.Info("client_return_failed", "endpoint", failed.request.Endpoint, "session", failed.request.Target.SessionName, "error", err)
+	if next, ok := s.returnTo(service, service.Snapshot(), earlier); ok {
+		return attachmentOutcome{kind: attachmentSwap, target: next}, true
+	}
+	if gone {
+		// Nothing failed: the history is simply empty.
+		s.transition(supervisorEvent{kind: supervisorAttachEnded})
+		return attachmentEndedOutcome(), true
+	}
+	return attachmentOutcome{}, false
+}
+
+// returnTargetGone reports whether err proves the session no longer exists.
+func returnTargetGone(err error) bool {
+	var refused *ProtocolError
+	return errors.Is(err, errSessionGone) || (errors.As(err, &refused) && refused.Code == protocol.ErrNoSuchSession)
+}
+
+// returnHostUnreachable reports whether err means the daemon of a previous
+// session cannot serve this client now.
+func returnHostUnreachable(err error) bool {
+	if resumableFailure(err) {
+		return true
+	}
+	var typed ports.BrokerError
+	return errors.As(err, &typed) && (typed.Code == ports.BrokerErrorIncompatible || typed.Code == ports.BrokerErrorNoDaemon)
 }
 
 func exactRouteSelection(routed routeLedgerTarget) pickerSelectionRef {
@@ -220,14 +292,17 @@ func (s *Supervisor) resolveRouteSelection(service ports.BrokerNavigator, select
 	if err != nil {
 		return pickerAttachmentTarget{}, err
 	}
-	snapshot := service.Snapshot()
+	return resolveRouteIn(service.Snapshot(), pickerResolveBase{Connection: service.ConnectionID(), Stream: stream}, selection)
+}
+
+// resolveRouteIn resolves one route against snapshot.
+func resolveRouteIn(snapshot ports.BrokerSnapshot, base pickerResolveBase, selection pickerSelectionRef) (pickerAttachmentTarget, error) {
 	authority := pickerAuthorityInSnapshot(snapshot, selection)
 	if authority.found {
 		// The ledger keys a host by endpoint; the registration is the
 		// catalogue's current one.
 		selection.registration = authority.observation.Registration
 	}
-	base := pickerResolveBase{Connection: service.ConnectionID(), Stream: stream}
 	request, tab, err := resolvePickerTarget(snapshot.Epoch, authority, selection, base, true)
 	if err != nil {
 		return pickerAttachmentTarget{}, err

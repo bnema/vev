@@ -1711,6 +1711,14 @@ func (l *terminalInputLifetime) finish(err error) {
 // EOF is closed-result channel delivering the terminal read cause exactly once.
 func (l *terminalInputLifetime) EOF() <-chan error { return l.eof }
 
+// setDiscarding starts or stops dropping keys typed for a session that is no
+// longer on screen.
+func (l *terminalInputLifetime) setDiscarding(discard bool) {
+	if l != nil && l.pump != nil {
+		l.pump.setDiscarding(discard)
+	}
+}
+
 // supervisorNil reports whether a dependency is nil in any shape. A typed nil
 // satisfies a plain != nil comparison, so the guard would defer the failure to
 // the first method call, which panics; the reflection check keeps it total.

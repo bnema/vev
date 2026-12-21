@@ -272,6 +272,9 @@ func (w *sessionAttachmentWorker) awaitInitialPublication(ctx context.Context, f
 			// The daemon ended the attempt before publishing anything: it
 			// never attached.
 			event := AttachmentEvent{Token: token, Kind: AttachmentEventEnded}
+			if typed.Reason == protocol.ReasonSessionKilled {
+				event.Err = errSessionGone
+			}
 			return state, protocol.Output{}, &event
 		default:
 			// Everything else the daemon may publish before the initial frame

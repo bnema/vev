@@ -952,10 +952,23 @@ func (f *attachmentForeground) noteCommitted(target protocol.ExactSessionTarget,
 	f.committed = target
 	f.committedTab = tab
 	f.committedKnown = true
+	if changed {
+		f.visits = append(f.visits, target)
+	}
 	f.overlayMu.Unlock()
 	if changed {
 		f.demandRoutes()
 	}
+}
+
+// takeVisits returns and clears the committed sessions the supervisor has not
+// recorded yet. It works on a retired foreground too.
+func (f *attachmentForeground) takeVisits() []protocol.ExactSessionTarget {
+	f.overlayMu.Lock()
+	defer f.overlayMu.Unlock()
+	visits := f.visits
+	f.visits = nil
+	return visits
 }
 
 // tabSelections carries the supervisor's in-place tab switches to the worker.
@@ -1198,6 +1211,9 @@ type attachmentForeground struct {
 	committed      protocol.ExactSessionTarget
 	committedTab   domain.TabStableID
 	committedKnown bool
+	// visits lists the sessions committed since the supervisor last took them,
+	// in order. The route demand that announces them coalesces.
+	visits []protocol.ExactSessionTarget
 	// repaint wakes the worker to request an authoritative repaint once an
 	// overlay released the terminal.
 	repaint chan struct{}
