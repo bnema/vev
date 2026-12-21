@@ -458,9 +458,8 @@ func graphicsSnapshotRecordsForSourceShifted(snapshot *graphics.Snapshot, source
 		return assets, placements
 	}
 	assetKeys := make(map[string]string)
-	generation := snapshot.Generation()
 	for _, asset := range snapshot.Assets() {
-		key := graphicsAssetKeyForSource(source, generation, asset)
+		key := graphicsAssetKeyForSource(source, asset)
 		assets[key] = asset
 		assetKeys[asset.ID().String()] = key
 	}
@@ -468,7 +467,7 @@ func graphicsSnapshotRecordsForSourceShifted(snapshot *graphics.Snapshot, source
 	placementViews := snapshot.Placements()
 	if len(viewports) == 0 {
 		for order, placement := range placementViews {
-			addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, generation, assetKeys, placement.ID().String(), placement.AssetID().String(), placement.Source(), placement.Destination(), placement.Cells(), placement.Layer(), placementCellAxes(placement))
+			addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKeys, placement.ID().String(), placement.AssetID().String(), placement.Source(), placement.Destination(), placement.Cells(), placement.Layer(), placementCellAxes(placement))
 		}
 		return assets, placements
 	}
@@ -481,45 +480,37 @@ func graphicsSnapshotRecordsForSourceShifted(snapshot *graphics.Snapshot, source
 		placementOrders[id] = order
 	}
 	for _, viewport := range viewports {
-		cellFragments := make(map[string]graphics.VisibleFragment)
-		if viewport.Cells.Valid() && !viewport.Cells.Empty() {
-			for _, fragment := range snapshot.VisibleFragments(viewport) {
-				cellFragments[fragment.PlacementID.String()] = fragment
-			}
-		}
 		if viewport.Pixels.Valid() && !viewport.Pixels.Empty() {
+			// Clip in pixel space when pixel geometry is known: placement cell
+			// rectangles carry only cell dimensions (origin 0,0), not pane
+			// position, so intersecting them with a non-zero-origin viewport
+			// cell rectangle would falsely drop uncovered placements.
 			for _, fragment := range snapshot.VisiblePixelFragments(viewport.Pixels) {
 				placement, ok := byPlacementID[fragment.PlacementID.String()]
 				if !ok {
 					continue
 				}
-				if viewport.Cells.Valid() && !viewport.Cells.Empty() && placement.Cells().Valid() && !placement.Cells().Empty() {
-					// Cell-bearing viewports clip cell-bearing placements in cell
-					// space. A pixel-only viewport keeps the pixel fragment.
-					fragment, ok = cellFragments[fragment.PlacementID.String()]
-					if !ok {
-						continue
-					}
-				}
 				order := placementOrders[fragment.PlacementID.String()]
 				destination := fragment.Destination
 				destination.Y += destShiftY
-				addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, generation, assetKeys, fragment.PlacementID.String(), fragment.AssetID.String(), fragment.Source, destination, fragment.Cells, placement.Layer(), placementCellAxes(placement))
+				addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKeys, fragment.PlacementID.String(), fragment.AssetID.String(), fragment.Source, destination, fragment.Cells, placement.Layer(), placementCellAxes(placement))
 			}
 			continue
 		}
 		// A cell-only viewport is useful to callers that do not know pixel
 		// geometry. Cell-aware placements already carry enough information for
 		// the graphics package to map the clipped destination back to pixels.
-		for _, fragment := range cellFragments {
-			placement, ok := byPlacementID[fragment.PlacementID.String()]
-			if !ok {
-				continue
+		if viewport.Cells.Valid() && !viewport.Cells.Empty() {
+			for _, fragment := range snapshot.VisibleFragments(viewport) {
+				placement, ok := byPlacementID[fragment.PlacementID.String()]
+				if !ok {
+					continue
+				}
+				order := placementOrders[fragment.PlacementID.String()]
+				destination := fragment.Destination
+				destination.Y += destShiftY
+				addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKeys, fragment.PlacementID.String(), fragment.AssetID.String(), fragment.Source, destination, fragment.Cells, placement.Layer(), placementCellAxes(placement))
 			}
-			order := placementOrders[fragment.PlacementID.String()]
-			destination := fragment.Destination
-			destination.Y += destShiftY
-			addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, generation, assetKeys, fragment.PlacementID.String(), fragment.AssetID.String(), fragment.Source, destination, fragment.Cells, placement.Layer(), placementCellAxes(placement))
 		}
 	}
 	// A viewport is an attachment-local visibility boundary. Do not upload
@@ -540,12 +531,12 @@ func graphicsSnapshotRecordsForSourceShifted(snapshot *graphics.Snapshot, source
 	return assets, placements
 }
 
-func addGraphicsOutputPlacementForSourceOrdered(dst map[string]graphicsOutputPlacement, source string, paneOrder, order int, generation uint64, assetKeys map[string]string, placementID, assetID string, sourceRect, destination graphics.PixelRect, cells graphics.CellRect, layer int64, axes graphicsCellAxes) {
+func addGraphicsOutputPlacementForSourceOrdered(dst map[string]graphicsOutputPlacement, source string, paneOrder, order int, assetKeys map[string]string, placementID, assetID string, sourceRect, destination graphics.PixelRect, cells graphics.CellRect, layer int64, axes graphicsCellAxes) {
 	assetKey := assetKeys[assetID]
 	if assetKey == "" {
 		return
 	}
-	key := graphicsPlacementKeyPartsForSourceOrdered(source, paneOrder, order, generation, placementID, assetKey, sourceRect, destination, cells, layer)
+	key := graphicsPlacementKeyPartsForSourceOrdered(source, paneOrder, order, placementID, assetKey, sourceRect, destination, cells, layer)
 	if axes != (graphicsCellAxes{}) {
 		// A changed axis set changes the relayed record, so it must re-place.
 		key += graphicsCellAxesKeySuffix(axes)
@@ -565,24 +556,24 @@ func graphicsCellAxesKeySuffix(axes graphicsCellAxes) string {
 	}
 }
 
-func graphicsAssetKeyForSource(source string, generation uint64, asset graphics.AssetView) string {
+func graphicsAssetKeyForSource(source string, asset graphics.AssetView) string {
 	digest := sha256.Sum256(asset.Encoded())
 	if source == "" {
-		return fmt.Sprintf("g%d:%s:%d:%d:%x", generation, asset.ID().String(), asset.Width(), asset.Height(), digest)
+		return fmt.Sprintf("%s:%d:%d:%x", asset.ID().String(), asset.Width(), asset.Height(), digest)
 	}
-	return fmt.Sprintf("s:%s:g%d:%s:%d:%d:%x", source, generation, asset.ID().String(), asset.Width(), asset.Height(), digest)
+	return fmt.Sprintf("s:%s:%s:%d:%d:%x", source, asset.ID().String(), asset.Width(), asset.Height(), digest)
 }
 
-func graphicsPlacementKeyPartsForSourceOrdered(source string, paneOrder, order int, generation uint64, placementID, assetKey string, sourceRect, dest graphics.PixelRect, cells graphics.CellRect, layer int64) string {
+func graphicsPlacementKeyPartsForSourceOrdered(source string, paneOrder, order int, placementID, assetKey string, sourceRect, dest graphics.PixelRect, cells graphics.CellRect, layer int64) string {
 	if source == "" {
-		return fmt.Sprintf("g%d:%s:%s:%v:%v:%v:%d", generation, placementID, assetKey, sourceRect, dest, cells, layer)
+		return fmt.Sprintf("%s:%s:%v:%v:%v:%d", placementID, assetKey, sourceRect, dest, cells, layer)
 	}
 	// Put the fixed-width pane/scene order first so map iteration is irrelevant:
 	// placements are replayed in layout/scene order, while the remaining fields
-	// still distinguish clipped fragments and scene generations. The source
-	// identity itself deliberately excludes order so moving a pane can retain
-	// its attachment-local uploaded asset and only replace its placement.
-	return fmt.Sprintf("o%08d:%08d:s:%s:g%d:%s:%s:%v:%v:%v:%d", paneOrder, order, source, generation, placementID, assetKey, sourceRect, dest, cells, layer)
+	// still distinguish clipped fragments. The source identity itself
+	// deliberately excludes order so moving a pane can retain its
+	// attachment-local uploaded asset and only replace its placement.
+	return fmt.Sprintf("o%08d:%08d:s:%s:%s:%s:%v:%v:%v:%d", paneOrder, order, source, placementID, assetKey, sourceRect, dest, cells, layer)
 }
 
 func sortedOutputAssets(values map[string]graphicsOutputAsset) []graphicsOutputAsset {
@@ -770,12 +761,6 @@ func placementRecordWithTransform(assetID uint64, placement graphicsOutputPlacem
 		}
 		if axes.rows {
 			header += ",r=" + strconv.FormatInt(cells.Height, 10)
-		}
-		if cells.X != 0 {
-			header += ",H=" + strconv.FormatInt(cells.X, 10)
-		}
-		if cells.Y != 0 {
-			header += ",V=" + strconv.FormatInt(cells.Y, 10)
 		}
 	}
 	if placement.layer != 0 {

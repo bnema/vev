@@ -1454,3 +1454,78 @@ func TestGraphicsOutputRelaysOnlyExplicitCellAxes(t *testing.T) {
 		})
 	}
 }
+
+func TestGraphicsOutputTopClippedPlacementOmitsRelativeOffsets(t *testing.T) {
+	screen := vt.NewScreenWithHistory(10, 6, vt.HistoryConfig{MaxRows: 64, MaxBytes: 1 << 20, ChunkRows: 4})
+	screen.SetGeometry(vt.Geometry{Cols: 10, Rows: 6, PixelWidth: 100, PixelHeight: 120})
+	// Place a 4x4-cell image at row 1, then scroll up 1 row so 3 rows remain visible.
+	screen.Write([]byte("\x1b[1;1H\x1b_Ga=T,f=24,s=1,v=1,c=4,r=4,C=1;AAAA\x1b\\\x1b[6;1H\n"))
+
+	state := graphicsPaneTestState("tab-a", capturedPaneRenderState{
+		id:               "pane",
+		graphics:         screen.GraphicsSnapshot(),
+		graphicsGeometry: domain.Geometry{Size: domain.Size{Cols: 10, Rows: 6}, PixelWidth: 100, PixelHeight: 120},
+		placement:        layout.Placement{ID: "pane", Content: domain.Rect{Width: 10, Height: 6}},
+	})
+	prepared, err := graphicsOutputData(state, graphicsPaneTestClient(), true)
+	require.NoError(t, err)
+	text := string(prepared.data)
+	require.Contains(t, text, ",c=4,r=3,")
+	require.NotContains(t, text, ",H=")
+	require.NotContains(t, text, ",V=")
+
+	outer := vt.NewScreen(10, 7)
+	outer.SetGeometry(vt.Geometry{Cols: 10, Rows: 7, PixelWidth: 100, PixelHeight: 140})
+	outer.Write(prepared.data)
+	require.Len(t, outer.GraphicsSnapshot().Placements(), 1, "outer terminal must accept top-clipped placement")
+}
+
+func TestGraphicsOutputLiveScrollReusesUploadedAsset(t *testing.T) {
+	screen := vt.NewScreenWithHistory(10, 6, vt.HistoryConfig{MaxRows: 64, MaxBytes: 1 << 20, ChunkRows: 4})
+	screen.SetGeometry(vt.Geometry{Cols: 10, Rows: 6, PixelWidth: 100, PixelHeight: 120})
+	screen.Write([]byte("\x1b[3;1H\x1b_Ga=T,f=24,s=1,v=1,c=2,r=2,C=1;AAAA\x1b\\"))
+
+	ac := graphicsPaneTestClient()
+	makeState := func() *capturedRenderState {
+		return graphicsPaneTestState("tab-a", capturedPaneRenderState{
+			id:               "pane",
+			graphics:         screen.GraphicsSnapshot(),
+			graphicsGeometry: domain.Geometry{Size: domain.Size{Cols: 10, Rows: 6}, PixelWidth: 100, PixelHeight: 120},
+			placement:        layout.Placement{ID: "pane", Content: domain.Rect{Width: 10, Height: 6}},
+		})
+	}
+
+	first, err := graphicsOutputData(makeState(), ac, true)
+	require.NoError(t, err)
+	first.commit()
+	require.Contains(t, string(first.data), "a=t,")
+
+	screen.Write([]byte("\x1b[6;1H\n"))
+	second, err := graphicsOutputData(makeState(), ac, false)
+	require.NoError(t, err)
+	second.commit()
+	require.NotContains(t, string(second.data), "a=t,", "scrolling must move the placement without re-uploading the asset")
+	require.Contains(t, string(second.data), "a=p,")
+}
+
+func TestGraphicsOutputFloatingCoverageKeepsUncoveredCellPlacement(t *testing.T) {
+	screen := vt.NewScreenWithHistory(20, 10, vt.HistoryConfig{MaxRows: 64, MaxBytes: 1 << 20, ChunkRows: 4})
+	screen.SetGeometry(vt.Geometry{Cols: 20, Rows: 10, PixelWidth: 200, PixelHeight: 200})
+	screen.Write([]byte("\x1b[7;1H\x1b_Ga=T,f=24,s=1,v=1,c=2,r=2,C=1;AAAA\x1b\\"))
+
+	state := graphicsPaneTestState("tab-a", capturedPaneRenderState{
+		id:               "pane",
+		graphics:         screen.GraphicsSnapshot(),
+		graphicsGeometry: domain.Geometry{Size: domain.Size{Cols: 20, Rows: 10}, PixelWidth: 200, PixelHeight: 200},
+		placement:        layout.Placement{ID: "pane", Content: domain.Rect{Width: 20, Height: 10}},
+	})
+	state.floating = capturedFloatingRenderState{
+		visible: true,
+		geometry: floatingGeometry{
+			Bounds: domain.Rect{X: 0, Y: 0, Width: 20, Height: 4},
+			Inner:  domain.Rect{X: 1, Y: 1, Width: 18, Height: 2},
+		},
+	}
+	_, placements := composedGraphicsRecords(state)
+	require.Len(t, placements, 1, "an uncovered cell placement below a floating pane must stay visible")
+}
