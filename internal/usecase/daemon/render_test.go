@@ -635,59 +635,138 @@ func TestPTYEOFFinalTabKillsSessionAndDetaches(t *testing.T) {
 	})
 }
 
-// TestSessionEndSendsDetachedBeforeClosing keeps the connection loop receiving
-// client messages while its session dies: the loop leaves as soon as the
-// session is gone, but the transport closes only after Detached was sent.
-func TestSessionEndSendsDetachedBeforeClosing(t *testing.T) {
+// TestFailedHandshakeSendsDetachedBeforeClosing ends a session while its
+// client is still attaching: the transport closes only after Detached was
+// sent, so the client learns why.
+func TestFailedHandshakeSendsDetachedBeforeClosing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p, releasePTY := newBlockingPTY(t)
 		defer releasePTY()
 		d := newTestDaemon(t, newFactorySeq(t, p), newStubClock(t))
-		var mu sync.Mutex
-		var order []string
-		note := func(step string) {
-			mu.Lock()
-			defer mu.Unlock()
-			order = append(order, step)
-		}
-		tr := newMockServerConnection(t)
-		recv := make(chan wire.Envelope, 4)
-		recv <- mustHello(protocol.IntentEphemeral, "", domain.Size{Cols: 80, Rows: 24})
-		sending, release := make(chan struct{}), make(chan struct{})
-		tr.EXPECT().Recv().RunAndReturn(func() (wire.Envelope, error) {
-			envelope, ok := <-recv
-			if !ok {
-				return wire.Envelope{}, io.EOF
-			}
-			return envelope, nil
-		}).Maybe()
-		tr.EXPECT().Send(mock.Anything).RunAndReturn(func(envelope wire.Envelope) error {
-			if _, ok := decodeServerMessage(t, envelope).(protocol.Detached); ok {
-				close(sending)
-				<-release
-				note("detached")
-			}
-			return nil
-		}).Maybe()
-		tr.EXPECT().Close().RunAndReturn(func() error { note("close"); return nil }).Maybe()
+		tr, order, sending, release := newDetachOrderConnection(t)
+		sess, ac, err := d.route(protocol.Hello{Version: protocol.Version, Intent: protocol.IntentNew, Name: "ending", Size: domain.Size{Cols: 80, Rows: 24}, TermEnv: "xterm-256color"}, tr)
+		require.NoError(t, err)
+
+		require.NoError(t, d.killSession(sess, protocol.ReasonSessionKilled, true))
+		<-sending
+		var left sync.WaitGroup
+		left.Go(func() { d.failHandshakeAttachment(sess, ac, tr, true) })
+		synctest.Wait()
+		close(release)
+		left.Wait()
+		d.waitNotifies()
+		require.Equal(t, "detached", order()[0], "closing first hides why the session ended")
+	})
+}
+
+// TestConnectionHandlerSendsDetachedBeforeClosing drives the whole connection
+// handler: a client message wakes its loop while Detached is being sent.
+func TestConnectionHandlerSendsDetachedBeforeClosing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, releasePTY := newBlockingPTY(t)
+		defer releasePTY()
+		d := newTestDaemon(t, newFactorySeq(t, p), newStubClock(t))
+		tr, order, sending, release := newDetachOrderConnection(t,
+			mustHello(protocol.IntentEphemeral, "", domain.Size{Cols: 80, Rows: 24}),
+			mustClientEnvelope(protocol.Ack{Epoch: 1, State: 1}))
 		var served sync.WaitGroup
 		served.Go(func() { d.handleConn(tr) })
 		synctest.Wait()
 
 		require.NoError(t, d.killSession(firstSession(d), protocol.ReasonSessionKilled, true))
 		<-sending
-		// The client acknowledges a frame while Detached is still being sent.
-		recv <- mustClientEnvelope(protocol.Ack{Epoch: 1, State: 1})
 		synctest.Wait()
 		close(release)
 		served.Wait()
 		d.waitNotifies()
-		close(recv)
+		require.Equal(t, "detached", order()[0], "closing first hides why the session ended")
+	})
+}
+
+// TestDetachedNoticeReleasesHandler pins that a handler waiting for an owed
+// Detached message is always released, with or without a transport to send it.
+func TestDetachedNoticeReleasesHandler(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		transport bool
+	}{{name: "sent", transport: true}, {name: "no transport"}} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d, sess, ac, _, _ := newManualTabSession(t, 1)
+				expected := ac.transportSnapshot()
+				frozen := freezeAttachmentEffectGates(ac)
+				sess.mu.Lock()
+				retired := detachMoveAttachmentsLocked(sess, map[*attachedClient]transportSnapshot{ac: expected})
+				sess.mu.Unlock()
+				frozen.unfreeze()
+				require.Len(t, retired, 1)
+				var released atomic.Bool
+				var handler sync.WaitGroup
+				handler.Go(func() {
+					ac.awaitDetachedNotice()
+					released.Store(true)
+				})
+				synctest.Wait()
+				require.False(t, released.Load(), "the message is still owed")
+
+				if !tt.transport {
+					retired[0].transport = transportSnapshot{}
+				}
+				d.notifyDetachedSnapshotAsync(retired[0], protocol.ReasonSessionKilled)
+				handler.Wait()
+				d.waitNotifies()
+			})
+		})
+	}
+}
+
+// newDetachOrderConnection receives the given client messages, the last one
+// only once a Detached message is being sent, and then nothing until it closes.
+// Sending Detached closes sending and completes when release closes; order
+// lists when that and the first close happened.
+func newDetachOrderConnection(t *testing.T, messages ...wire.Envelope) (tr *mockServerConnection, order func() []string, sending, release chan struct{}) {
+	t.Helper()
+	sending, release = make(chan struct{}), make(chan struct{})
+	closed := make(chan struct{})
+	var mu sync.Mutex
+	var steps []string
+	note := func(step string) {
 		mu.Lock()
 		defer mu.Unlock()
-		require.NotEmpty(t, order)
-		require.Equal(t, "detached", order[0], "closing first hides why the session ended")
-	})
+		steps = append(steps, step)
+	}
+	tr = newMockServerConnection(t)
+	received := 0
+	tr.EXPECT().Recv().RunAndReturn(func() (wire.Envelope, error) {
+		if received < len(messages) {
+			if received > 0 {
+				<-sending
+			}
+			received++
+			return messages[received-1], nil
+		}
+		<-closed
+		return wire.Envelope{}, io.EOF
+	}).Maybe()
+	tr.EXPECT().Send(mock.Anything).RunAndReturn(func(envelope wire.Envelope) error {
+		if _, ok := decodeServerMessage(t, envelope).(protocol.Detached); ok {
+			close(sending)
+			<-release
+			note("detached")
+		}
+		return nil
+	}).Maybe()
+	var once sync.Once
+	tr.EXPECT().Close().RunAndReturn(func() error {
+		note("close")
+		once.Do(func() { close(closed) })
+		return nil
+	}).Maybe()
+	return tr, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), steps...)
+	}, sending, release
 }
 
 // --- resize ordering --------------------------------------------------------

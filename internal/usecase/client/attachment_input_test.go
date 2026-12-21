@@ -32,6 +32,7 @@ func (r *inputTestReader) Read(p []byte) (int, error) {
 }
 
 type inputHarness struct {
+	host   *attachmentHost
 	stream *streamLog
 	pump   *terminalInputPump
 	term   *workerTestTerminal
@@ -75,7 +76,7 @@ func startInputHarnessOn(t *testing.T, themes *terminalThemeState, request ports
 		reader: reader,
 		events: make(chan AttachmentEvent, 1),
 	}
-	host := newAttachmentHost(attachmentHostConfig{Terminal: h.term.port, Clock: newSupervisorTestClock(t).port, Input: pump})
+	h.host = newAttachmentHost(attachmentHostConfig{Terminal: h.term.port, Clock: newSupervisorTestClock(t).port, Input: pump})
 	cfg := sessionTestWorkerConfig(request)
 	cfg.Clock = h.clock.port
 	cfg.Theme = themes
@@ -84,7 +85,7 @@ func startInputHarnessOn(t *testing.T, themes *terminalThemeState, request ports
 	worker, err := newSessionAttachmentWorker(cfg)
 	require.NoError(t, err)
 	go func() {
-		event, _ := host.Run(context.Background(), AttachmentToken{Generation: 4, Attempt: 1}, worker, transport)
+		event, _ := h.host.Run(context.Background(), AttachmentToken{Generation: 4, Attempt: 1}, worker, transport)
 		h.events <- event
 	}()
 	awaitHello(t, h.stream)

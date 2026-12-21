@@ -185,6 +185,8 @@ func (d *Daemon) failHandshakeAttachment(sess *session, ac *attachedClient, tr p
 	} else {
 		d.clientGoneWithoutNotice(sess, ac, tr, true)
 	}
+	// The session may have ended during the handshake.
+	ac.awaitDetachedNotice()
 	if tr != nil {
 		_ = tr.Close()
 	}

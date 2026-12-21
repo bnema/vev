@@ -63,10 +63,12 @@ type terminalInputPump struct {
 	keys *terminalKeys
 	// frame follows the reader's sequences and pastes, and lastRead is when it
 	// last advanced. Guarded by mu.
-	frame      inputFrame
-	lastRead   time.Time
-	done       chan struct{}
-	automation chan terminalAutomationRequest
+	frame    inputFrame
+	lastRead time.Time
+	// pasteStalled is set once an open paste paused for pasteSafetyDelay.
+	pasteStalled bool
+	done         chan struct{}
+	automation   chan terminalAutomationRequest
 
 	mu sync.Mutex
 	// residual holds scanner bytes that were read but not delivered when an
@@ -382,16 +384,25 @@ func (p *terminalInputPump) keepTyped(data []byte, at inputDiscard) []byte {
 	p.mu.Lock()
 	if now.Sub(p.lastRead) >= pasteSafetyDelay {
 		// The rest of a sequence or paste follows at once. After a pause its
-		// end was lost, and waiting for it would drop input forever.
-		p.frame = inputFrame{}
+		// end was lost, and waiting for it would drop input forever. A paste
+		// gets a second chance: a slow link may only have stalled it, and its
+		// rest must not run as typed commands.
+		if p.frame.paste && !p.pasteStalled {
+			p.pasteStalled = true
+		} else {
+			p.frame, p.pasteStalled = inputFrame{}, false
+		}
 	}
 	p.lastRead = now
 	tail := p.frame.advance(data)
+	if !p.frame.paste {
+		p.pasteStalled = false
+	}
 	drop, resolved := 0, false
 	switch {
 	case at.active:
 		drop = len(data)
-	case p.discardOpen:
+	case p.discardOpen && p.discards == at.count:
 		drop = tail
 		p.discardOpen = tail == len(data) && p.frame.open()
 		resolved = !p.discardOpen

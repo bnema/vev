@@ -471,12 +471,15 @@ func TestAttachmentWorkerStalledLink(t *testing.T) {
 func TestAttachmentWorkerReportsWhyStreamEnded(t *testing.T) {
 	loss := testStreamLoss()
 	for _, tt := range []struct {
-		name     string
-		last     []protocol.ServerMessage
-		lost     bool
+		name string
+		last []protocol.ServerMessage
+		lost bool
+		// detach asks for the picker before the stream ends.
+		detach   bool
 		wantKind AttachmentEventKind
 		wantErr  error
 	}{
+		{name: "session removed during a detach", last: []protocol.ServerMessage{protocol.Detached{Reason: protocol.ReasonSessionKilled}}, detach: true, wantKind: AttachmentEventEnded, wantErr: errDetachToPicker},
 		{name: "session removed", last: []protocol.ServerMessage{protocol.UIReceipt{}, protocol.Detached{Reason: protocol.ReasonSessionKilled}}, wantKind: AttachmentEventEnded, wantErr: errSessionGone},
 		{name: "no reason", wantKind: AttachmentEventFailed, wantErr: errSessionTestClosed},
 		{name: "lost stream", last: []protocol.ServerMessage{protocol.Detached{Reason: protocol.ReasonSessionKilled}}, lost: true, wantKind: AttachmentEventLost, wantErr: loss},
@@ -509,6 +512,10 @@ func TestAttachmentWorkerReportsWhyStreamEnded(t *testing.T) {
 				s.stall.Store(true)
 				h.send("a")
 				<-s.entered
+				if tt.detach {
+					h.host.requestDetach(AttachmentToken{Generation: 4, Attempt: 1})
+					synctest.Wait()
+				}
 				if tt.lost {
 					base.fail(loss)
 				} else {

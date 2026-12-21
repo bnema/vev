@@ -332,10 +332,18 @@ func pendingDetached(stream ports.BrokerLogicalConnection, incoming <-chan serve
 // any: the removed session is then that one or the one last shown.
 type sessionGoneError struct {
 	switchingTo protocol.ExactSessionTarget
+	// requested is the detach the user had asked for meanwhile, if any. It
+	// decides where the client goes.
+	requested error
 }
 
 func (e sessionGoneError) Error() string { return errSessionGone.Error() }
-func (e sessionGoneError) Unwrap() error { return errSessionGone }
+func (e sessionGoneError) Unwrap() []error {
+	if e.requested == nil {
+		return []error{errSessionGone}
+	}
+	return []error{errSessionGone, e.requested}
+}
 
 // pumpAttached publishes output and concurrently forwards the foreground's
 // authorized input, latest geometry and explicit lifecycle decision.
@@ -366,7 +374,12 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 	}
 	var samePeerRequests uint64
 	var samePeerSwitch *samePeerSwitchPending
+	// requested is the end the user's detach leads to, once one was accepted.
+	var requested *AttachmentEvent
 	detached := func(reason uint8) AttachmentEvent {
+		if requested != nil && reason != protocol.ReasonSessionKilled {
+			return *requested
+		}
 		switch reason {
 		case protocol.ReasonDetachToPicker:
 			return attachmentLifecycleEnd(token, AttachmentDetachToPicker)
@@ -378,6 +391,9 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 			gone := sessionGoneError{}
 			if samePeerSwitch != nil {
 				gone.switchingTo = samePeerSwitch.target
+			}
+			if requested != nil {
+				gone.requested = requested.Err
 			}
 			return AttachmentEvent{Token: token, Kind: AttachmentEventEnded, Err: gone}
 		}
@@ -768,6 +784,9 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 				}
 				event.message = protocol.Input{InputSeq: input.nextSeq(), ActionID: event.input.actionID, Data: append([]byte(nil), event.input.Data...)}
 			}
+			if event.action != 0 {
+				requested = new(attachmentLifecycleEnd(token, event.action))
+			}
 			if resize, ok := event.message.(protocol.Resize); ok {
 				if err := echo.resized(resize.Size); err != nil {
 					return w.settle(ctx, fg, stream, token, err)
@@ -803,7 +822,7 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 				if err := w.drainOutbox(ctx, fg, stream); err != nil {
 					return w.settle(ctx, fg, stream, token, err)
 				}
-				return attachmentLifecycleEnd(token, event.action)
+				return *requested
 			}
 		case <-progress:
 			if err := ackWritten(); err != nil {
