@@ -806,6 +806,49 @@ func TestLogicalCloseIsolation(t *testing.T) {
 	})
 }
 
+// TestLogicalSendAfterPeerEnd pins what a write reports once the peer ended the
+// stream: io.EOF after an orderly Close, and the loss after a Reset.
+func TestLogicalSendAfterPeerEnd(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		frame ServerMessage
+		lost  bool
+	}{
+		{name: "orderly close", frame: Close{Physical: 1}},
+		{name: "reset", frame: Reset{Physical: 1, HasError: true, Error: ErrorDetail{Code: ports.BrokerErrorUnavailable, Text: "reset", FailureKind: domain.RemoteFailureTransport}}, lost: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T) {
+				pump, carrier := newTestPump(t, DirectionServer)
+				pump.Start(context.Background())
+				require.NoError(t, pump.Engine().Open(openFor(1)))
+				require.NoError(t, pump.Engine().Opened(Opened{Ref: testRef(1)}))
+				status := mustStatus(t, pump.Engine(), 1)
+				connection := newLogicalConnection(pump, status.Ref, status.Done, pump.cause(1))
+				// An unread chunk keeps the closed stream readable.
+				deliverServerFrame(t, carrier, Data{Physical: 1, Data: []byte{0, 0, 0, 1, 7}})
+				deliverServerFrame(t, carrier, tt.frame)
+				requireSettled(t, func() bool {
+					status, ok := pump.Engine().Status(1)
+					return ok && status.State != StreamOpen
+				})
+
+				err := connection.SendEnvelope([]byte("late"))
+				if tt.lost {
+					var loss ports.BrokerStreamLost
+					require.ErrorAs(t, err, &loss)
+				} else {
+					require.ErrorIs(t, err, io.EOF)
+					payload, err := connection.RecvEnvelope()
+					require.NoError(t, err)
+					require.Equal(t, []byte{7}, payload)
+				}
+				require.NoError(t, connection.Close())
+			})
+		})
+	}
+}
+
 // TestLogicalCloseDiscardsQueuedInboundReleasesAccounting proves a local Close
 // first discards the inbound chunks the engine already accepted for its stream:
 // the engine's orderly Close reaches its terminal state, releasing both the

@@ -139,11 +139,12 @@ type serverReceive struct {
 // bounded: it buffers one message and blocks on the next read, and the stream's
 // Close contract unblocks the read. The returned stop channel releases the
 // reader when the run ends, so a message the worker no longer reads can never
-// pin it.
+// pin it. The message channel closes after the terminal receive error.
 func startServerReceive(stream ports.BrokerLogicalConnection) (<-chan serverReceive, chan struct{}) {
 	out := make(chan serverReceive, 1)
 	stop := make(chan struct{})
 	go func() {
+		defer close(out)
 		for {
 			message, err := stream.ReceiveServer()
 			select {
@@ -310,6 +311,22 @@ var (
 	errSessionGone = errors.New("client: session gone")
 )
 
+// pendingDetached reads what is left of a stream whose write failed and returns
+// the reason of the Detached message in it, if any. A lost stream has none.
+func pendingDetached(stream ports.BrokerLogicalConnection, incoming <-chan serverReceive) (uint8, bool) {
+	if stream.Err() != nil {
+		return 0, false
+	}
+	// Closing keeps what was received and ends the reads after it.
+	_ = stream.Close()
+	for result := range incoming {
+		if message, ok := result.message.(protocol.Detached); ok {
+			return message.Reason, true
+		}
+	}
+	return 0, false
+}
+
 // sessionGoneError is errSessionGone for a live attachment. switchingTo is the
 // destination of an in-place switch the daemon had not completed on screen, if
 // any: the removed session is then that one or the one last shown.
@@ -322,7 +339,7 @@ func (e sessionGoneError) Unwrap() error { return errSessionGone }
 
 // pumpAttached publishes output and concurrently forwards the foreground's
 // authorized input, latest geometry and explicit lifecycle decision.
-func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg AttachmentForeground, raw ports.BrokerLogicalConnection, token AttachmentToken, state outputApplyState, initial protocol.Output, incoming <-chan serverReceive) AttachmentEvent {
+func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg AttachmentForeground, raw ports.BrokerLogicalConnection, token AttachmentToken, state outputApplyState, initial protocol.Output, incoming <-chan serverReceive) (event AttachmentEvent) {
 	pumpCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Every send while attached goes through the outbox so a stalled link
@@ -349,6 +366,33 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 	}
 	var samePeerRequests uint64
 	var samePeerSwitch *samePeerSwitchPending
+	detached := func(reason uint8) AttachmentEvent {
+		switch reason {
+		case protocol.ReasonDetachToPicker:
+			return attachmentLifecycleEnd(token, AttachmentDetachToPicker)
+		case protocol.ReasonDetach:
+			// The daemon confirmed the user's explicit detach request: the
+			// client exits cleanly instead of falling back to the picker.
+			return attachmentLifecycleEnd(token, AttachmentDetachAndExit)
+		case protocol.ReasonSessionKilled:
+			gone := sessionGoneError{}
+			if samePeerSwitch != nil {
+				gone.switchingTo = samePeerSwitch.target
+			}
+			return AttachmentEvent{Token: token, Kind: AttachmentEventEnded, Err: gone}
+		}
+		return AttachmentEvent{Token: token, Kind: AttachmentEventEnded}
+	}
+	defer func() {
+		// A write that failed because the daemon ended the stream must not
+		// hide the reason it sent first.
+		if stream.failure() == nil || ctx.Err() != nil {
+			return
+		}
+		if reason, ok := pendingDetached(raw, incoming); ok {
+			event = detached(reason)
+		}
+	}()
 	// repaintOwed is set while a picker in-place switch replaced the closing
 	// picker's repaint: if the source is kept after all, the worker still owes
 	// the daemon that full repaint over the picker box.
@@ -670,21 +714,7 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 			case protocol.ErrorMsg:
 				return AttachmentEvent{Token: token, Kind: AttachmentEventFailed, Err: &ProtocolError{Code: typed.Code, Text: typed.Text}}
 			case protocol.Detached:
-				switch typed.Reason {
-				case protocol.ReasonDetachToPicker:
-					return attachmentLifecycleEnd(token, AttachmentDetachToPicker)
-				case protocol.ReasonDetach:
-					// The daemon confirmed the user's explicit detach request: the
-					// client exits cleanly instead of falling back to the picker.
-					return attachmentLifecycleEnd(token, AttachmentDetachAndExit)
-				case protocol.ReasonSessionKilled:
-					gone := sessionGoneError{}
-					if samePeerSwitch != nil {
-						gone.switchingTo = samePeerSwitch.target
-					}
-					return AttachmentEvent{Token: token, Kind: AttachmentEventEnded, Err: gone}
-				}
-				return AttachmentEvent{Token: token, Kind: AttachmentEventEnded}
+				return detached(typed.Reason)
 			}
 		case event := <-outgoing:
 			if event.input != nil && event.input.Err != nil {

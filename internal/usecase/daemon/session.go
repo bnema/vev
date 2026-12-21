@@ -2007,6 +2007,7 @@ func (d *Daemon) killSessionWithSnapshotDeadlineAndCondition(sess *session, reas
 			return
 		}
 		attachments = append(attachments, detachedAttachmentSnapshot{ac: attached, transport: participants.transports[attached]})
+		attached.expectDetachedNotice()
 		attached.setSession(nil)
 		attached.invalidateFrozenAttachmentCapability()
 	}

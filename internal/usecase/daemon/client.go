@@ -102,7 +102,11 @@ type appliedTheme struct {
 }
 
 type attachedClient struct {
-	tr                     ports.ServerConnection
+	tr ports.ServerConnection
+	// detachedNotice is set when a teardown removed this attachment and still
+	// owes its client a Detached message; it closes once that was sent. Guarded
+	// by linkMu.
+	detachedNotice         chan struct{}
 	transportIncarnation   uint64
 	output                 *attachmentOutput
 	overlays               *overlayRuntime
@@ -395,6 +399,37 @@ func (ac *attachedClient) transportSnapshotCurrent(expected transportSnapshot) b
 	return ac.tr == expected.transport && ac.transportIncarnation == expected.incarnation
 }
 
+// expectDetachedNotice records that a teardown will notify this attachment
+// through notifyDetachedSnapshotAsync. Call it before clearing the session.
+func (ac *attachedClient) expectDetachedNotice() {
+	ac.linkMu.Lock()
+	defer ac.linkMu.Unlock()
+	if ac.detachedNotice == nil {
+		ac.detachedNotice = make(chan struct{})
+	}
+}
+
+func (ac *attachedClient) finishDetachedNotice() {
+	ac.linkMu.Lock()
+	defer ac.linkMu.Unlock()
+	if ac.detachedNotice != nil {
+		close(ac.detachedNotice)
+		ac.detachedNotice = nil
+	}
+}
+
+// awaitDetachedNotice waits for an owed Detached message. The connection loop
+// may leave as soon as the session is gone, and closing the transport then
+// would hide from the client why it ended.
+func (ac *attachedClient) awaitDetachedNotice() {
+	ac.linkMu.Lock()
+	notice := ac.detachedNotice
+	ac.linkMu.Unlock()
+	if notice != nil {
+		<-notice
+	}
+}
+
 func (ac *attachedClient) closeCapturedTransport(tr ports.ServerConnection) error {
 	if tr == nil {
 		return nil
@@ -674,7 +709,11 @@ type detachedAttachmentSnapshot struct {
 // captured by atomic session teardown. It cannot touch a later link installed
 // on the same attachedClient object.
 func (d *Daemon) notifyDetachedSnapshotAsync(snapshot detachedAttachmentSnapshot, reason uint8) {
-	if snapshot.ac == nil || snapshot.transport.transport == nil {
+	if snapshot.ac == nil {
+		return
+	}
+	if snapshot.transport.transport == nil {
+		snapshot.ac.finishDetachedNotice()
 		return
 	}
 	done := make(chan struct{})
@@ -694,6 +733,7 @@ func (d *Daemon) notifyDetachedSnapshotAsync(snapshot detachedAttachmentSnapshot
 
 	go func() {
 		defer close(done)
+		defer snapshot.ac.finishDetachedNotice()
 		_, _ = d.boundedSendWith(snapshot.transport.transport, func() error {
 			return snapshot.ac.sendExpectedTransport(snapshot.transport, serverDetached(reason))
 		})

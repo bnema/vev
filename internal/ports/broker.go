@@ -897,6 +897,8 @@ var _ BrokerNavigator = (BrokerService)(nil)
 
 // BrokerEnvelopeStream carries opaque complete session envelopes across the core.
 type BrokerEnvelopeStream interface {
+	// SendEnvelope returns io.EOF once the peer ended the stream in order.
+	// RecvEnvelope then still returns what the peer sent before that.
 	SendEnvelope([]byte) error
 	RecvEnvelope() ([]byte, error)
 	Done() <-chan struct{}

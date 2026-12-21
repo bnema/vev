@@ -27,6 +27,7 @@ func detachMoveAttachmentsLocked(sess *session, transports map[*attachedClient]t
 	retired := make([]detachedAttachmentSnapshot, 0, len(attachments))
 	for _, ac := range attachments {
 		retired = append(retired, detachedAttachmentSnapshot{ac: ac, transport: transports[ac]})
+		ac.expectDetachedNotice()
 		ac.setSession(nil)
 		ac.invalidateFrozenAttachmentCapability()
 	}

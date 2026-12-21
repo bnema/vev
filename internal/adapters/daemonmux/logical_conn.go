@@ -288,6 +288,8 @@ func (c *LogicalConnection) Err() error { return c.terminal.Err() }
 // FailureKind classifies Err. It is None while open and for an orderly Close.
 func (c *LogicalConnection) FailureKind() domain.RemoteFailureKind { return c.terminal.FailureKind() }
 
+// SendEnvelope sends one envelope. It returns io.EOF once the stream ended in
+// order, possibly while RecvEnvelope still has envelopes to deliver.
 func (c *LogicalConnection) SendEnvelope(payload []byte) error {
 	if c.settled() {
 		return c.terminalError()
@@ -295,7 +297,13 @@ func (c *LogicalConnection) SendEnvelope(payload []byte) error {
 	if len(payload) > wire.AbsoluteEnvelopeLimit {
 		return streamframe.ErrTooLarge
 	}
-	return c.raw.Send(wire.Envelope{Payload: payload})
+	err := c.raw.Send(wire.Envelope{Payload: payload})
+	if errors.Is(err, ErrLogicalClosed) || errors.Is(err, streamframe.ErrClosed) {
+		// A peer Reset may not have reached this connection yet.
+		c.settleFromCause()
+		return c.terminalError()
+	}
+	return err
 }
 
 func (c *LogicalConnection) RecvEnvelope() ([]byte, error) {

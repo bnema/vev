@@ -85,6 +85,11 @@ func (st *serverStream) relayClient() {
 			return
 		}
 		if err := st.core.SendEnvelope(envelope.Payload); err != nil {
+			if errors.Is(err, io.EOF) {
+				// The daemon ended the stream. relayServer still delivers what
+				// it sent first, such as why, and then settles the stream.
+				return
+			}
 			st.fail(coreFailure(st.core, err))
 			return
 		}

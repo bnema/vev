@@ -1426,6 +1426,7 @@ func (d *Daemon) handleHelloWithContext(handshakeCtx context.Context, timedOut <
 	stopHandshakeTransport()
 	finishHandshake()
 	d.runConnLoop(ac)
+	ac.awaitDetachedNotice()
 	_ = tr.Close()
 }
 

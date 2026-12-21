@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -459,6 +460,65 @@ func TestAttachmentWorkerStalledLink(t *testing.T) {
 				require.True(t, len(base.messages()) >= 2)
 				s.stall.Store(true)
 				tt.run(t, h, s)
+			})
+		})
+	}
+}
+
+// TestAttachmentWorkerReportsWhyStreamEnded fails a write because the daemon
+// ended the stream, before the worker read the daemon's last messages: the
+// reason among them still decides the outcome.
+func TestAttachmentWorkerReportsWhyStreamEnded(t *testing.T) {
+	loss := testStreamLoss()
+	for _, tt := range []struct {
+		name     string
+		last     []protocol.ServerMessage
+		lost     bool
+		wantKind AttachmentEventKind
+		wantErr  error
+	}{
+		{name: "session removed", last: []protocol.ServerMessage{protocol.UIReceipt{}, protocol.Detached{Reason: protocol.ReasonSessionKilled}}, wantKind: AttachmentEventEnded, wantErr: errSessionGone},
+		{name: "no reason", wantKind: AttachmentEventFailed, wantErr: errSessionTestClosed},
+		{name: "lost stream", last: []protocol.ServerMessage{protocol.Detached{Reason: protocol.ReasonSessionKilled}}, lost: true, wantKind: AttachmentEventLost, wantErr: loss},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := make(chan struct{})
+				last := tt.last
+				base := newSessionStream(t)
+				s := &stallingSessionStream{streamLog: base, entered: make(chan struct{}, 1), release: make(chan struct{})}
+				base.conn = configureSessionStream(t, base, func(m *portsmocks.MockBrokerLogicalConnection, _ *streamLog) {
+					m.EXPECT().SendClient(mock.Anything).RunAndReturn(s.send).Maybe()
+					m.EXPECT().ReceiveServer().RunAndReturn(func() (protocol.ServerMessage, error) {
+						select {
+						case message := <-base.incoming:
+							return message, nil
+						case <-base.closed:
+						}
+						<-gate
+						if len(last) == 0 {
+							return nil, io.EOF
+						}
+						message := last[0]
+						last = last[1:]
+						return message, nil
+					}).Maybe()
+				}).conn
+				h := startInputHarnessOn(t, nil, sessionTestRequest(true), nil, base, base.conn)
+				synctest.Wait()
+				s.stall.Store(true)
+				h.send("a")
+				<-s.entered
+				if tt.lost {
+					base.fail(loss)
+				} else {
+					require.NoError(t, base.conn.Close())
+				}
+				synctest.Wait()
+				close(gate)
+				event := <-h.events
+				require.Equal(t, tt.wantKind, event.Kind)
+				require.ErrorIs(t, event.Err, tt.wantErr)
 			})
 		})
 	}

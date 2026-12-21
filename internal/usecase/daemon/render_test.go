@@ -635,6 +635,61 @@ func TestPTYEOFFinalTabKillsSessionAndDetaches(t *testing.T) {
 	})
 }
 
+// TestSessionEndSendsDetachedBeforeClosing keeps the connection loop receiving
+// client messages while its session dies: the loop leaves as soon as the
+// session is gone, but the transport closes only after Detached was sent.
+func TestSessionEndSendsDetachedBeforeClosing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, releasePTY := newBlockingPTY(t)
+		defer releasePTY()
+		d := newTestDaemon(t, newFactorySeq(t, p), newStubClock(t))
+		var mu sync.Mutex
+		var order []string
+		note := func(step string) {
+			mu.Lock()
+			defer mu.Unlock()
+			order = append(order, step)
+		}
+		tr := newMockServerConnection(t)
+		recv := make(chan wire.Envelope, 4)
+		recv <- mustHello(protocol.IntentEphemeral, "", domain.Size{Cols: 80, Rows: 24})
+		sending, release := make(chan struct{}), make(chan struct{})
+		tr.EXPECT().Recv().RunAndReturn(func() (wire.Envelope, error) {
+			envelope, ok := <-recv
+			if !ok {
+				return wire.Envelope{}, io.EOF
+			}
+			return envelope, nil
+		}).Maybe()
+		tr.EXPECT().Send(mock.Anything).RunAndReturn(func(envelope wire.Envelope) error {
+			if _, ok := decodeServerMessage(t, envelope).(protocol.Detached); ok {
+				close(sending)
+				<-release
+				note("detached")
+			}
+			return nil
+		}).Maybe()
+		tr.EXPECT().Close().RunAndReturn(func() error { note("close"); return nil }).Maybe()
+		var served sync.WaitGroup
+		served.Go(func() { d.handleConn(tr) })
+		synctest.Wait()
+
+		require.NoError(t, d.killSession(firstSession(d), protocol.ReasonSessionKilled, true))
+		<-sending
+		// The client acknowledges a frame while Detached is still being sent.
+		recv <- mustClientEnvelope(protocol.Ack{Epoch: 1, State: 1})
+		synctest.Wait()
+		close(release)
+		served.Wait()
+		d.waitNotifies()
+		close(recv)
+		mu.Lock()
+		defer mu.Unlock()
+		require.NotEmpty(t, order)
+		require.Equal(t, "detached", order[0], "closing first hides why the session ended")
+	})
+}
+
 // --- resize ordering --------------------------------------------------------
 
 func TestResizePreservesLiveContentAndEvictsScrollback(t *testing.T) {

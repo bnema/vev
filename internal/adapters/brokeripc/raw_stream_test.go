@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"bnema.dev/vev/internal/adapters/brokerwire"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -63,6 +64,43 @@ func TestServerStreamRelaysOpaqueEnvelopes(t *testing.T) {
 		default:
 			t.Fatal("opaque envelope not relayed")
 		}
+		stream.close(nil)
+		session.wg.Wait()
+	})
+}
+
+// TestServerStreamDeliversLastEnvelopeAfterDaemonClose ends the daemon stream
+// in order while a client envelope is on its way: the refused envelope must not
+// settle the stream before the daemon's last envelope reached the client.
+func TestServerStreamDeliversLastEnvelopeAfterDaemonClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		last := make(chan []byte, 1)
+		coreMock, _ := newRawRelayCoreMock(t, func(m *portsmocks.MockBrokerEnvelopeStream, state *rawRelayState) {
+			m.EXPECT().SendEnvelope(mock.Anything).Return(io.EOF).Maybe()
+			m.EXPECT().RecvEnvelope().RunAndReturn(func() ([]byte, error) {
+				select {
+				case payload := <-last:
+					return payload, nil
+				case <-state.done:
+					return nil, io.EOF
+				}
+			}).Maybe()
+		})
+		session := &serverSession{ctx: context.Background(), cfg: Config{}.withDefaults(), ceilings: brokerwire.DefaultCeilings()}
+		stream, err := newServerStream(session, 1, coreMock)
+		require.NoError(t, err)
+		var sent []byte
+		stream.pipe.sendFrame = func(data []byte) error {
+			sent = append(sent, data...)
+			return nil
+		}
+		stream.start()
+		require.NoError(t, stream.deliver([]byte{0, 0, 0, 1, 0xff}))
+		synctest.Wait()
+
+		last <- []byte("why")
+		synctest.Wait()
+		require.Equal(t, append([]byte{0, 0, 0, 3}, "why"...), sent)
 		stream.close(nil)
 		session.wg.Wait()
 	})
