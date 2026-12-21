@@ -43,6 +43,7 @@ var benchCases = []struct {
 	{OpenCode, "idle-quiet"},
 	{Zut, "blocked-confirm"},
 	{Zut, "idle-quiet"},
+	{Zut, "working-truncated"},
 }
 
 var sink Signal

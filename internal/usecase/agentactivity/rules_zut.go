@@ -27,14 +27,20 @@ var (
 	// Activity row "<spinner> <activity label> · <elapsed>", where elapsed is
 	// a time.Duration rounded to seconds ("0s", "1m5s", "1h2m3s"). The
 	// spinner frames are theme-defined, so the exact label phrases of
-	// activity.go anchor the match. The meters may follow it. A label too
-	// long for the pane is cut anywhere and ends in "…", so its first word
-	// is enough then; "Consulting <server tool>…" always ends that way.
-	// Markdown bullets, quote bars, and check or cross marks are excluded as
-	// frames so chat text cannot match.
+	// activity.go anchor the match. The meters may follow it. Markdown
+	// bullets, quote bars, and check or cross marks are excluded as frames.
+	// Both are heuristics: chat text that copies a whole row still matches.
+	//
+	// zut cuts a label too long for its row and ends it in "…". It reserves
+	// at least 24 label columns when sharing a row with the meters; on a
+	// dedicated row the spinner, separator, and elapsed time can leave less.
+	// The second group matches the labels a cut at 24 columns leaves without
+	// their full phrase. A model name is told from prose by a digit or one
+	// of "-./", so a plain-word prefix is missed, and shorter cuts inside a
+	// phrase ("Receivi…") may be too.
 	zutWorkingRe = regexp.MustCompile(`^\s*` + zutFrame + ` (?:` +
 		`(?:Preparing request|Preparing tool: |Sending request to |Sending tool results to |Waiting for .+ to respond|Waiting for sub-agents|Receiving response from |Running tool: |Running shell command|Retrying request|Compacting conversation history|Condensing conversation history).*` +
-		`|(?:Preparing|Sending|Waiting|Receiving|Running|Retrying|Compacting|Condensing|Consulting)\b.*…)` + zutSep + zutElapsed)
+		`|(?:Sending tool results to|Receiving response from|(?:Compacting|Condensing) conversation(?: \w*)?|Waiting for [A-Za-z@]\S*[\d./-]\S*(?: \w*){0,2}|Consulting \S+)…)` + zutSep + zutElapsed)
 	// The activity row while a tool call waits for confirmation. It stays
 	// visible when a tall pane centres the dialog above the window.
 	zutApprovalRe = regexp.MustCompile(`^\s*` + zutFrame + ` Waiting for approval: .*` + zutSep + zutElapsed)
@@ -50,7 +56,9 @@ var (
 	// The activity row while the question tool runs. zut skips the confirm
 	// gate for it, so the tool runs only while the dialog waits for answers.
 	// It stays visible when a tall pane centres the dialog above the window.
-	zutAskingRe = regexp.MustCompile(`^\s*` + zutFrame + ` Running tool: ask_user_question` + zutSep + zutElapsed)
+	// The tool name may be cut like any label; a bare "ask_user_…" is taken
+	// for the question tool.
+	zutAskingRe = regexp.MustCompile(`^\s*` + zutFrame + ` Running tool: ask_user_(?:question|(?:q|qu|que|ques|quest|questi|questio)?…)` + zutSep + zutElapsed)
 	// The prompt marker ▌ also prefixes chat messages and the editor.
 	zutPromptRe = regexp.MustCompile(`^\s*▌`)
 	// A running resident child: "<spinner> <name> · <activity> · activity
@@ -66,7 +74,8 @@ var (
 	zutSubagentRe = regexp.MustCompile(`^\s*` + zutFrame + ` .+? · (?:running|Zzzz|zZzz|zzZz|zzzZ)(?: · activity ` + zutAge + ` ago · ` + zutAge + `(?:\s|$)|.*\.\.\.$)`)
 )
 
-// zutActivityRows is how many of the lowest rows may hold the activity row.
+// zutActivityRows is the number of lowest non-blank lines within Window that
+// are searched for the activity row.
 // The model, cwd, prompt, and meters rows can sit below it; the rest leaves
 // room for a draft of a few lines. A longer draft, or a tall subagent panel,
 // pushes the row out of reach.
