@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 
 	"bnema.dev/vev/internal/domain"
@@ -225,57 +226,52 @@ func (s *Supervisor) returnTo(service ports.BrokerNavigator, snapshot ports.Brok
 	return pickerAttachmentTarget{}, false
 }
 
-// returnFurther carries an automatic return past a previous session that could
-// not be opened. It reports false when err must be presented instead: the
-// target was the user's choice, the run or the broker connection is ending, the
-// failure says nothing about the destination, or no candidate is left behind an
-// unreachable one.
-func (s *Supervisor) returnFurther(ctx context.Context, service ports.BrokerNavigator, failed pickerAttachmentTarget, err error) (attachmentOutcome, bool) {
-	if !failed.returning || ctx.Err() != nil {
+// returnFurther carries an automatic return past a session that could not be
+// opened, to the picker when no other is left. opened tells whether its stream
+// was: a failure before that is the host's, so its other sessions are skipped
+// instead of failing one by one. It reports false when err is not a failed
+// return: the user chose the target, or the run or the broker connection is
+// ending.
+func (s *Supervisor) returnFurther(ctx context.Context, input *terminalInputLifetime, service ports.BrokerNavigator, failed pickerAttachmentTarget, err error, opened bool) (attachmentOutcome, bool) {
+	if !failed.returning || err == nil || ctx.Err() != nil {
 		return attachmentOutcome{}, false
 	}
 	select {
 	case <-service.Done():
 		return attachmentOutcome{}, false
+	case cause := <-input.EOF():
+		return attachmentTerminatedOutcome(terminalReadCause(cause)), true
 	default:
-	}
-	authority, earlier := requestAuthority(failed.request), failed.earlier
-	gone := returnTargetGone(err)
-	switch {
-	case gone:
-		s.nav.ledger().forget(routeID{authority: authority, lifecycle: failed.request.Target.LifecycleID})
-	case returnHostUnreachable(err):
-		// Its other sessions would fail the same way, one timeout each.
-		earlier = slices.DeleteFunc(slices.Clone(earlier), func(routed routeLedgerTarget) bool { return routed.authority == authority })
-	default:
-		return attachmentOutcome{}, false
 	}
 	s.logger.Info("client_return_failed", "endpoint", failed.request.Endpoint, "session", failed.request.Target.SessionName, "error", err)
+	s.cfg.UI.failNavigation()
+	authority, earlier := requestAuthority(failed.request), failed.earlier
+	gone := returnTargetGone(err)
+	if gone {
+		s.nav.ledger().forget(routeID{authority: authority, lifecycle: failed.request.Target.LifecycleID})
+	}
+	if !opened {
+		earlier = slices.DeleteFunc(slices.Clone(earlier), func(routed routeLedgerTarget) bool { return routed.authority == authority })
+	}
 	if next, ok := s.returnTo(service, service.Snapshot(), earlier); ok {
 		return attachmentOutcome{kind: attachmentSwap, target: next}, true
 	}
 	if gone {
 		// Nothing failed: the history is simply empty.
 		s.transition(supervisorEvent{kind: supervisorAttachEnded})
-		return attachmentEndedOutcome(), true
+	} else {
+		if errors.Is(err, io.EOF) {
+			err = ports.BrokerError{Code: ports.BrokerErrorUnavailable, Text: "session closed before it was ready", Cause: err}
+		}
+		s.reportAttachmentFailure(err)
 	}
-	return attachmentOutcome{}, false
+	return attachmentEndedOutcome(), true
 }
 
 // returnTargetGone reports whether err proves the session no longer exists.
 func returnTargetGone(err error) bool {
 	var refused *ProtocolError
 	return errors.Is(err, errSessionGone) || (errors.As(err, &refused) && refused.Code == protocol.ErrNoSuchSession)
-}
-
-// returnHostUnreachable reports whether err means the daemon of a previous
-// session cannot serve this client now.
-func returnHostUnreachable(err error) bool {
-	if resumableFailure(err) {
-		return true
-	}
-	var typed ports.BrokerError
-	return errors.As(err, &typed) && (typed.Code == ports.BrokerErrorIncompatible || typed.Code == ports.BrokerErrorNoDaemon)
 }
 
 func exactRouteSelection(routed routeLedgerTarget) pickerSelectionRef {

@@ -75,6 +75,20 @@ func (u *UI) failInPlace(generation uint64) {
 	u.finishLocked(u.handoff.actionID, ports.UIActionNavigationFailed, ports.UIActionResult{})
 }
 
+// failNavigation fails the followed action, if any: the client ends up
+// somewhere other than the destination it named. The supervisor calls it
+// between foregrounds.
+func (u *UI) failNavigation() {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.handoff != nil {
+		u.finishLocked(u.handoff.actionID, ports.UIActionNavigationFailed, ports.UIActionResult{})
+	}
+}
+
 // releaseForeground retires exactly the binding installed for generation.
 // The supervisor owns the presentation fence after the foreground drains.
 func (u *UI) releaseForeground(generation uint64) {

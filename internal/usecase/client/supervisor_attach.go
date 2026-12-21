@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -327,11 +328,11 @@ func (s *Supervisor) resolveCommittedStreamRequest(service ports.BrokerNavigator
 type pickerAttachmentTarget struct {
 	request ports.BrokerOpenStreamRequest
 	tab     attachmentTab
-	// returning marks a target the supervisor chose itself because the
-	// attached session ended, rather than one the user committed.
+	// returning marks a target the supervisor opens because the attached
+	// session ended: keys typed until it is on screen are dropped, and a
+	// failure to open it moves on to earlier.
 	returning bool
-	// earlier lists the sessions visited before a returning target, most
-	// recent first, to try when it cannot be opened.
+	// earlier lists the visited sessions left to try, most recent first.
 	earlier []routeLedgerTarget
 }
 
@@ -624,8 +625,8 @@ func (s *Supervisor) runResolvedAttachment(ctx context.Context, input *terminalI
 			// daemon navigation, or the end of the attached session. It goes
 			// through Connecting exactly like any committed selection.
 			budget = attachmentResumeBudget{}
-			// The user did not choose a returning target, so keys typed before
-			// it is on screen were meant for the session that ended.
+			// Keys typed before a returning target is on screen were meant for
+			// the session that ended.
 			input.setDiscarding(outcome.target.returning)
 			// Keys kept for the previous session must not run in the next one;
 			// only a resume of the same target replays them.
@@ -729,7 +730,7 @@ func (s *Supervisor) withFreshStream(service ports.BrokerNavigator, target picke
 func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLifetime, service ports.BrokerNavigator, target pickerAttachmentTarget, localProvenance SessionEnvironmentProvenance, resuming bool) attachmentOutcome {
 	request := target.request
 	fail := func(err error) attachmentOutcome {
-		if outcome, ok := s.returnFurther(ctx, service, target, err); ok {
+		if outcome, ok := s.returnFurther(ctx, input, service, target, err, false); ok {
 			return outcome
 		}
 		return s.attemptFailed(err, resuming)
@@ -774,7 +775,12 @@ func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLif
 			}
 		}()
 	}
-	stream, err := s.openStreamTicking(openCtx, service, request)
+	var terminalEOF <-chan error
+	if target.returning {
+		// Nobody waits for an automatic return once the terminal is gone.
+		terminalEOF = input.EOF()
+	}
+	stream, err := s.openStreamTicking(openCtx, terminalEOF, service, request)
 	if keys != nil {
 		keys.release()
 		cancelOpen()
@@ -789,6 +795,10 @@ func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLif
 			return attachmentEndedOutcome()
 		default:
 		}
+	}
+	var closed terminalClosedError
+	if errors.As(err, &closed) {
+		return attachmentTerminatedOutcome(terminalReadCause(closed.cause))
 	}
 	if err != nil {
 		s.logger.Warn("client_stream_open_failed", "local", request.Local, "endpoint", request.Endpoint, "code", brokerErrorCode(err), "error", err, "cause", errors.Unwrap(err))
@@ -846,12 +856,15 @@ func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLif
 // openStreamTicking opens one stream while advancing the Connecting spinner,
 // so a slow open still shows its delayed notice. No foreground owns the
 // terminal before Begin, so painting here never overwrites session output.
-// OpenStream honors ctx, so the wait always ends.
-func (s *Supervisor) openStreamTicking(ctx context.Context, service ports.BrokerNavigator, request ports.BrokerOpenStreamRequest) (ports.BrokerLogicalConnection, error) {
+// OpenStream honors ctx, so the wait always ends. A terminal end on eof, when
+// not nil, cancels the open and returns terminalClosedError.
+func (s *Supervisor) openStreamTicking(ctx context.Context, eof <-chan error, service ports.BrokerNavigator, request ports.BrokerOpenStreamRequest) (ports.BrokerLogicalConnection, error) {
 	type opened struct {
 		stream ports.BrokerLogicalConnection
 		err    error
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	result := make(chan opened, 1)
 	go func() {
 		stream, err := service.OpenStream(ctx, request)
@@ -861,11 +874,23 @@ func (s *Supervisor) openStreamTicking(ctx context.Context, service ports.Broker
 		select {
 		case r := <-result:
 			return r.stream, r.err
+		case cause := <-eof:
+			cancel()
+			if r := <-result; !supervisorNil(r.stream) {
+				_ = r.stream.Close()
+			}
+			return nil, terminalClosedError{cause: cause}
 		case <-s.spinnerTick():
 			s.cfg.Spinner.AdvanceSpinner(s.State())
 		}
 	}
 }
+
+// terminalClosedError reports that the terminal ended while a stream was
+// opening; cause is the read error.
+type terminalClosedError struct{ cause error }
+
+func (e terminalClosedError) Error() string { return "client: terminal closed" }
 
 // settleAttachment joins one admitted attachment while watching the parent
 // context, terminal EOF, and broker-connection loss. The deadline is the only
@@ -972,15 +997,7 @@ settlement:
 	pickerOpen := overlay.active
 	overlay.drop()
 	s.recordVisits(run, request)
-	// A removed session leaves the history whatever comes next, since the
-	// catalogue may still list it.
-	var ended protocol.ExactSessionTarget
-	gone := false
-	if result.adopted && errors.Is(result.event.Err, errSessionGone) {
-		if ended, _, gone = run.fg.committedSnapshot(); gone {
-			s.nav.ledger().forget(routeID{authority: requestAuthority(request), lifecycle: ended.LifecycleID})
-		}
-	}
+	ended, gone := s.recordEnd(run, request, result)
 	if !terminated && !brokerLost {
 		s.takeSettledNavigation(service, run.token, request)
 	}
@@ -1005,7 +1022,7 @@ settlement:
 		if outcome, ok := s.resumeRetry(timeout, resuming); ok {
 			return outcome
 		}
-		if outcome, ok := s.returnFurther(ctx, service, attached, timeout); ok {
+		if outcome, ok := s.returnFurther(ctx, input, service, attached, timeout, true); ok {
 			return outcome
 		}
 		s.transition(supervisorEvent{kind: supervisorAttachEnded, err: timeout})
@@ -1025,8 +1042,8 @@ settlement:
 		return attachmentEndedOutcome()
 	}
 	if gone && !brokerLost {
-		s.logger.Info("client_stream_closed", "local", request.Local, "endpoint", request.Endpoint, "lifecycle", ended.LifecycleID.String(), "session", ended.SessionName, "reason", "session_gone")
-		next, ok := s.afterSessionEnded(service, run, ended, inPlace, pickerOpen)
+		s.logger.Info("client_stream_closed", "local", request.Local, "endpoint", request.Endpoint, "lifecycle", ended.shown.LifecycleID.String(), "session", ended.shown.SessionName, "reason", "session_gone")
+		next, ok := s.afterSessionEnded(service, requestAuthority(request), ended, inPlace, pickerOpen)
 		if !ok {
 			s.transition(supervisorEvent{kind: supervisorAttachEnded})
 		}
@@ -1037,7 +1054,7 @@ settlement:
 		return attachmentOutcome{kind: attachmentSwap, target: next}
 	}
 	if result.adopted && !brokerLost && !run.fg.Attached() {
-		if outcome, ok := s.returnFurther(ctx, service, attached, result.event.Err); ok {
+		if outcome, ok := s.returnFurther(ctx, input, service, attached, result.event.Err, true); ok {
 			return outcome
 		}
 	}
@@ -1074,25 +1091,66 @@ settlement:
 	return attachmentEndedOutcome()
 }
 
+// sessionEnd describes the removal of an attached session.
+type sessionEnd struct {
+	// shown is the session last on screen.
+	shown protocol.ExactSessionTarget
+	// switchingTo is the unfinished in-place destination, or zero. When set,
+	// either session may be the removed one.
+	switchingTo protocol.ExactSessionTarget
+}
+
+// recordEnd reports whether the settled attachment ended because its session
+// was removed. Whatever comes next, a session known to be gone leaves the
+// history, since the catalogue may still list it.
+func (s *Supervisor) recordEnd(run *attachmentRun, request ports.BrokerOpenStreamRequest, result attachmentSettlement) (sessionEnd, bool) {
+	var gone sessionGoneError
+	if !result.adopted || !errors.As(result.event.Err, &gone) {
+		return sessionEnd{}, false
+	}
+	shown, _, known := run.fg.committedSnapshot()
+	if !known {
+		return sessionEnd{}, false
+	}
+	end := sessionEnd{shown: shown, switchingTo: gone.switchingTo}
+	if pending := s.nav.pendingInPlace; pending != nil && pending.target.request.Target != shown {
+		end.switchingTo = pending.target.request.Target
+	}
+	if end.switchingTo == (protocol.ExactSessionTarget{}) {
+		s.nav.ledger().forget(routeID{authority: requestAuthority(request), lifecycle: shown.LifecycleID})
+	}
+	return end, true
+}
+
 // afterSessionEnded picks where the client goes once the attached session is
 // gone: the session it was already switching to in place, else the previously
 // visited one, like the back-session command. It reports false for the picker:
 // there is no such session, or the picker is open and the user is already
 // choosing.
-func (s *Supervisor) afterSessionEnded(service ports.BrokerNavigator, run *attachmentRun, ended protocol.ExactSessionTarget, inPlace *pendingInPlace, pickerOpen bool) (pickerAttachmentTarget, bool) {
-	if inPlace != nil && inPlace.target.request.Target != ended {
-		return inPlace.target, true
-	}
-	if s.cfg.UI != nil {
-		// A driver action still following a switch the daemon had offered
-		// never reaches that destination.
-		s.cfg.UI.failInPlace(run.fg.uiGeneration)
-	}
+func (s *Supervisor) afterSessionEnded(service ports.BrokerNavigator, authority routeAuthority, end sessionEnd, inPlace *pendingInPlace, pickerOpen bool) (pickerAttachmentTarget, bool) {
 	if pickerOpen {
+		s.cfg.UI.failNavigation()
 		return pickerAttachmentTarget{}, false
 	}
 	snapshot := service.Snapshot()
-	return s.returnTo(service, snapshot, s.nav.ledger().visited(snapshot))
+	candidates := s.nav.ledger().visited(snapshot)
+	if end.switchingTo != (protocol.ExactSessionTarget{}) {
+		candidates = slices.DeleteFunc(candidates, func(routed routeLedgerTarget) bool {
+			return routed.authority == authority && routed.target == end.switchingTo
+		})
+		if inPlace != nil && inPlace.target.request.Target == end.switchingTo {
+			// The picked tab travels with the choice.
+			next := inPlace.target
+			next.returning, next.earlier = true, candidates
+			return next, true
+		}
+		candidates = slices.Insert(candidates, 0, routeLedgerTarget{authority: authority, target: end.switchingTo})
+	}
+	next, ok := s.returnTo(service, snapshot, candidates)
+	if !ok || next.request.Target != end.switchingTo {
+		s.cfg.UI.failNavigation()
+	}
+	return next, ok
 }
 
 // maxAttachmentResumes is the minimum number of resume attempts before the

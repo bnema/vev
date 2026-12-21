@@ -18,10 +18,12 @@ var (
 	returnBeta   = routeTestLive("beta", 2, 2)
 	returnGamma  = routeTestLive("gamma", 3, 9)
 	returnRemote = routeTestLive("rem", 4, 0)
+	// returnTwin shares alpha's name on the other daemon.
+	returnTwin = routeTestLive("alpha", 5, 0)
 )
 
 func returnTestCatalogue() ports.BrokerSnapshot {
-	return routeTestSnapshot(routeTestLocal(returnAlpha, returnBeta, returnGamma), routeTestRemoteHost(returnRemote))
+	return routeTestSnapshot(routeTestLocal(returnAlpha, returnBeta, returnGamma), routeTestRemoteHost(returnRemote, returnTwin))
 }
 
 func returnTestTarget(session catalogue.RemoteCatalogSession) protocol.ExactSessionTarget {
@@ -32,7 +34,7 @@ func returnTestRequest(local bool, session catalogue.RemoteCatalogSession) ports
 	request := sessionTestRequest(local)
 	if !local {
 		observation := routeTestRemoteHost()
-		request.Endpoint, request.Registration = observation.Endpoint, observation.Registration
+		request.Endpoint, request.Registration, request.Policy = observation.Endpoint, observation.Registration, observation.Policy
 	}
 	request.Target = returnTestTarget(session)
 	return request
@@ -154,16 +156,37 @@ func (h *returnHarness) visit(request ports.BrokerOpenStreamRequest) {
 	h.ready()
 }
 
+// pickerKeys returns every key the picker consumed.
+func (h *returnHarness) pickerKeys() string {
+	h.picker.mu.Lock()
+	defer h.picker.mu.Unlock()
+	return string(h.picker.consumedBytes)
+}
+
 func (h *returnHarness) end(reason uint8) {
 	h.current().deliver(protocol.Detached{Reason: reason})
 	synctest.Wait()
 }
 
-// openedSince lists the sessions opened after the first n streams.
+// openedSince lists the sessions opened after the first n streams, remote ones
+// as name@host. Each must be the exact catalogue session on its own daemon.
 func (h *returnHarness) openedSince(n int) []string {
+	h.t.Helper()
+	local := map[string]protocol.ExactSessionTarget{"alpha": returnTestTarget(returnAlpha), "beta": returnTestTarget(returnBeta), "gamma": returnTestTarget(returnGamma)}
+	remote := map[string]protocol.ExactSessionTarget{"rem": returnTestTarget(returnRemote), "alpha": returnTestTarget(returnTwin)}
 	var names []string
 	for _, request := range h.service.openedRequests()[n:] {
-		names = append(names, request.Target.SessionName)
+		require.Equal(h.t, ports.BrokerAdmissionExact, request.Admission)
+		name := request.Target.SessionName
+		if request.Local {
+			require.Equal(h.t, local[name], request.Target)
+			names = append(names, name)
+			continue
+		}
+		require.Equal(h.t, routeTestRemote, request.Endpoint)
+		require.Equal(h.t, routeTestRemoteHost().Registration, request.Registration)
+		require.Equal(h.t, remote[name], request.Target)
+		names = append(names, name+"@host")
 	}
 	return names
 }
@@ -175,7 +198,7 @@ func TestSupervisorReturnsToPreviousSession(t *testing.T) {
 	broken := returnBeta
 	broken.State = catalogue.RemoteCatalogSessionBroken
 	alpha, beta, gamma := returnTestRequest(true, returnAlpha), returnTestRequest(true, returnBeta), returnTestRequest(true, returnGamma)
-	remote := returnTestRequest(false, returnRemote)
+	remote, twin := returnTestRequest(false, returnRemote), returnTestRequest(false, returnTwin)
 	unavailable := ports.BrokerError{Code: ports.BrokerErrorUnavailable, Text: "route down"}
 	refused := []protocol.ServerMessage{protocol.ErrorMsg{Code: protocol.ErrNoSuchSession, Text: "no such session lifecycle"}}
 	killedEarly := []protocol.ServerMessage{protocol.Welcome{SessionName: "beta"}, protocol.Detached{Reason: protocol.ReasonSessionKilled}}
@@ -191,6 +214,8 @@ func TestSupervisorReturnsToPreviousSession(t *testing.T) {
 		// first returns before they attach.
 		openErr map[string]error
 		answers [][]protocol.ServerMessage
+		// drop ends the stream of the first return before it attaches.
+		drop func(*streamLog)
 		// want lists the sessions opened after the end.
 		want       []string
 		wantPicker bool
@@ -207,7 +232,34 @@ func TestSupervisorReturnsToPreviousSession(t *testing.T) {
 			name:   "the previous session on another daemon",
 			visits: []ports.BrokerOpenStreamRequest{remote, alpha},
 			reason: protocol.ReasonSessionKilled,
-			want:   []string{"rem"},
+			want:   []string{"rem@host"},
+		},
+		{
+			name:   "the same name on another daemon",
+			visits: []ports.BrokerOpenStreamRequest{alpha, twin, beta},
+			reason: protocol.ReasonSessionKilled,
+			want:   []string{"alpha@host"},
+		},
+		{
+			name:    "a revisit counts once, at its latest",
+			visits:  []ports.BrokerOpenStreamRequest{alpha, beta, alpha, gamma},
+			reason:  protocol.ReasonSessionKilled,
+			answers: [][]protocol.ServerMessage{refused},
+			want:    []string{"alpha", "beta"},
+		},
+		{
+			name:   "a stream lost before the first frame says nothing about the host",
+			visits: []ports.BrokerOpenStreamRequest{alpha, beta, gamma},
+			reason: protocol.ReasonSessionKilled,
+			drop:   func(stream *streamLog) { stream.fail(testStreamLoss()) },
+			want:   []string{"beta", "alpha"},
+		},
+		{
+			name:   "a stream closed before the first frame is skipped",
+			visits: []ports.BrokerOpenStreamRequest{alpha, beta, gamma},
+			reason: protocol.ReasonSessionKilled,
+			drop:   func(stream *streamLog) { _ = stream.conn.Close() },
+			want:   []string{"beta", "alpha"},
 		},
 		{
 			name:   "a broken previous session is skipped",
@@ -239,18 +291,18 @@ func TestSupervisorReturnsToPreviousSession(t *testing.T) {
 			wantPicker: true,
 		},
 		{
-			name:    "an unreachable host is skipped",
-			visits:  []ports.BrokerOpenStreamRequest{alpha, remote, beta},
+			name:    "an unreachable host is skipped with all its sessions",
+			visits:  []ports.BrokerOpenStreamRequest{alpha, twin, remote, beta},
 			reason:  protocol.ReasonSessionKilled,
 			openErr: map[string]error{"rem": unavailable},
-			want:    []string{"rem", "alpha"},
+			want:    []string{"rem@host", "alpha"},
 		},
 		{
 			name:        "an unreachable host with nothing before it is reported",
 			visits:      []ports.BrokerOpenStreamRequest{remote, beta},
 			reason:      protocol.ReasonSessionKilled,
 			openErr:     map[string]error{"rem": unavailable},
-			want:        []string{"rem"},
+			want:        []string{"rem@host"},
 			wantPicker:  true,
 			wantFailure: true,
 		},
@@ -295,6 +347,10 @@ func TestSupervisorReturnsToPreviousSession(t *testing.T) {
 				h.mu.Unlock()
 				visited := len(h.service.openedRequests())
 				h.end(tt.reason)
+				if tt.drop != nil {
+					tt.drop(h.current())
+					synctest.Wait()
+				}
 				for _, answer := range tt.answers {
 					for _, message := range answer {
 						h.current().deliver(message)
@@ -305,6 +361,8 @@ func TestSupervisorReturnsToPreviousSession(t *testing.T) {
 				require.Equal(t, tt.want, h.openedSince(visited))
 				if tt.wantPicker {
 					awaitPickerState(t, h.sup)
+					pushKeys(t, h.attachTestHarness, "j")
+					require.Equal(t, "j", h.pickerKeys(), "the picker takes keys again")
 				} else {
 					h.ready()
 				}
@@ -357,22 +415,49 @@ func TestSupervisorReturnFollowsInPlaceVisits(t *testing.T) {
 
 // TestSupervisorReturnDropsKeysTypedMeanwhile types while the previous session
 // opens and before its first frame: those keys were meant for the session that
-// ended and must never run in another one.
+// ended and must never run in another one, nor the rest of a paste they began.
 func TestSupervisorReturnDropsKeysTypedMeanwhile(t *testing.T) {
+	for _, tt := range []struct {
+		name                  string
+		opening, ready, after string
+		want                  string
+	}{
+		{name: "commands", opening: "rm -rf build\r", ready: "exit\r", after: "ls\r", want: "ls\r"},
+		{name: "a paste spanning the return", ready: "\x1b[200~rm -rf", after: " build\r\x1b[201~ls\r", want: "ls\r"},
+		{name: "a key sequence spanning the return", ready: "\x1b[1;", after: "5Als\r", want: "ls\r"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newReturnHarness(t, returnTestRequest(true, returnAlpha), returnTestRequest(true, returnBeta))
+				gate := make(chan struct{})
+				h.mu.Lock()
+				h.openGate = gate
+				h.mu.Unlock()
+				h.end(protocol.ReasonSessionKilled)
+				pushKeys(t, h.attachTestHarness, tt.opening)
+				close(gate)
+				synctest.Wait()
+				pushKeys(t, h.attachTestHarness, tt.ready)
+				h.ready()
+				pushKeys(t, h.attachTestHarness, tt.after)
+				require.Equal(t, tt.want, sentInput(h.current()))
+			})
+		})
+	}
+}
+
+// TestSupervisorReturnStopsWhenTerminalEnds closes the terminal while the
+// previous session opens: the client ends at once instead of trying others.
+func TestSupervisorReturnStopsWhenTerminalEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h := newReturnHarness(t, returnTestRequest(true, returnAlpha), returnTestRequest(true, returnBeta))
-		gate := make(chan struct{})
+		h := newReturnHarness(t, returnTestRequest(true, returnAlpha), returnTestRequest(true, returnBeta), returnTestRequest(true, returnGamma))
 		h.mu.Lock()
-		h.openGate = gate
+		h.openGate = make(chan struct{})
 		h.mu.Unlock()
 		h.end(protocol.ReasonSessionKilled)
-		pushKeys(t, h.attachTestHarness, "rm -rf build\r")
-		close(gate)
-		synctest.Wait()
-		pushKeys(t, h.attachTestHarness, "exit\r")
-		h.ready()
-		pushKeys(t, h.attachTestHarness, "ls\r")
-		require.Equal(t, "ls\r", sentInput(h.current()))
+		h.reader.close()
+		require.NoError(t, h.waitRun(t))
+		require.Equal(t, []string{"beta"}, h.openedSince(3))
 	})
 }
 
@@ -394,43 +479,92 @@ func TestSupervisorSessionEndsDuringNavigation(t *testing.T) {
 		})
 	})
 
-	t.Run("the ended session leaves the history", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			h := newReturnHarness(t, alpha, beta)
-			h.openPicker()
-			h.picker.recordOp(pickerOp{commit: true}, "row", returnTestRequest(false, returnRemote))
-			h.end(protocol.ReasonSessionKilled)
-			require.Equal(t, []string{"rem"}, h.openedSince(2))
-			h.ready()
-			routes := awaitRouteSnapshot(t, h.current(), "routes", func(s protocol.RecentRouteSnapshot) bool { return !s.Previous.IsZero() })
-			listed, ok := routeEntryNamed(routes, "beta")
-			require.True(t, ok, "the catalogue still lists it")
-			require.False(t, listed.Visited)
-			previous, _ := routeEntryNamed(routes, "alpha")
-			require.Equal(t, protocol.RouteRef{Key: previous.Key, Generation: previous.Generation}, routes.Previous)
-		})
+	t.Run("an offered switch", func(t *testing.T) {
+		for _, tt := range []struct {
+			name string
+			// gone makes the daemon refuse the offered session: it was the one
+			// removed.
+			gone bool
+			want []string
+		}{
+			{name: "is carried out", want: []string{"gamma"}},
+			{name: "fails its driver action when its target is gone", gone: true, want: []string{"gamma", "beta"}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					h := newReturnHarness(t, alpha, beta)
+					boundary, err := h.ui.Capture(h.ui.Handle())
+					require.NoError(t, err)
+					type outcome struct {
+						result ports.UIActionResult
+						err    error
+					}
+					done := make(chan outcome, 1)
+					go func() {
+						result, err := h.ui.Action(t.Context(), ports.UIActionRequest{Attachment: h.ui.Handle(), Generation: boundary.Context.Generation, Keys: []string{"Enter"}})
+						done <- outcome{result: result, err: err}
+					}()
+					synctest.Wait()
+					fence := awaitSent(t, h.current(), "UIFence", isSent[protocol.UIFence]).(protocol.UIFence)
+					target := returnTestTarget(returnGamma)
+					h.current().deliver(protocol.AttachTarget{Session: "gamma", Intent: protocol.IntentAttach, ExactTarget: &target, EnvironmentPolicy: protocol.EnvironmentPolicyDaemonOwned, SamePeer: true, CauseActionID: fence.ActionID})
+					h.end(protocol.ReasonSessionKilled)
+					if tt.gone {
+						h.current().deliver(protocol.ErrorMsg{Code: protocol.ErrNoSuchSession, Text: "no such session lifecycle"})
+						synctest.Wait()
+					}
+					require.Equal(t, tt.want, h.openedSince(2))
+					h.ready()
+					got := <-done
+					if tt.gone {
+						var uiErr *ports.UIError
+						require.ErrorAs(t, got.err, &uiErr)
+						require.Equal(t, ports.UIErrNavigationFailed, uiErr.Code)
+						return
+					}
+					require.NoError(t, got.err)
+					require.Equal(t, target, got.result.Context.Route.Target)
+				})
+			})
+		}
 	})
+}
 
-	t.Run("an offered switch fails its driver action", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			h := newReturnHarness(t, alpha, beta)
-			boundary, err := h.ui.Capture(h.ui.Handle())
-			require.NoError(t, err)
-			done := make(chan error, 1)
-			go func() {
-				_, err := h.ui.Action(t.Context(), ports.UIActionRequest{Attachment: h.ui.Handle(), Generation: boundary.Context.Generation, Keys: []string{"Enter"}})
-				done <- err
-			}()
-			synctest.Wait()
-			fence := awaitSent(t, h.current(), "UIFence", isSent[protocol.UIFence]).(protocol.UIFence)
-			target := returnTestTarget(returnGamma)
-			h.current().deliver(protocol.AttachTarget{Session: "gamma", Intent: protocol.IntentAttach, ExactTarget: &target, EnvironmentPolicy: protocol.EnvironmentPolicyDaemonOwned, SamePeer: true, CauseActionID: fence.ActionID})
-			h.end(protocol.ReasonSessionKilled)
-			require.Equal(t, []string{"alpha"}, h.openedSince(2))
-			h.ready()
-			var uiErr *ports.UIError
-			require.ErrorAs(t, <-done, &uiErr)
-			require.Equal(t, ports.UIErrNavigationFailed, uiErr.Code)
+// TestRecordEndForgetsOnlyAProvenEnd pins which session leaves the history
+// when an attachment settles, whatever destination comes next.
+func TestRecordEndForgetsOnlyAProvenEnd(t *testing.T) {
+	gamma := returnTestTarget(returnGamma)
+	for _, tt := range []struct {
+		name     string
+		err      error
+		pending  *pendingInPlace
+		wantGone bool
+		want     []string
+	}{
+		{name: "the session was removed", err: sessionGoneError{}, wantGone: true, want: []string{"alpha"}},
+		{name: "a local detach proves nothing", err: errDetachToPicker, want: []string{"beta", "alpha"}},
+		{name: "an unfinished offered switch leaves either one possible", err: sessionGoneError{switchingTo: gamma}, wantGone: true, want: []string{"beta", "alpha"}},
+		{
+			name: "an unfinished chosen switch leaves either one possible", err: sessionGoneError{},
+			pending:  &pendingInPlace{seq: 1, target: pickerAttachmentTarget{request: returnTestRequest(true, returnGamma)}},
+			wantGone: true, want: []string{"beta", "alpha"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fg := &attachmentForeground{}
+			fg.noteCommitted(returnTestTarget(returnAlpha), "t_abc123")
+			fg.noteCommitted(returnTestTarget(returnBeta), "t_abc123")
+			run, request := &attachmentRun{fg: fg}, returnTestRequest(true, returnAlpha)
+			sup := &Supervisor{}
+			sup.nav.pendingInPlace = tt.pending
+			sup.recordVisits(run, request)
+			_, gone := sup.recordEnd(run, request, attachmentSettlement{adopted: true, event: AttachmentEvent{Kind: AttachmentEventEnded, Err: tt.err}})
+			require.Equal(t, tt.wantGone, gone)
+			var names []string
+			for _, visited := range sup.nav.ledger().visited(returnTestCatalogue()) {
+				names = append(names, visited.target.SessionName)
+			}
+			require.Equal(t, tt.want, names)
 		})
-	})
+	}
 }

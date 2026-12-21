@@ -310,6 +310,16 @@ var (
 	errSessionGone = errors.New("client: session gone")
 )
 
+// sessionGoneError is errSessionGone for a live attachment. switchingTo is the
+// destination of an in-place switch the daemon had not completed on screen, if
+// any: the removed session is then that one or the one last shown.
+type sessionGoneError struct {
+	switchingTo protocol.ExactSessionTarget
+}
+
+func (e sessionGoneError) Error() string { return errSessionGone.Error() }
+func (e sessionGoneError) Unwrap() error { return errSessionGone }
+
 // pumpAttached publishes output and concurrently forwards the foreground's
 // authorized input, latest geometry and explicit lifecycle decision.
 func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg AttachmentForeground, raw ports.BrokerLogicalConnection, token AttachmentToken, state outputApplyState, initial protocol.Output, incoming <-chan serverReceive) AttachmentEvent {
@@ -668,7 +678,11 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 					// client exits cleanly instead of falling back to the picker.
 					return attachmentLifecycleEnd(token, AttachmentDetachAndExit)
 				case protocol.ReasonSessionKilled:
-					return AttachmentEvent{Token: token, Kind: AttachmentEventEnded, Err: errSessionGone}
+					gone := sessionGoneError{}
+					if samePeerSwitch != nil {
+						gone.switchingTo = samePeerSwitch.target
+					}
+					return AttachmentEvent{Token: token, Kind: AttachmentEventEnded, Err: gone}
 				}
 				return AttachmentEvent{Token: token, Kind: AttachmentEventEnded}
 			}

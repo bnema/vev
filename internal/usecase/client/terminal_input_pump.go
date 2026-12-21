@@ -24,6 +24,8 @@ type terminalReadResult struct {
 	generation uint64
 	actionID   uint64
 	endBatch   bool
+	// discards is the pump's discard count when the read completed.
+	discards uint64
 	// keys/text carry the decoded ui-driver op for picker interception.
 	// Physical input leaves both empty; the picker consumer then decodes the
 	// raw bytes itself.
@@ -54,7 +56,9 @@ type terminalInputPump struct {
 	focus *TerminalFocusState
 	// keys rewrites kitty key events to the encoding consumers read and
 	// tracks a held Ctrl, once the terminal reports every key event.
-	keys       *terminalKeys
+	keys *terminalKeys
+	// frame follows the reader's sequences and pastes. Guarded by mu.
+	frame      inputFrame
 	done       chan struct{}
 	automation chan terminalAutomationRequest
 
@@ -72,10 +76,14 @@ type terminalInputPump struct {
 	activation         uint64
 	closed             bool
 	active             bool
-	// discarding drops completed reads instead of publishing them, so keys
-	// typed while no session is on screen reach none. A read error still
-	// publishes.
-	discarding bool
+	// discarding drops reads as they complete, so keys typed while no session
+	// is on screen reach none. A read error still publishes. discards counts
+	// the times it started: a read taken before a start is dropped too.
+	// discardOpen stays set until the sequence or paste left unfinished when
+	// reads were last dropped has ended.
+	discarding  bool
+	discardOpen bool
+	discards    uint64
 	// readCause stores the cause the terminal reader ended with. The reader
 	// enqueues its final result for a consumer to report, but the exit watcher
 	// can win that race, so the cause is recorded here as well: a read failure
@@ -215,7 +223,7 @@ func (p *terminalInputPump) enqueue(result terminalReadResult, activation uint64
 		p.space <- struct{}{}
 		return false
 	}
-	if p.discarding {
+	if p.discarding || p.discards != result.discards {
 		if result.err == nil {
 			p.mu.Unlock()
 			p.space <- struct{}{}
@@ -336,15 +344,39 @@ func (p *terminalInputPump) dropUnclaimed() {
 	}
 }
 
-// setDiscarding starts or stops dropping typed input. Starting also drops what
-// was read but not claimed yet.
+// setDiscarding starts or stops dropping typed input as it is read.
 func (p *terminalInputPump) setDiscarding(discard bool) {
 	p.mu.Lock()
-	p.discarding = discard
-	p.mu.Unlock()
-	if discard {
-		p.dropUnclaimed()
+	defer p.mu.Unlock()
+	if discard && !p.discarding {
+		p.discards++
+		p.discardOpen = true
 	}
+	p.discarding = discard
+}
+
+// keepTyped returns the part of one completed read to publish, normalized, and
+// the discard count it was read under. Dropped bytes still go through the
+// normalizer, which tracks held modifiers and pastes. Only the reader
+// goroutine calls it, right after the read.
+func (p *terminalInputPump) keepTyped(data []byte) ([]byte, uint64) {
+	p.mu.Lock()
+	discarding, discards := p.discarding, p.discards
+	drop := 0
+	tail := p.frame.advance(data)
+	switch {
+	case discarding:
+		drop = len(data)
+	case p.discardOpen:
+		drop = tail
+		p.discardOpen = tail == len(data) && p.frame.open()
+	}
+	p.mu.Unlock()
+	focus := p.focus.Focus()
+	if drop != 0 {
+		p.keys.normalize(data[:drop], focus)
+	}
+	return p.keys.normalize(data[drop:], focus), discards
 }
 
 func (p *terminalInputPump) ack(consumer uint64) {
@@ -419,8 +451,9 @@ func (p *terminalInputPump) start() {
 				n, err := p.in.Read(buf)
 				result := terminalReadResult{err: err}
 				if n > 0 {
-					data := stripTerminalFocusReports(p.focus, buf[:n])
-					if data = p.keys.normalize(data, p.focus.Focus()); len(data) != 0 {
+					data, discards := p.keepTyped(stripTerminalFocusReports(p.focus, buf[:n]))
+					result.discards = discards
+					if len(data) != 0 {
 						result.data = append([]byte(nil), data...)
 					} else if err == nil {
 						// A read that only carried focus reports or dropped key
