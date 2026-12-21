@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -52,12 +53,20 @@ type returnHarness struct {
 	stream   *streamLog
 	openErr  map[string]error
 	openGate chan struct{}
+	// lateOnce gives the next stream an accepted deadline in the past.
+	lateOnce bool
 	failures []error
 	notices  []LifecycleNoticeKind
 	revision ports.BrokerRevision
 }
 
 func newReturnHarness(t *testing.T, visits ...ports.BrokerOpenStreamRequest) *returnHarness {
+	t.Helper()
+	return newReturnHarnessWith(t, returnTestCatalogue(), visits...)
+}
+
+// newReturnHarnessWith starts from the given broker catalogue.
+func newReturnHarnessWith(t *testing.T, snapshot ports.BrokerSnapshot, visits ...ports.BrokerOpenStreamRequest) *returnHarness {
 	t.Helper()
 	h := &returnHarness{t: t, openErr: make(map[string]error), revision: 1}
 	pickerMock, picker := newAttachTestPicker(t)
@@ -93,9 +102,13 @@ func newReturnHarness(t *testing.T, visits ...ports.BrokerOpenStreamRequest) *re
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.stream = newSessionStream(t)
+		if h.lateOnce {
+			h.lateOnce = false
+			return sessionDeadline(t, h.stream, time.Unix(1, 0)), nil
+		}
 		return h.stream.conn, nil
 	})
-	h.publish(returnTestCatalogue())
+	h.publish(snapshot)
 	picker.commit(visits[0])
 	h.ready()
 	for _, visit := range visits[1:] {
@@ -398,6 +411,29 @@ func TestRecordVisitsKeepsCoalescedSessions(t *testing.T) {
 	require.Empty(t, fg.takeVisits(), "a visit is recorded once")
 }
 
+// TestSupervisorReturnsToSessionNotListedYet leaves a session created moments
+// ago, before the lagging catalogue lists it, and still comes back to it.
+func TestSupervisorReturnsToSessionNotListedYet(t *testing.T) {
+	behind := routeTestSnapshot(routeTestLocal(returnBeta, returnGamma))
+	for _, tt := range []struct {
+		name  string
+		atEnd ports.BrokerSnapshot
+		want  []string
+	}{
+		{name: "listed by then", atEnd: returnTestCatalogue(), want: []string{"alpha"}},
+		{name: "still not listed", atEnd: behind, want: []string{"alpha"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newReturnHarnessWith(t, behind, returnTestRequest(true, returnAlpha), returnTestRequest(true, returnBeta))
+				h.publish(tt.atEnd)
+				h.end(protocol.ReasonSessionKilled)
+				require.Equal(t, tt.want, h.openedSince(2))
+			})
+		})
+	}
+}
+
 // TestSupervisorReturnFollowsInPlaceVisits switches twice in place on one
 // stream, then ends each session in turn.
 func TestSupervisorReturnFollowsInPlaceVisits(t *testing.T) {
@@ -479,6 +515,20 @@ func TestSupervisorSessionEndsDuringNavigation(t *testing.T) {
 		})
 	})
 
+	t.Run("a recovered switch proves its source gone", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := newReturnHarness(t, alpha, beta)
+			h.openPicker()
+			h.picker.recordOp(pickerOp{commit: true}, "row", gamma)
+			synctest.Wait()
+			h.end(protocol.ReasonSessionKilled)
+			h.ready()
+			routes := awaitRouteSnapshot(t, h.current(), "routes", func(s protocol.RecentRouteSnapshot) bool { return !s.Previous.IsZero() })
+			previous, _ := routeEntryNamed(routes, "alpha")
+			require.Equal(t, previous.Key, routes.Previous.Key, "beta is still listed but gone")
+		})
+	})
+
 	t.Run("an offered switch", func(t *testing.T) {
 		for _, tt := range []struct {
 			name string
@@ -527,6 +577,39 @@ func TestSupervisorSessionEndsDuringNavigation(t *testing.T) {
 				})
 			})
 		}
+	})
+}
+
+// TestSupersededChoiceIsNotFollowed drops a picker choice a newer navigation
+// replaced, and keeps a choice an older outcome does not name.
+func TestSupersededChoiceIsNotFollowed(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		result  inPlaceResult
+		pending bool
+	}{
+		{name: "superseded", result: inPlaceResult{seq: 2, outcome: inPlaceSuperseded}},
+		{name: "an older choice superseded", result: inPlaceResult{seq: 1, outcome: inPlaceSuperseded}, pending: true},
+		{name: "refused", result: inPlaceResult{seq: 2, outcome: inPlaceRefused}, pending: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			nav := navigationState{pendingInPlace: &pendingInPlace{seq: 2}}
+			nav.dropSuperseded(tt.result)
+			require.Equal(t, tt.pending, !nav.inPlaceIdle())
+		})
+	}
+}
+
+// TestSupervisorReturnTriesHostAgainAfterLateStream opens a stream whose
+// accepted deadline already passed: that is no reason to skip the daemon.
+func TestSupervisorReturnTriesHostAgainAfterLateStream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newReturnHarness(t, returnTestRequest(true, returnAlpha), returnTestRequest(true, returnBeta), returnTestRequest(true, returnGamma))
+		h.mu.Lock()
+		h.lateOnce = true
+		h.mu.Unlock()
+		h.end(protocol.ReasonSessionKilled)
+		require.Equal(t, []string{"beta", "alpha"}, h.openedSince(3))
 	})
 }
 

@@ -196,7 +196,7 @@ func (s *Supervisor) resolveServingHandoff(service ports.BrokerNavigator, reques
 // before every read of the ledger's recency.
 func (s *Supervisor) recordVisits(run *attachmentRun, request ports.BrokerOpenStreamRequest) {
 	for _, target := range run.fg.takeVisits() {
-		s.nav.ledger().visit(routeID{authority: requestAuthority(request), lifecycle: target.LifecycleID})
+		s.nav.recordVisit(requestAuthority(request), target)
 	}
 }
 
@@ -214,7 +214,7 @@ func (s *Supervisor) returnTo(service ports.BrokerNavigator, snapshot ports.Brok
 	}
 	base := pickerResolveBase{Connection: service.ConnectionID(), Stream: stream}
 	for i, routed := range candidates {
-		target, err := resolveRouteIn(snapshot, base, exactRouteSelection(routed))
+		target, err := resolveReturnIn(snapshot, base, routed)
 		if err != nil {
 			s.logger.Debug("client_return_skipped", "endpoint", routed.authority.endpoint, "session", routed.target.SessionName, "error", err)
 			continue
@@ -224,6 +224,24 @@ func (s *Supervisor) returnTo(service ports.BrokerNavigator, snapshot ports.Brok
 		return target, true
 	}
 	return pickerAttachmentTarget{}, false
+}
+
+// resolveReturnIn resolves one candidate against snapshot. A session too recent
+// for the catalogue is opened as the client last saw it; its daemon refuses it
+// if it is gone.
+func resolveReturnIn(snapshot ports.BrokerSnapshot, base pickerResolveBase, routed routeLedgerTarget) (pickerAttachmentTarget, error) {
+	selection := exactRouteSelection(routed)
+	authority := pickerAuthorityInSnapshot(snapshot, selection)
+	if _, listed := pickerFindSession(authority.observation.Sessions, routed.target.LifecycleID); authority.found && !listed {
+		selection.kind = pickerSelectionAttachNamed
+		target, err := resolveRouteIn(snapshot, base, selection)
+		if err != nil {
+			return pickerAttachmentTarget{}, err
+		}
+		target.request.Admission, target.request.Target, target.request.Name = ports.BrokerAdmissionExact, routed.target, ""
+		return target, target.request.Validate()
+	}
+	return resolveRouteIn(snapshot, base, selection)
 }
 
 // returnFurther carries an automatic return past a session that could not be

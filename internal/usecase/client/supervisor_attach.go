@@ -729,8 +729,8 @@ func (s *Supervisor) withFreshStream(service ports.BrokerNavigator, target picke
 // attachmentRetry instead of presented.
 func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLifetime, service ports.BrokerNavigator, target pickerAttachmentTarget, localProvenance SessionEnvironmentProvenance, resuming bool) attachmentOutcome {
 	request := target.request
-	fail := func(err error) attachmentOutcome {
-		if outcome, ok := s.returnFurther(ctx, input, service, target, err, false); ok {
+	fail := func(err error, opened bool) attachmentOutcome {
+		if outcome, ok := s.returnFurther(ctx, input, service, target, err, opened); ok {
 			return outcome
 		}
 		return s.attemptFailed(err, resuming)
@@ -802,16 +802,16 @@ func (s *Supervisor) attachResolved(ctx context.Context, input *terminalInputLif
 	}
 	if err != nil {
 		s.logger.Warn("client_stream_open_failed", "local", request.Local, "endpoint", request.Endpoint, "code", brokerErrorCode(err), "error", err, "cause", errors.Unwrap(err))
-		return fail(deadline.cause(err))
+		return fail(deadline.cause(err), false)
 	}
 	if supervisorNil(stream) {
-		return fail(ports.BrokerError{Code: ports.BrokerErrorUnavailable, Text: "broker returned no stream"})
+		return fail(ports.BrokerError{Code: ports.BrokerErrorUnavailable, Text: "broker returned no stream"}, false)
 	}
 	if err := deadline.adopt(stream); err != nil {
 		// The accepted absolute deadline already elapsed before this client
 		// saw the stream. Fail the attachment instead of restarting a budget.
 		_ = stream.Close()
-		return fail(attachmentTimeoutError(err))
+		return fail(attachmentTimeoutError(err), true)
 	}
 
 	worker, err := s.newAttachmentWorker(request, target.tab, func() error {
@@ -997,6 +997,12 @@ settlement:
 	pickerOpen := overlay.active
 	overlay.drop()
 	s.recordVisits(run, request)
+	select {
+	case superseded := <-s.attachments.InPlaceResults():
+		// The worker settled before the supervisor took its last outcome.
+		s.nav.dropSuperseded(superseded)
+	default:
+	}
 	ended, gone := s.recordEnd(run, request, result)
 	if !terminated && !brokerLost {
 		s.takeSettledNavigation(service, run.token, request)
@@ -1116,8 +1122,12 @@ func (s *Supervisor) recordEnd(run *attachmentRun, request ports.BrokerOpenStrea
 	if pending := s.nav.pendingInPlace; pending != nil && pending.target.request.Target != shown {
 		end.switchingTo = pending.target.request.Target
 	}
+	authority := requestAuthority(request)
+	source := routeID{authority: authority, lifecycle: shown.LifecycleID}
 	if end.switchingTo == (protocol.ExactSessionTarget{}) {
-		s.nav.ledger().forget(routeID{authority: requestAuthority(request), lifecycle: shown.LifecycleID})
+		s.nav.ledger().forget(source)
+	} else {
+		s.nav.unproven = unprovenEnd{source: source, destination: routeID{authority: authority, lifecycle: end.switchingTo.LifecycleID}}
 	}
 	return end, true
 }
@@ -1147,7 +1157,7 @@ func (s *Supervisor) afterSessionEnded(service ports.BrokerNavigator, authority 
 		candidates = slices.Insert(candidates, 0, routeLedgerTarget{authority: authority, target: end.switchingTo})
 	}
 	next, ok := s.returnTo(service, snapshot, candidates)
-	if !ok || next.request.Target != end.switchingTo {
+	if !ok || next.request.Target != end.switchingTo || requestAuthority(next.request) != authority {
 		s.cfg.UI.failNavigation()
 	}
 	return next, ok

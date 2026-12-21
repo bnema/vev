@@ -27,8 +27,31 @@ type navigationState struct {
 	inPlaceSeq uint64
 	// routes is the client route ledger published to the serving daemon;
 	// routesSent is the attachment that received its latest snapshot.
-	routes     *routeLedger
+	routes *routeLedger
+	// unproven is the in-place switch whose end left either session possibly
+	// removed. Attaching to its destination proves the source was.
+	unproven   unprovenEnd
 	routesSent AttachmentToken
+}
+
+// unprovenEnd names both sessions of one interrupted in-place switch.
+type unprovenEnd struct{ source, destination routeID }
+
+// recordVisit makes target the most recently attached session.
+func (n *navigationState) recordVisit(authority routeAuthority, target protocol.ExactSessionTarget) {
+	n.ledger().visit(authority, target)
+	if n.unproven.destination == (routeID{authority: authority, lifecycle: target.LifecycleID}) {
+		n.ledger().forget(n.unproven.source)
+	}
+	n.unproven = unprovenEnd{}
+}
+
+// dropSuperseded forgets the in-flight switch when result says a newer
+// navigation replaced it.
+func (n *navigationState) dropSuperseded(result inPlaceResult) {
+	if result.outcome == inPlaceSuperseded {
+		n.takeInPlace(result.seq)
+	}
 }
 
 // brokerChanged is the adopted connection's publication wake, or nil.

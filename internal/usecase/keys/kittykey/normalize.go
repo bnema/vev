@@ -50,6 +50,10 @@ func (n *Normalizer) CtrlHeld() bool { return n.ctrl }
 // never report the release.
 func (n *Normalizer) ReleaseCtrl() { n.ctrl = false }
 
+// Abandon forgets an unfinished sequence or paste, for input the caller
+// dropped. Held modifiers stay tracked.
+func (n *Normalizer) Abandon() { n.pending, n.paste = nil, false }
+
 // Normalize returns data in the OuterFlags encoding, in a new slice.
 func (n *Normalizer) Normalize(data []byte) []byte {
 	if len(n.pending) > 0 {

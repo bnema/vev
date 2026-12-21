@@ -5,6 +5,9 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
+
+	"bnema.dev/vev/internal/ports"
 )
 
 // terminalReadResult is copied by terminalInputPump before the next Read so
@@ -50,15 +53,18 @@ type terminalAutomationRequest struct {
 // after Run exits; suspend drops any result received while inactive and never
 // closes caller-owned stdin. Reconnects and later runs never add another reader.
 type terminalInputPump struct {
-	in io.Reader
+	in    io.Reader
+	clock ports.Clock
 	// focus is the terminal focus decoded from this reader. The pump strips
 	// focus reports before any consumer sees the bytes.
 	focus *TerminalFocusState
 	// keys rewrites kitty key events to the encoding consumers read and
 	// tracks a held Ctrl, once the terminal reports every key event.
 	keys *terminalKeys
-	// frame follows the reader's sequences and pastes. Guarded by mu.
+	// frame follows the reader's sequences and pastes, and lastRead is when it
+	// last advanced. Guarded by mu.
 	frame      inputFrame
+	lastRead   time.Time
 	done       chan struct{}
 	automation chan terminalAutomationRequest
 
@@ -105,6 +111,7 @@ func newTerminalInputPump(in io.Reader) *terminalInputPump {
 	space <- struct{}{}
 	return &terminalInputPump{
 		in:           in,
+		clock:        systemClock{},
 		focus:        newTerminalFocusState(),
 		keys:         newTerminalKeys(),
 		done:         make(chan struct{}),
@@ -355,28 +362,49 @@ func (p *terminalInputPump) setDiscarding(discard bool) {
 	p.discarding = discard
 }
 
-// keepTyped returns the part of one completed read to publish, normalized, and
-// the discard count it was read under. Dropped bytes still go through the
-// normalizer, which tracks held modifiers and pastes. Only the reader
-// goroutine calls it, right after the read.
-func (p *terminalInputPump) keepTyped(data []byte) ([]byte, uint64) {
+// inputDiscard is the pump's discard state when one read completed.
+type inputDiscard struct {
+	active bool
+	count  uint64
+}
+
+func (p *terminalInputPump) discardState() inputDiscard {
 	p.mu.Lock()
-	discarding, discards := p.discarding, p.discards
-	drop := 0
+	defer p.mu.Unlock()
+	return inputDiscard{active: p.discarding, count: p.discards}
+}
+
+// keepTyped returns the part of one read to publish, normalized. at is the
+// discard state when the read completed. Dropped bytes still go through the
+// normalizer, which tracks held modifiers. Only the reader goroutine calls it.
+func (p *terminalInputPump) keepTyped(data []byte, at inputDiscard) []byte {
+	now := p.clock.Now()
+	p.mu.Lock()
+	if now.Sub(p.lastRead) >= pasteSafetyDelay {
+		// The rest of a sequence or paste follows at once. After a pause its
+		// end was lost, and waiting for it would drop input forever.
+		p.frame = inputFrame{}
+	}
+	p.lastRead = now
 	tail := p.frame.advance(data)
+	drop, resolved := 0, false
 	switch {
-	case discarding:
+	case at.active:
 		drop = len(data)
 	case p.discardOpen:
 		drop = tail
 		p.discardOpen = tail == len(data) && p.frame.open()
+		resolved = !p.discardOpen
 	}
 	p.mu.Unlock()
 	focus := p.focus.Focus()
 	if drop != 0 {
 		p.keys.normalize(data[:drop], focus)
 	}
-	return p.keys.normalize(data[drop:], focus), discards
+	if resolved {
+		p.keys.abandon()
+	}
+	return p.keys.normalize(data[drop:], focus)
 }
 
 func (p *terminalInputPump) ack(consumer uint64) {
@@ -449,10 +477,10 @@ func (p *terminalInputPump) start() {
 					return
 				}
 				n, err := p.in.Read(buf)
-				result := terminalReadResult{err: err}
+				at := p.discardState()
+				result := terminalReadResult{err: err, discards: at.count}
 				if n > 0 {
-					data, discards := p.keepTyped(stripTerminalFocusReports(p.focus, buf[:n]))
-					result.discards = discards
+					data := p.keepTyped(stripTerminalFocusReports(p.focus, buf[:n]), at)
 					if len(data) != 0 {
 						result.data = append([]byte(nil), data...)
 					} else if err == nil {

@@ -3,6 +3,7 @@ package client
 import (
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +18,9 @@ func TestPumpDropsDiscardedInput(t *testing.T) {
 		// after once it stopped.
 		before, during, after []string
 		kitty                 bool
-		want                  string
+		// pause passes before after is read.
+		pause time.Duration
+		want  string
 	}{
 		{name: "plain keys", during: []string{"rm"}, after: []string{"ls"}, want: "ls"},
 		{name: "nothing typed", after: []string{"\x1b[A"}, want: "\x1b[A"},
@@ -29,26 +32,33 @@ func TestPumpDropsDiscardedInput(t *testing.T) {
 		{name: "a paste opened before", before: []string{"\x1b[200~a"}, after: []string{"b\x1b[201~ls"}, want: "\x1b[200~als"},
 		{name: "a paste marker split at the boundary", during: []string{"\x1b[200"}, after: []string{"~rm\x1b[201~ls"}, want: "ls"},
 		{name: "a split kitty key", kitty: true, during: []string{"\x1b[99;5:1"}, after: []string{"uls"}, want: "ls"},
+		{name: "a lone Escape before a kitty terminal's key", kitty: true, before: []string{"\x1b[97;1u"}, during: []string{"\x1b"}, after: []string{"x"}, want: "ax"},
+		{name: "a sequence cut by another", kitty: true, during: []string{"\x1b[1;"}, after: []string{"\x1b[Als"}, want: "\x1b[Als"},
+		{name: "a paste whose end was lost", during: []string{"\x1b[200~rm"}, pause: pasteSafetyDelay, after: []string{"l", "s"}, want: "ls"},
+		{name: "a kitty paste whose end was lost", kitty: true, during: []string{"\x1b[200~rm"}, pause: pasteSafetyDelay, after: []string{"\x1b[97;1u"}, want: "a"},
+		{name: "a paste lost before the discard", before: []string{"\x1b[200~a"}, during: []string{"b"}, pause: pasteSafetyDelay, after: []string{"ls"}, want: "\x1b[200~als"},
 		{name: "a later paste", during: []string{"x"}, after: []string{"\x1b[200~a\x1b[201~"}, want: "\x1b[200~a\x1b[201~"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			pump := newTerminalInputPump(nil)
-			if tt.kitty {
-				pump.keys.enable()
-			}
-			var got []byte
-			read := func(chunks []string) {
-				for _, chunk := range chunks {
-					data, _ := pump.keepTyped([]byte(chunk))
-					got = append(got, data...)
+			synctest.Test(t, func(t *testing.T) {
+				pump := newTerminalInputPump(nil)
+				if tt.kitty {
+					pump.keys.enable()
 				}
-			}
-			read(tt.before)
-			pump.setDiscarding(true)
-			read(tt.during)
-			pump.setDiscarding(false)
-			read(tt.after)
-			require.Equal(t, tt.want, string(got))
+				var got []byte
+				read := func(chunks []string) {
+					for _, chunk := range chunks {
+						got = append(got, pump.keepTyped([]byte(chunk), pump.discardState())...)
+					}
+				}
+				read(tt.before)
+				pump.setDiscarding(true)
+				read(tt.during)
+				pump.setDiscarding(false)
+				<-time.After(tt.pause)
+				read(tt.after)
+				require.Equal(t, tt.want, string(got))
+			})
 		})
 	}
 }

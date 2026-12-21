@@ -109,6 +109,39 @@ func TestRouteLedgerOrdering(t *testing.T) {
 	}
 }
 
+// TestRouteLedgerVisitedFollowsTheCatalogue pins how a visit survives the
+// catalogue's lag and ends once the session leaves it.
+func TestRouteLedgerVisitedFollowsTheCatalogue(t *testing.T) {
+	alpha, beta := routeTestLive("alpha", 1, 1), routeTestLive("beta", 2, 2)
+	both := routeTestSnapshot(routeTestLocal(alpha, beta))
+	onlyBeta := routeTestSnapshot(routeTestLocal(beta))
+	renamed := routeTestSnapshot(routeTestLocal(routeTestLive("omega", 1, 1), beta))
+	for _, tt := range []struct {
+		name string
+		// builds are the publications seen on beta, after leaving alpha.
+		builds []ports.BrokerSnapshot
+		want   []string
+	}{
+		{name: "not listed yet", builds: []ports.BrokerSnapshot{onlyBeta}, want: []string{"beta", "alpha"}},
+		{name: "listed late", builds: []ports.BrokerSnapshot{onlyBeta, both}, want: []string{"beta", "alpha"}},
+		{name: "listed then gone", builds: []ports.BrokerSnapshot{both, onlyBeta}, want: []string{"beta"}},
+		{name: "renamed", builds: []ports.BrokerSnapshot{both, renamed}, want: []string{"beta", "omega"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ledger := newRouteLedger()
+			ledger.build(onlyBeta, routeTestActive(true, "alpha", 1))
+			for _, snapshot := range tt.builds {
+				ledger.build(snapshot, routeTestActive(true, "beta", 2))
+			}
+			var names []string
+			for _, visited := range ledger.visited(tt.builds[len(tt.builds)-1]) {
+				names = append(names, visited.target.SessionName)
+			}
+			require.Equal(t, tt.want, names)
+		})
+	}
+}
+
 func TestRouteLedgerActivePreviousAndHome(t *testing.T) {
 	build := routeTestSnapshot(
 		routeTestLocal(routeTestLive("a", 1, 2), routeTestLive("b", 2, 1)),

@@ -56,6 +56,9 @@ func (k *terminalKeys) normalize(data []byte, focus domain.TerminalFocus) []byte
 	return out
 }
 
+// abandon forgets a sequence or paste whose start was dropped.
+func (k *terminalKeys) abandon() { k.normalizer.Abandon() }
+
 // terminalCtrlState is the client's one held-Ctrl state. The terminal input
 // pump is its only writer; it outlives attachments.
 type terminalCtrlState struct {

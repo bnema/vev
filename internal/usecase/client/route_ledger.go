@@ -2,6 +2,7 @@ package client
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"sort"
 
@@ -76,11 +77,21 @@ type routeActive struct {
 	target    protocol.ExactSessionTarget
 }
 
+// routeVisit is one session this client attached to.
+type routeVisit struct {
+	// seq orders visits, the latest highest.
+	seq    uint64
+	target protocol.ExactSessionTarget
+	// listed is set once the catalogue showed the session. The catalogue lags
+	// behind the daemon, so only a session it listed can have left it.
+	listed bool
+}
+
 type routeLedger struct {
 	nextKey      uint64
 	keys         map[routeID]uint64
 	attachSeq    uint64
-	attached     map[routeID]uint64
+	attached     map[routeID]routeVisit
 	attentionSeq uint64
 	attention    map[routeID]uint64
 	lastActive   routeID
@@ -92,7 +103,7 @@ type routeLedger struct {
 func newRouteLedger() *routeLedger {
 	return &routeLedger{
 		keys:      make(map[routeID]uint64),
-		attached:  make(map[routeID]uint64),
+		attached:  make(map[routeID]routeVisit),
 		attention: make(map[routeID]uint64),
 		targets:   make(map[protocol.RouteRef]routeLedgerTarget),
 	}
@@ -121,7 +132,7 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 	activeID := routeID{}
 	if active.known {
 		activeID = routeID{authority: active.authority, lifecycle: active.target.LifecycleID}
-		l.visit(activeID)
+		l.visit(active.authority, active.target)
 	}
 
 	present := make(map[routeID]struct{})
@@ -176,7 +187,7 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 
 	sort.SliceStable(candidates, func(a, b int) bool {
 		left, right := candidates[a], candidates[b]
-		if la, ra := l.attached[left.id], l.attached[right.id]; la != ra {
+		if la, ra := l.attached[left.id].seq, l.attached[right.id].seq; la != ra {
 			return la > ra
 		}
 		if left.tier != right.tier {
@@ -223,9 +234,9 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 		entry := candidate.entry
 		entry.Key, entry.Generation = l.keyFor(candidate.id), 1
 		entry.AttentionSeq = l.attention[candidate.id]
-		entry.Visited = l.attached[candidate.id] != 0
+		entry.Visited = l.attached[candidate.id].seq != 0
 		ref := protocol.RouteRef{Key: entry.Key, Generation: entry.Generation}
-		if next.Previous.IsZero() && l.attached[candidate.id] != 0 {
+		if next.Previous.IsZero() && entry.Visited {
 			next.Previous = ref
 		}
 		next.Entries = append(next.Entries, entry)
@@ -268,8 +279,13 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 			delete(l.keys, id)
 		}
 	}
-	for id := range l.attached {
-		if _, ok := live[id]; !ok {
+	for id, visit := range l.attached {
+		_, listed := present[id]
+		switch {
+		case listed && !visit.listed:
+			visit.listed = true
+			l.attached[id] = visit
+		case !listed && visit.listed && id != activeID:
 			delete(l.attached, id)
 		}
 	}
@@ -293,14 +309,17 @@ func (l *routeLedger) resolve(ref protocol.RouteRef) (routeLedgerTarget, bool) {
 	return target, ok
 }
 
-// visit makes id the most recently attached session.
-func (l *routeLedger) visit(id routeID) {
-	if id == l.lastActive {
-		return
+// visit makes target the most recently attached session.
+func (l *routeLedger) visit(authority routeAuthority, target protocol.ExactSessionTarget) {
+	id := routeID{authority: authority, lifecycle: target.LifecycleID}
+	visit := l.attached[id]
+	visit.target = target
+	if id != l.lastActive {
+		l.attachSeq++
+		visit.seq = l.attachSeq
+		l.lastActive = id
 	}
-	l.attachSeq++
-	l.attached[id] = l.attachSeq
-	l.lastActive = id
+	l.attached[id] = visit
 }
 
 // forget drops the recency of one lifecycle known to be gone, which the
@@ -312,31 +331,29 @@ func (l *routeLedger) forget(id routeID) {
 	}
 }
 
-// visited lists the sessions of snapshot this client attached to, most recent
-// first.
+// visited lists the sessions this client attached to, most recent first. One
+// that left the catalogue is skipped; one snapshot does not list yet is not.
 func (l *routeLedger) visited(snapshot ports.BrokerSnapshot) []routeLedgerTarget {
-	type visit struct {
-		seq    uint64
-		target routeLedgerTarget
-	}
-	var visits []visit
+	names := make(map[routeID]string)
 	for _, daemon := range snapshot.Daemons {
-		authority := routeAuthorityOf(daemon)
 		for _, session := range daemon.Sessions {
-			seq := l.attached[routeID{authority: authority, lifecycle: session.LifecycleID}]
-			if seq == 0 {
-				continue
-			}
-			visits = append(visits, visit{seq: seq, target: routeLedgerTarget{
-				authority: authority,
-				target:    protocol.ExactSessionTarget{LifecycleID: session.LifecycleID, SessionName: session.Name},
-			}})
+			names[routeID{authority: routeAuthorityOf(daemon), lifecycle: session.LifecycleID}] = session.Name
 		}
 	}
-	slices.SortStableFunc(visits, func(a, b visit) int { return cmp.Compare(b.seq, a.seq) })
-	targets := make([]routeLedgerTarget, len(visits))
-	for i, visit := range visits {
-		targets[i] = visit.target
+	ids := slices.SortedFunc(maps.Keys(l.attached), func(a, b routeID) int {
+		return cmp.Compare(l.attached[b].seq, l.attached[a].seq)
+	})
+	var targets []routeLedgerTarget
+	for _, id := range ids {
+		visit := l.attached[id]
+		name, listed := names[id]
+		if listed {
+			// The catalogue follows renames.
+			visit.target.SessionName = name
+		} else if visit.listed {
+			continue
+		}
+		targets = append(targets, routeLedgerTarget{authority: id.authority, target: visit.target})
 	}
 	return targets
 }
