@@ -39,7 +39,7 @@ func TestAgentDoneStyle(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ResolveForColor(tt.theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: tt.color, Source: terminalcap.SourceDeclared}).Styles.AgentDone
+			got := ResolveForColor(tt.theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}, terminalcap.ColorCapabilities{Mode: tt.color, Source: terminalcap.SourceDeclared}).Styles.AgentDone
 			if tt.wantRGB != nil {
 				require.True(t, got.HasForegroundRGB)
 				require.Equal(t, *tt.wantRGB, got.ForegroundRGB)

@@ -18,7 +18,7 @@ func reducedColor(c terminalcap.ColorCapabilities) bool {
 // replace the chrome styles with the reduced-color policy (see reducedStyles),
 // whose Styles.Reduced flag selects attribute dimming in the daemon. Color is
 // per attachment, so callers resolve once per attachment.
-func ResolveForColor(t TerminalColors, policy domain.ThemeAccent, color terminalcap.ColorCapabilities) ResolvedTheme {
+func ResolveForColor(t TerminalColors, policy ChromePolicy, color terminalcap.ColorCapabilities) ResolvedTheme {
 	if !reducedColor(color) {
 		return Resolve(t, policy)
 	}

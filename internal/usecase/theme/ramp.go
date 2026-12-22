@@ -37,26 +37,26 @@ type Ramp struct {
 
 // BuildRamp derives every RGB surface from the terminal background and one
 // resolved accent. It deliberately never uses indexed colors for backgrounds.
-func BuildRamp(t TerminalColors, accent Accent) Ramp {
+func BuildRamp(t TerminalColors, policy ChromePolicy, accent Accent) Ramp {
 	if !accent.Known || accent.IndexedOnly || !usable(t) {
-		return neutralRamp(t)
+		return neutralRamp(t, policy)
 	}
 
 	bar, ok := surfaceAtOrBelow(t, accent.RGB, 8)
 	if !ok {
-		return neutralRamp(t)
+		return neutralRamp(t, policy)
 	}
 	inactive, ok := surfaceAtOrBelow(t, accent.RGB, 14)
 	if !ok {
-		return neutralRamp(t)
+		return neutralRamp(t, policy)
 	}
 	recent, ok := surfaceAtOrBelow(t, accent.RGB, 22)
 	if !ok {
-		return neutralRamp(t)
+		return neutralRamp(t, policy)
 	}
 	active, ok := surfaceAtOrBelow(t, accent.RGB, 100)
 	if !ok {
-		return neutralRamp(t)
+		return neutralRamp(t, policy)
 	}
 
 	return Ramp{
@@ -168,8 +168,8 @@ func foregroundStyle(color renderer.RGB) renderer.Style {
 	return style
 }
 
-func neutralRamp(t TerminalColors) Ramp {
-	styles := neutralStyles(t)
+func neutralRamp(t TerminalColors, policy ChromePolicy) Ramp {
+	styles := neutralStyles(t, policy)
 	return Ramp{
 		SurfaceBar:      styles.SurfaceBar,
 		SurfaceInactive: styles.SurfaceInactive,

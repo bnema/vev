@@ -60,10 +60,10 @@ func TestAccentLifecycleGenerationDaemonResolutionAndReload(t *testing.T) {
 	cleared.Light = true
 	d.applyTheme(sess, ac, cleared)
 	clearedApplied := ac.getAppliedTheme()
-	require.Equal(t, oldForeground, clearedApplied.Raw.Foreground)
-	require.Equal(t, oldBackground, clearedApplied.Raw.Background)
-	require.True(t, clearedApplied.Raw.Light)
-	require.Zero(t, clearedApplied.Raw.PaletteKnown)
+	require.Equal(t, oldForeground, clearedApplied.Terminal.Foreground)
+	require.Equal(t, oldBackground, clearedApplied.Terminal.Background)
+	require.True(t, clearedApplied.Terminal.Light)
+	require.Zero(t, clearedApplied.Terminal.PaletteKnown)
 	require.False(t, clearedApplied.Resolved.Accent.Known)
 	require.Equal(t, beforeClear.Generation+1, clearedApplied.Generation)
 	assertSessionDefaultColors(t, sess, oldForeground, oldBackground)
@@ -88,7 +88,7 @@ func TestAccentLifecycleGenerationDaemonResolutionAndReload(t *testing.T) {
 	explicit.ThemeAccent = domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}
 	d.ApplyConfig(explicit)
 	reloaded := ac.getAppliedTheme()
-	require.Equal(t, resolved.Raw, reloaded.Raw)
+	require.Equal(t, resolved.Terminal, reloaded.Terminal)
 	require.Greater(t, reloaded.Generation, resolved.Generation)
 	require.Equal(t, uint8(4), reloaded.Resolved.Accent.Slot)
 	require.Equal(t, definitive.Palette, ac.getClientTheme().Palette)
@@ -102,7 +102,8 @@ func TestAccentLifecycleGenerationDaemonResolutionAndReload(t *testing.T) {
 	paletteOff.ThemePalette = false
 	d.ApplyConfig(paletteOff)
 	off := ac.getAppliedTheme()
-	require.False(t, off.Raw.UsePalette)
+	require.Equal(t, definitive.Foreground, off.Terminal.Foreground)
+	require.Equal(t, definitive.PaletteKnown, off.Terminal.PaletteKnown)
 	require.False(t, off.Resolved.Accent.Known)
 	assertSessionDefaultColors(t, sess, newForeground, newBackground)
 
@@ -119,7 +120,11 @@ func TestAccentLifecycleGenerationDaemonResolutionAndReload(t *testing.T) {
 			cfg.Theme = tc.mode
 			d.ApplyConfig(cfg)
 			applied := ac.getAppliedTheme()
-			require.Equal(t, tc.want, applied.Raw)
+			require.Equal(t, definitive.Foreground, applied.Terminal.Foreground)
+			require.Equal(t, definitive.PaletteKnown, applied.Terminal.PaletteKnown)
+			require.Equal(t, tc.want, applied.Resolved.Chrome)
+			require.Equal(t, definitive.Palette, applied.Resolved.Dim.Palette)
+			require.Equal(t, definitive.PaletteKnown, applied.Resolved.Dim.PaletteKnown)
 			require.False(t, applied.Resolved.Accent.Known)
 			assertSessionDefaultColors(t, sess, tc.want.Foreground, tc.want.Background)
 		})

@@ -12,7 +12,7 @@ import (
 func TestBuildRampUsesExactSemanticWeights(t *testing.T) {
 	theme := rampTheme(false)
 	accent := Accent{RGB: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}, Slot: 2, Known: true}
-	ramp := BuildRamp(theme, accent)
+	ramp := BuildRamp(theme, ChromePolicy{}, accent)
 
 	for name, got := range map[string]renderer.Style{
 		"bar":      ramp.SurfaceBar,
@@ -36,7 +36,7 @@ func TestBuildRampAdaptsTextAndBordersForDarkAndLightThemes(t *testing.T) {
 		t.Run(map[bool]string{false: "dark", true: "light"}[light], func(t *testing.T) {
 			theme := rampTheme(light)
 			accent := Accent{RGB: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}, Known: true}
-			ramp := BuildRamp(theme, accent)
+			ramp := BuildRamp(theme, ChromePolicy{}, accent)
 			for name, style := range map[string]renderer.Style{
 				"bar": ramp.SurfaceBar, "inactive": ramp.SurfaceInactive,
 				"recent": ramp.SurfaceRecent, "active": ramp.SurfaceActive,
@@ -54,10 +54,10 @@ func TestBuildRampReducesActiveToHighestSafeWeight(t *testing.T) {
 	theme := TerminalColors{
 		Foreground: renderer.RGB{R: 0xe0, G: 0xe0, B: 0xe0},
 		Background: renderer.RGB{R: 0x59, G: 0x59, B: 0x59},
-		HasFG:      true, HasBG: true, Known: true, UsePalette: true,
+		HasFG:      true, HasBG: true, Known: true,
 	}
 	accent := Accent{RGB: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}, Known: true}
-	ramp := BuildRamp(theme, accent)
+	ramp := BuildRamp(theme, ChromePolicy{}, accent)
 
 	wantWeight := -1
 	for weight := 100; weight >= 0; weight-- {
@@ -84,7 +84,7 @@ func TestBuildRampWarnBorderIsAmberAndDistinctAcrossAccentHues(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			accent := Accent{RGB: accentRGB, Known: true}
-			ramp := BuildRamp(theme, accent)
+			ramp := BuildRamp(theme, ChromePolicy{}, accent)
 
 			require.True(t, ramp.BorderWarn.HasForegroundRGB)
 			require.False(t, ramp.BorderWarn.HasBackgroundRGB)
@@ -147,11 +147,11 @@ func TestMRUStylePlacesHistoryBetweenActiveAndBar(t *testing.T) {
 		{name: "dark teal", theme: rampTheme(false), accent: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}},
 		{name: "dark blue", theme: rampTheme(false), accent: renderer.RGB{R: 0x3b, G: 0x82, B: 0xf6}},
 		{name: "light teal", theme: rampTheme(true), accent: renderer.RGB{R: 0x2a, G: 0x7a, B: 0x7a}},
-		{name: "low contrast grey with blue", theme: TerminalColors{Foreground: renderer.RGB{R: 160, G: 160, B: 160}, Background: renderer.RGB{R: 32, G: 32, B: 32}, HasFG: true, HasBG: true, Known: true, UsePalette: true}, accent: renderer.RGB{R: 0, G: 102, B: 255}},
+		{name: "low contrast grey with blue", theme: TerminalColors{Foreground: renderer.RGB{R: 160, G: 160, B: 160}, Background: renderer.RGB{R: 32, G: 32, B: 32}, HasFG: true, HasBG: true, Known: true}, accent: renderer.RGB{R: 0, G: 102, B: 255}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ramp := BuildRamp(tt.theme, Accent{RGB: tt.accent, Known: true})
+			ramp := BuildRamp(tt.theme, ChromePolicy{}, Accent{RGB: tt.accent, Known: true})
 			require.True(t, ramp.rgb)
 			bar, active := ramp.SurfaceBar.BackgroundRGB, ramp.SurfaceActive.BackgroundRGB
 			for count := 1; count <= 9; count++ {
@@ -214,7 +214,7 @@ func TestDimTextStopsAtNormalTextContrast(t *testing.T) {
 }
 
 func TestMRUStyleWithoutRGBKeepsRecentSurface(t *testing.T) {
-	ramp := neutralRamp(rampTheme(false))
+	ramp := neutralRamp(rampTheme(false), ChromePolicy{})
 	require.Equal(t, ramp.SurfaceRecent, MRUStyle(ramp, 0, 3))
 }
 
@@ -223,7 +223,7 @@ func TestResolveBuildsCompleteStylesFromOneAccent(t *testing.T) {
 	theme.Palette[2] = renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	theme.Palette[10] = theme.Palette[2]
 	theme.PaletteKnown = 1<<2 | 1<<10
-	resolved := Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})
+	resolved := Resolve(theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}})
 
 	require.True(t, resolved.Accent.Known)
 	require.Equal(t, resolved.Ramp.SurfaceBar, resolved.Styles.SurfaceBar)
@@ -245,7 +245,7 @@ func TestResolveANSI256AndPaletteOffSurfaces(t *testing.T) {
 	theme := rampTheme(false)
 	theme.Palette[2] = renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	theme.PaletteKnown = 1 << 2
-	indexed := Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2})
+	indexed := Resolve(theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}})
 	require.False(t, indexed.Accent.IndexedOnly)
 	for name, style := range map[string]renderer.Style{
 		"active tab":       indexed.Styles.TabActive,
@@ -259,22 +259,23 @@ func TestResolveANSI256AndPaletteOffSurfaces(t *testing.T) {
 		})
 	}
 
-	theme.UsePalette = false
-	off := Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2})
+	policy := ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}, PaletteOff: true}
+	off := Resolve(theme, policy)
 	require.False(t, off.Accent.Known)
-	require.Equal(t, neutralStyles(theme), off.Styles)
+	require.Equal(t, neutralStyles(theme, policy), off.Styles)
 
 	insufficient := rampTheme(false)
 	insufficient.Foreground = insufficient.Background
 	insufficient.Palette[2] = renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	insufficient.PaletteKnown = 1 << 2
-	neutral := Resolve(insufficient, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2})
-	require.Equal(t, neutralStyles(insufficient), neutral.Styles)
+	neutralPolicy := ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}}
+	neutral := Resolve(insufficient, neutralPolicy)
+	require.Equal(t, neutralStyles(insufficient, neutralPolicy), neutral.Styles)
 }
 
 func rampTheme(light bool) TerminalColors {
 	if light {
-		return TerminalColors{Foreground: renderer.RGB{R: 0x20, G: 0x20, B: 0x20}, Background: renderer.RGB{R: 0xf8, G: 0xf8, B: 0xf8}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+		return TerminalColors{Foreground: renderer.RGB{R: 0x20, G: 0x20, B: 0x20}, Background: renderer.RGB{R: 0xf8, G: 0xf8, B: 0xf8}, HasFG: true, HasBG: true, Known: true}
 	}
-	return TerminalColors{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+	return TerminalColors{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true}
 }

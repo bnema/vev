@@ -77,7 +77,7 @@ func TestStatusBarActivityCell(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				styles := resolveStyles(nil)
 				if tt.reduced {
-					styles = themeui.ResolveForColor(themeui.TerminalColors{}, domain.ThemeAccent{}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16, Source: terminalcap.SourceDeclared}).Styles
+					styles = themeui.ResolveForColor(themeui.TerminalColors{}, themeui.ChromePolicy{Accent: domain.ThemeAccent{}}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16, Source: terminalcap.SourceDeclared}).Styles
 				}
 				tt.tab.name = "work"
 				row := make([]renderer.Cell, 30)
@@ -94,11 +94,11 @@ func TestStatusBarDoneColor(t *testing.T) {
 	green := renderer.RGB{R: 0x50, G: 0xc8, B: 0x78}
 	theme := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a},
-		HasFG: true, HasBG: true, Known: true, UsePalette: true, PaletteKnown: 1 << 2,
+		HasFG: true, HasBG: true, Known: true, PaletteKnown: 1 << 2,
 	}
 	theme.Palette[2] = green
 	resolve := func(mode terminalcap.ColorMode) themeui.Styles {
-		return themeui.ResolveForColor(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: mode, Source: terminalcap.SourceDeclared}).Styles
+		return themeui.ResolveForColor(theme, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}, terminalcap.ColorCapabilities{Mode: mode, Source: terminalcap.SourceDeclared}).Styles
 	}
 	peak := pulseFrameCount / 2
 	tests := []struct {
@@ -495,7 +495,7 @@ func addAgentTestSession(t *testing.T, d *Daemon, id domain.SessionID) (*session
 }
 
 func TestStatusBarGlyphSets(t *testing.T) {
-	reduced := themeui.ResolveForColor(themeui.TerminalColors{}, domain.ThemeAccent{}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16, Source: terminalcap.SourceDeclared}).Styles
+	reduced := themeui.ResolveForColor(themeui.TerminalColors{}, themeui.ChromePolicy{Accent: domain.ThemeAccent{}}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16, Source: terminalcap.SourceDeclared}).Styles
 	sets := []ui.GlyphSet{ui.NerdGlyphs(), ui.UnicodeGlyphs(), ui.ASCIIGlyphs()}
 	want := map[domain.GlyphMode][3]rune{
 		domain.GlyphsNerd:    {ui.AttentionGlyph, ui.DoneGlyph, '\U000f0a9f'},

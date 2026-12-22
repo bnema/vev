@@ -16,7 +16,7 @@ func TestBarBackgroundConfigResolvesBarSurface(t *testing.T) {
 	paletteColors[4] = renderer.RGB{R: 40, G: 90, B: 220}
 	raw := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
-		HasFG: true, HasBG: true, Known: true, UsePalette: true,
+		HasFG: true, HasBG: true, Known: true,
 		Palette: paletteColors, PaletteKnown: 1 << 4,
 	}
 
@@ -40,8 +40,8 @@ func TestBarBackgroundConfigResolvesBarSurface(t *testing.T) {
 			d := newTestDaemon(t, nil, newStubClock(t))
 			d.ApplyConfig(cfg)
 
-			themedCfg := themeConfigSnapshot{mode: cfg.Theme, paletteOff: tt.paletteOff, accent: cfg.ThemeAccent}
-			themed := themeui.ResolveForColor(effectiveThemeForConfig(raw, themedCfg), cfg.ThemeAccent, terminalcap.ColorCapabilities{}).Styles
+			themedCfg := themeui.ChromePolicy{Mode: cfg.Theme, PaletteOff: tt.paletteOff, Accent: cfg.ThemeAccent}
+			themed := themeui.ResolveForColor(raw, themedCfg, terminalcap.ColorCapabilities{}).Styles
 			require.False(t, themed.SurfaceBar.Equal(renderer.DefaultStyle()), "fixture must produce a tinted bar")
 
 			got := d.resolveAppliedTheme(raw, terminalcap.ColorCapabilities{}).Resolved.Styles

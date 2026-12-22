@@ -462,9 +462,9 @@ func TestStatusCompositionUsesTruecolorTheme(t *testing.T) {
 		})
 
 		applied := ac.getAppliedTheme()
-		bars := barState{status: sess.statusSegments(true), theme: applied.Raw}
+		bars := barState{status: sess.statusSegments(true), dim: applied.Resolved.Dim}
 		composed := composeFrame(capturedRenderState{
-			reset: true, layout: capturedTabLayout{area: domain.Rect{Width: 12, Height: 2}, valid: true}, bars: bars, theme: bars.theme, styles: applied.Resolved.Styles, styleGeneration: applied.Generation,
+			reset: true, layout: capturedTabLayout{area: domain.Rect{Width: 12, Height: 2}, valid: true}, bars: bars, dim: bars.dim, styles: applied.Resolved.Styles, styleGeneration: applied.Generation,
 		}, composeCacheInput{})
 		out, err := renderer.New(renderer.Capabilities{}).Draw(composed.frame, composed.damage)
 
@@ -485,9 +485,9 @@ func TestStatusApplyThemeStoresClientAndPropagatesScreens(t *testing.T) {
 
 		d.applyTheme(sess, ac, msg)
 
-		require.Equal(t, renderer.RGB{R: 1, G: 2, B: 3}, ac.getAppliedTheme().Raw.Foreground)
-		require.True(t, ac.getAppliedTheme().Raw.SchemeKnown)
-		require.True(t, ac.getAppliedTheme().Raw.Light)
+		require.Equal(t, renderer.RGB{R: 1, G: 2, B: 3}, ac.getAppliedTheme().Terminal.Foreground)
+		require.True(t, ac.getAppliedTheme().Terminal.SchemeKnown)
+		require.True(t, ac.getAppliedTheme().Terminal.Light)
 		assertSessionDefaultColors(t, sess, renderer.RGB{R: 1, G: 2, B: 3}, renderer.RGB{R: 4, G: 5, B: 6})
 		assertSessionColorScheme(t, sess, true)
 	})
@@ -541,13 +541,18 @@ func TestApplyThemeForcedBuiltinThemePropagatesToChromeAndPanes(t *testing.T) {
 				defer releasePTY2()
 				d.ApplyConfig(domain.Config{Theme: tc.mode})
 
+				clientTheme := themeui.TerminalColors{
+					Foreground: renderer.RGB{R: 1, G: 2, B: 3}, Background: renderer.RGB{R: 4, G: 5, B: 6},
+					HasFG: true, HasBG: true, Known: true, SchemeKnown: true, Light: !tc.want.Light,
+				}
 				d.applyTheme(sess, ac, protocol.Theme{
-					HasForeground: true, Foreground: renderer.RGB{R: 1, G: 2, B: 3},
-					HasBackground: true, Background: renderer.RGB{R: 4, G: 5, B: 6},
-					SchemeKnown: true, Light: !tc.want.Light,
+					HasForeground: true, Foreground: clientTheme.Foreground,
+					HasBackground: true, Background: clientTheme.Background,
+					SchemeKnown: true, Light: clientTheme.Light,
 				})
 
-				require.Equal(t, tc.want, ac.getAppliedTheme().Raw)
+				require.Equal(t, clientTheme, ac.getAppliedTheme().Terminal)
+				require.Equal(t, tc.want, ac.getAppliedTheme().Resolved.Chrome)
 				assertSessionDefaultColors(t, sess, tc.want.Foreground, tc.want.Background)
 				assertSessionColorScheme(t, sess, tc.want.Light)
 			})
@@ -587,7 +592,8 @@ func TestAttachClientAppliesForcedThemeBeforeMsgTheme(t *testing.T) {
 				ac, err := d.attachClient(sess, tr, domain.Size{Cols: 80, Rows: 24}, attachClientOptions{})
 				require.NoError(t, err)
 
-				require.Equal(t, tc.want, ac.getAppliedTheme().Raw)
+				require.Zero(t, ac.getAppliedTheme().Terminal)
+				require.Equal(t, tc.want, ac.getAppliedTheme().Resolved.Chrome)
 				assertSessionDefaultColors(t, sess, tc.want.Foreground, tc.want.Background)
 				assertSessionColorScheme(t, sess, tc.want.Light)
 			})
@@ -1200,7 +1206,7 @@ func TestStatusBarCurrentSessionUsesAccentStyle(t *testing.T) {
 	styles := themeui.NewStyles(theme)
 	row := make([]renderer.Cell, 16)
 
-	drawStatusBarState(row, barState{status: statusSnapshot{session: "cur"}, theme: theme}, styles)
+	drawStatusBarState(row, barState{status: statusSnapshot{session: "cur"}, dim: theme}, styles)
 
 	for _, idx := range []int{0, 1, 2, 3, 4} {
 		require.True(t, row[idx].Style.Equal(styles.Accent), "cell %d should use accent style", idx)
@@ -1243,11 +1249,11 @@ func TestStatusBarContextualRanksPreserveOriginalRanksAndSelectedAccent(t *testi
 }
 
 func TestStatusBarMRUGradientTruecolorAndPlainFallback(t *testing.T) {
-	theme := themeui.TerminalColors{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+	theme := themeui.TerminalColors{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true}
 	theme.Palette[2] = renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	theme.Palette[10] = theme.Palette[2]
 	theme.PaletteKnown = 1<<2 | 1<<10
-	resolved := themeui.Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})
+	resolved := themeui.Resolve(theme, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}})
 	state := barState{status: statusSnapshot{session: "c"}, mru: []recentRouteDisplay{{name: "a"}, {name: "b"}, {name: "c"}}}
 	row := make([]renderer.Cell, 16)
 
@@ -1447,12 +1453,11 @@ func TestStatusBarsUseCompleteSemanticSurfaces(t *testing.T) {
 		HasFG:      true,
 		HasBG:      true,
 		Known:      true,
-		UsePalette: true,
 	}
 	theme.Palette[2] = renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	theme.Palette[10] = theme.Palette[2]
 	theme.PaletteKnown = 1<<2 | 1<<10
-	resolved := themeui.Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})
+	resolved := themeui.Resolve(theme, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}})
 	styles := resolved.Styles
 
 	t.Run("top bar maps inactive active and secondary roles while filling the row", func(t *testing.T) {

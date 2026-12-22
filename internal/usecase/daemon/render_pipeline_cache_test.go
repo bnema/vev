@@ -176,8 +176,8 @@ func TestComposeFrameUsesCachedNeutralStructuralBorder(t *testing.T) {
 
 	t.Run("unfocused title", func(t *testing.T) {
 		state := cachedStackTitleState("collapsed", 1, true)
-		state.theme = theme
-		state.styles = themeui.Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
+		state.dim = theme
+		state.styles = themeui.Resolve(theme, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}).Styles
 		state.styles.NeutralBorder = neutralBorder
 
 		out := composeFrame(state, composeCacheInput{})
@@ -187,14 +187,14 @@ func TestComposeFrameUsesCachedNeutralStructuralBorder(t *testing.T) {
 
 func TestComposeFrameStackDrawsTitleBarsAndDimsCollapsed(t *testing.T) {
 	state := cachedStackTitleState("collapsed", 1, true)
-	state.theme = themeui.TerminalColors{
+	state.dim = themeui.TerminalColors{
 		Known:      true,
 		HasFG:      true,
 		HasBG:      true,
 		Foreground: renderer.RGB{R: 220, G: 210, B: 200},
 		Background: renderer.RGB{R: 20, G: 30, B: 40},
 	}
-	state.styles = themeui.Resolve(state.theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
+	state.styles = themeui.Resolve(state.dim, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}).Styles
 	before := cloneCapturedStackState(state)
 
 	out := composeFrame(state, composeCacheInput{})
@@ -266,8 +266,8 @@ func cachedSplitState(fingerprint string, focus layout.PaneID, direction layout.
 		reset:  true,
 		layout: capturedTabLayout{area: area, focus: focus, placements: placements, dividers: dividers, fingerprint: fingerprint, valid: true},
 		panes:  []capturedPaneRenderState{{id: left, frame: leftFrame, placement: placements[0], focused: focus == left, damage: []renderer.Damage{renderer.FullRedraw()}}, {id: right, frame: rightFrame, placement: placements[1], focused: focus == right, damage: []renderer.Damage{renderer.FullRedraw()}}},
-		theme:  theme,
-		styles: themeui.Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles,
+		dim:    theme,
+		styles: themeui.Resolve(theme, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}).Styles,
 	}
 }
 

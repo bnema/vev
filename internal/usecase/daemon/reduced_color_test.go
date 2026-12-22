@@ -57,7 +57,7 @@ func reducedTestTheme() themeui.TerminalColors {
 	palette[12] = palette[4]
 	return themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
-		HasFG: true, HasBG: true, Known: true, UsePalette: true, SchemeKnown: true,
+		HasFG: true, HasBG: true, Known: true, SchemeKnown: true,
 		Palette: palette, PaletteKnown: 1<<4 | 1<<12,
 	}
 }
@@ -68,14 +68,14 @@ func reducedTestTheme() themeui.TerminalColors {
 // selected row. rawTheme is what the attachment reported.
 func reducedChromeFrame(t *testing.T, color terminalcap.ColorCapabilities) (composedRenderFrame, themeui.ResolvedTheme) {
 	t.Helper()
-	resolved := themeui.ResolveForColor(reducedTestTheme(), domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, color)
-	state := cachedSplitState("reduced", "left", layout.Horizontal, resolved.Theme)
+	resolved := themeui.ResolveForColor(reducedTestTheme(), themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}, color)
+	state := cachedSplitState("reduced", "left", layout.Horizontal, resolved.Dim)
 	state.styles = resolved.Styles
 	state.bars = barState{
 		status:         statusSnapshot{session: "work", tabs: []statusTab{{name: "one", paneTitle: "sh"}, {name: "two", paneTitle: "vim", active: true, attention: true}}},
 		attentionFrame: pulseFrameCount / 2,
 		mru:            []recentRouteDisplay{{name: "alp"}, {name: "beta"}},
-		theme:          resolved.Theme,
+		dim:            resolved.Dim,
 	}
 	state.panes[0].title, state.panes[1].title = "left", "right"
 	state.overlays.notices = []domain.Notification{{Code: domain.NoticeUser, Severity: domain.NoticeWarn, Message: "careful", Count: 1}}
@@ -182,8 +182,8 @@ func TestReducedColorChromeIsLegible(t *testing.T) {
 func TestReducedColorLeavesPaneContentAlone(t *testing.T) {
 	for _, mode := range []terminalcap.ColorMode{terminalcap.ANSI16, terminalcap.Monochrome} {
 		color := terminalcap.ColorCapabilities{Mode: mode}
-		resolved := themeui.ResolveForColor(reducedTestTheme(), domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, color)
-		state := cachedSplitState("pane", "left", layout.Horizontal, resolved.Theme)
+		resolved := themeui.ResolveForColor(reducedTestTheme(), themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}, color)
+		state := cachedSplitState("pane", "left", layout.Horizontal, resolved.Dim)
 		state.styles = resolved.Styles
 		pane := state.panes[1].frame // unfocused
 		cell := pane.At(0, 0)
@@ -202,9 +202,9 @@ func TestReducedColorLeavesPaneContentAlone(t *testing.T) {
 func TestResolveForColorKeepsRGBModesIdentical(t *testing.T) {
 	raw := reducedTestTheme()
 	policy := domain.ThemeAccent{Mode: domain.ThemeAccentAuto}
-	want := themeui.Resolve(raw, policy)
+	want := themeui.Resolve(raw, themeui.ChromePolicy{Accent: policy})
 	for _, color := range []terminalcap.ColorCapabilities{{}, {Mode: terminalcap.TrueColor, Source: terminalcap.SourceForced}, {Mode: terminalcap.ANSI256, Source: terminalcap.SourceDeclared}} {
-		require.Equal(t, want, themeui.ResolveForColor(raw, policy, color))
+		require.Equal(t, want, themeui.ResolveForColor(raw, themeui.ChromePolicy{Accent: policy}, color))
 	}
 	for _, color := range []terminalcap.ColorCapabilities{{Mode: terminalcap.TrueColor}, {Mode: terminalcap.ANSI256}} {
 		composed, _ := reducedChromeFrame(t, color)
@@ -242,5 +242,5 @@ func TestAppliedThemeIsPerAttachment(t *testing.T) {
 	require.False(t, rgb.Resolved.Styles.Reduced)
 	require.False(t, reduced.Resolved.Styles.SurfaceActive.HasBackgroundRGB)
 	require.True(t, rgb.Resolved.Styles.SurfaceActive.HasBackgroundRGB)
-	require.Equal(t, themeui.Resolve(rgb.Raw, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles, rgb.Resolved.Styles)
+	require.Equal(t, themeui.Resolve(rgb.Terminal, themeui.ChromePolicy{}).Styles, rgb.Resolved.Styles)
 }

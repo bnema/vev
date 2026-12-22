@@ -2,32 +2,40 @@ package theme
 
 import (
 	renderer "bnema.dev/vev-vt"
-	"bnema.dev/vev/internal/domain"
 )
 
 const neutralAccentBlend = 0.25
 
 // ResolvedTheme is the immutable, complete chrome style snapshot produced from
-// a terminal theme and typed accent policy.
+// terminal colors and the user's chrome policy.
 type ResolvedTheme struct {
-	Theme  TerminalColors
+	// Chrome holds the colors vev's own UI was built from.
+	Chrome TerminalColors
+	// Dim holds the colors dimming blends with: the terminal's own whenever it
+	// reported its defaults, whatever the policy, so faded content keeps its hue.
+	Dim    TerminalColors
 	Accent Accent
 	Ramp   Ramp
 	Styles Styles
 }
 
-// Resolve is the single entry point for terminal-owned accent inference and
-// semantic chrome construction.
-func Resolve(t TerminalColors, policy domain.ThemeAccent) ResolvedTheme {
-	accent := ResolveAccent(t, policy)
-	ramp := BuildRamp(t, accent)
-	styles := stylesFromRamp(t, accent, ramp)
-	return ResolvedTheme{Theme: t, Accent: accent, Ramp: ramp, Styles: styles}
+// Resolve is the single entry point for policy-selected chrome construction.
+func Resolve(t TerminalColors, policy ChromePolicy) ResolvedTheme {
+	chrome := policy.Colors(t)
+	dim := t
+	if !usable(dim) && usable(chrome) {
+		dim = chrome
+		dim.Palette, dim.PaletteKnown = t.Palette, t.PaletteKnown
+	}
+	accent := ResolveAccent(chrome, policy)
+	ramp := BuildRamp(chrome, policy, accent)
+	styles := stylesFromRamp(chrome, policy, accent, ramp)
+	return ResolvedTheme{Chrome: chrome, Dim: dim, Accent: accent, Ramp: ramp, Styles: styles}
 }
 
-func stylesFromRamp(t TerminalColors, accent Accent, ramp Ramp) Styles {
+func stylesFromRamp(t TerminalColors, policy ChromePolicy, accent Accent, ramp Ramp) Styles {
 	if !accent.Known || accent.IndexedOnly || !usable(t) || !ramp.rgb {
-		styles := neutralStyles(t)
+		styles := neutralStyles(t, policy)
 		if accent.IndexedOnly {
 			styles = indexedStyles(styles, accent.Slot)
 		}
@@ -63,9 +71,9 @@ func stylesFromRamp(t TerminalColors, accent Accent, ramp Ramp) Styles {
 		PromptBase:      renderer.DefaultStyle(),
 		CopyStatus:      ramp.SurfaceBar,
 		SearchSelection: EmphasisStyle(ramp.SurfaceActive, t),
-		AgentDone:       agentDoneStyle(t, ramp.SurfaceBar),
+		AgentDone:       agentDoneStyle(t, policy, ramp.SurfaceBar),
 	}
-	return withMarkColors(withMRUStyles(withLegacyAliases(styles, t), ramp), t, true)
+	return withMarkColors(withMRUStyles(withLegacyAliases(styles, t), ramp), t, policy, true)
 }
 
 func overlaySecondaryText(t TerminalColors) renderer.Style {
@@ -126,7 +134,7 @@ func indexedForeground(style renderer.Style, slot uint8) renderer.Style {
 // It is used for palette-off, forced themes, incomplete defaults, and RGB-less
 // indexed fallbacks; it never uses a palette slot for chrome (mark colors
 // still read the palette).
-func neutralStyles(t TerminalColors) Styles {
+func neutralStyles(t TerminalColors, policy ChromePolicy) Styles {
 	status := renderer.DefaultStyle()
 	accent := inverseStyle()
 	border := renderer.DefaultStyle()
@@ -161,7 +169,7 @@ func neutralStyles(t TerminalColors) Styles {
 		PromptBase:        renderer.DefaultStyle(),
 		CopyStatus:        accent,
 		SearchSelection:   accent,
-		AgentDone:         agentDoneStyle(t, status),
+		AgentDone:         agentDoneStyle(t, policy, status),
 	}
 	styles = withLegacyAliases(styles, t)
 	// PaletteDesc is a Phase 3 compatibility alias. It retains its legacy
@@ -191,7 +199,7 @@ func neutralStyles(t TerminalColors) Styles {
 			}
 		}
 	}
-	return withMarkColors(styles, t, false)
+	return withMarkColors(styles, t, policy, false)
 }
 
 func withMRUStyles(styles Styles, ramp Ramp) Styles {

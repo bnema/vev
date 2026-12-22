@@ -57,7 +57,7 @@ type capturedRenderState struct {
 	panes           []capturedPaneRenderState
 	floating        capturedFloatingRenderState
 	bars            barState
-	theme           themeui.TerminalColors
+	dim             themeui.TerminalColors
 	styles          themeui.Styles
 	styleGeneration uint64
 	overlays        capturedOverlayRenderState
@@ -389,7 +389,7 @@ func captureLocalRenderState(
 	}
 	*state = capturedRenderState{
 		attachment: ac, sessionID: sessionID, route: route, incarnation: incarnation, lease: lease, view: view, window: window,
-		reset: reset, bars: bars, theme: bars.theme,
+		reset: reset, bars: bars, dim: bars.dim,
 		uiFence:       request.uiFence,
 		focusedPaneID: focusedPaneID,
 		styles:        request.styles, styleGeneration: request.styleGeneration,

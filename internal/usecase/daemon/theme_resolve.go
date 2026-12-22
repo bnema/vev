@@ -26,7 +26,7 @@ func (d *Daemon) applyHostThemeLocked(sess *session, ac *attachedClient, t theme
 		color = ac.terminalCapabilities.Color
 	}
 	applied := d.resolveAppliedTheme(t, color)
-	t = applied.Raw
+	t = applied.Resolved.Chrome
 	sess.mu.Lock()
 	if ac != nil {
 		if _, attached := sess.attachments[ac]; !attached {

@@ -12,10 +12,11 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 	teal := renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	explicit := domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 5}
 	tests := []struct {
-		name   string
-		theme  TerminalColors
-		policy domain.ThemeAccent
-		want   Accent
+		name       string
+		theme      TerminalColors
+		policy     domain.ThemeAccent
+		paletteOff bool
+		want       Accent
 	}{
 		{
 			name:   "explicit unknown slot decorates only with its exact index",
@@ -36,7 +37,7 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 			name: "automatic absent osc palette keeps dark scheme indexed blue fallback",
 			theme: TerminalColors{
 				Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 8, G: 9, B: 10},
-				HasFG: true, HasBG: true, Known: true, SchemeKnown: true, UsePalette: true,
+				HasFG: true, HasBG: true, Known: true, SchemeKnown: true,
 			},
 			policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto},
 			want:   Accent{Slot: 12, IndexedOnly: true},
@@ -44,39 +45,36 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 		{
 			name: "automatic absent defaults keeps light scheme indexed blue fallback",
 			theme: TerminalColors{
-				Known: true, SchemeKnown: true, Light: true, UsePalette: true,
+				Known: true, SchemeKnown: true, Light: true,
 			},
 			policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto},
 			want:   Accent{Slot: 4, IndexedOnly: true},
 		},
 		{
 			name:   "automatic absent palette and unknown scheme stays neutral",
-			theme:  TerminalColors{Known: true, UsePalette: true},
+			theme:  TerminalColors{Known: true},
 			policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto},
 			want:   Accent{},
 		},
 		{
-			name: "palette off suppresses explicit indexed decoration",
-			theme: func() TerminalColors {
-				t := paletteTheme(map[int]renderer.RGB{5: teal})
-				t.UsePalette = false
-				return t
-			}(),
-			policy: explicit,
-			want:   Accent{},
+			name:       "palette off suppresses explicit indexed decoration",
+			theme:      paletteTheme(map[int]renderer.RGB{5: teal}),
+			policy:     explicit,
+			paletteOff: true,
+			want:       Accent{},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, ResolveAccent(tt.theme, tt.policy))
+			require.Equal(t, tt.want, ResolveAccent(tt.theme, ChromePolicy{Accent: tt.policy, PaletteOff: tt.paletteOff}))
 		})
 	}
 }
 
 func TestResolveIndexedAccentNeverFillsAnIndexedBackground(t *testing.T) {
 	theme := paletteTheme(map[int]renderer.RGB{2: {R: 0x7d, G: 0xb5, B: 0xb5}})
-	resolved := Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 5})
+	resolved := Resolve(theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 5}})
 	require.Equal(t, Accent{Slot: 5, IndexedOnly: true}, resolved.Accent)
 
 	for name, style := range legacyAndSemanticStyles(resolved.Styles) {
@@ -91,7 +89,7 @@ func TestPickerSeparatorUsesSecondaryTextContrast(t *testing.T) {
 	theme.Palette[2] = renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	theme.Palette[10] = theme.Palette[2]
 	theme.PaletteKnown = 1<<2 | 1<<10
-	resolved := Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})
+	resolved := Resolve(theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}})
 
 	want, ok := secondaryText(theme.Foreground, theme.Background)
 	require.True(t, ok)
@@ -104,26 +102,29 @@ func TestPickerSeparatorUsesSecondaryTextContrast(t *testing.T) {
 
 func TestLegacyAliasesPaletteOffAndForcedThemesRemainExact(t *testing.T) {
 	paletteOff := paletteTheme(map[int]renderer.RGB{2: {R: 0x7d, G: 0xb5, B: 0xb5}})
-	paletteOff.UsePalette = false
 	tests := []struct {
-		name  string
-		theme TerminalColors
+		name   string
+		theme  TerminalColors
+		policy ChromePolicy
 	}{
-		{name: "palette off", theme: paletteOff},
-		{name: "forced dark", theme: BuiltinDark},
-		{name: "forced light", theme: BuiltinLight},
+		{name: "palette off", theme: paletteOff, policy: ChromePolicy{PaletteOff: true}},
+		{name: "forced dark", theme: BuiltinDark, policy: ChromePolicy{Mode: domain.ThemeDark}},
+		{name: "forced light", theme: BuiltinLight, policy: ChromePolicy{Mode: domain.ThemeLight}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Resolve(tt.theme, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}).Styles
-			want := prePhase3LegacyAliases(tt.theme)
+			policy := tt.policy
+			policy.Accent = domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}
+			resolved := Resolve(tt.theme, policy)
+			got := resolved.Styles
+			want := prePhase3LegacyAliases(resolved.Chrome)
 			// PickerSeparator is now a semantic role with the SurfaceBar
 			// background; it was never a compatibility alias.
 			delete(want, "PickerSeparator")
 			// Active neutral sessions and tab names share the history anchor.
-			want["Accent"] = rgbSurface(tt.theme.Background, tt.theme.Foreground)
-			want["TabNameActive"] = EmphasisStyle(rgbSurface(tt.theme.Background, tt.theme.Foreground), tt.theme)
-			want["TabTitleActive"] = MutedVariantStyle(rgbSurface(tt.theme.Background, tt.theme.Foreground), tt.theme)
+			want["Accent"] = rgbSurface(resolved.Chrome.Background, resolved.Chrome.Foreground)
+			want["TabNameActive"] = EmphasisStyle(rgbSurface(resolved.Chrome.Background, resolved.Chrome.Foreground), resolved.Chrome)
+			want["TabTitleActive"] = MutedVariantStyle(rgbSurface(resolved.Chrome.Background, resolved.Chrome.Foreground), resolved.Chrome)
 			for name, style := range want {
 				require.Equalf(t, style, legacyAndSemanticStyles(got)[name], "%s", name)
 			}

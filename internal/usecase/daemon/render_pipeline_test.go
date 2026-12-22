@@ -476,7 +476,7 @@ func TestComposeFrameModalBackdropDimsCompleteFrameIncludingToasts(t *testing.T)
 		},
 		overlays: capturedOverlayRenderState{notices: []domain.Notification{{Code: domain.NoticeClipboard, Severity: domain.NoticeInfo, Message: "copied", Count: 1}}},
 		styles:   styles,
-		theme:    theme,
+		dim:      theme,
 	}
 	base := composeFrame(state, composeCacheInput{})
 	require.NotEmpty(t, base.cache.toastFootprints)
@@ -535,7 +535,7 @@ func TestComposeFrameFloatingBackdropDimsCompleteFrameIncludingToasts(t *testing
 		}},
 		overlays: capturedOverlayRenderState{notices: []domain.Notification{{Code: domain.NoticeClipboard, Severity: domain.NoticeInfo, Message: "copied", Count: 1}}},
 		styles:   resolveStyles(nil),
-		theme:    theme,
+		dim:      theme,
 	}
 	toastOnly := composeFrame(state, composeCacheInput{})
 	require.NotEmpty(t, toastOnly.cache.toastFootprints)
@@ -592,7 +592,7 @@ func TestComposeCapturedOverlaysMatchesKeyboardPriority(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				state := capturedRenderState{theme: theme, styles: themeui.Styles{PickerBase: renderer.DefaultStyle()}}
+				state := capturedRenderState{dim: theme, styles: themeui.Styles{PickerBase: renderer.DefaultStyle()}}
 				setModal := func(name string, modal capturedModal) {
 					switch name {
 					case "copy search":

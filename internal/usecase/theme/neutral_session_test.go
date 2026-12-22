@@ -24,10 +24,10 @@ func TestIndexedFallbackKeepsActiveTitleReadable(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			theme := TerminalColors{
-				Known: true, SchemeKnown: true, Light: tt.light, UsePalette: true,
+				Known: true, SchemeKnown: true, Light: tt.light,
 				Foreground: tt.foreground, Background: tt.background, HasFG: true, HasBG: true,
 			}
-			resolved := Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})
+			resolved := Resolve(theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}})
 			require.True(t, resolved.Accent.IndexedOnly)
 
 			want := MutedVariantStyle(resolved.Styles.SurfaceActive, theme)
@@ -50,7 +50,7 @@ func TestNeutralSessionSurfaceHierarchy(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			theme := TerminalColors{Known: true, Foreground: tt.foreground, Background: tt.background, HasFG: true, HasBG: true}
-			styles := neutralStyles(theme)
+			styles := neutralStyles(theme, ChromePolicy{})
 			require.Equal(t, tt.foreground, styles.SurfaceActive.BackgroundRGB)
 			require.Equal(t, tt.background, styles.SurfaceActive.ForegroundRGB)
 			require.Equal(t, styles.TabActive.BackgroundRGB, styles.SurfaceActive.BackgroundRGB)

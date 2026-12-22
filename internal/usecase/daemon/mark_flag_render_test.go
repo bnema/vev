@@ -15,7 +15,7 @@ func markFlagTheme() (themeui.TerminalColors, renderer.RGB) {
 	red := renderer.RGB{R: 0xff, G: 0xa0, B: 0xa0}
 	th := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a},
-		HasFG: true, HasBG: true, Known: true, UsePalette: true,
+		HasFG: true, HasBG: true, Known: true,
 	}
 	th.Palette[1], th.Palette[4] = red, renderer.RGB{R: 0x40, G: 0x80, B: 0xff}
 	th.PaletteKnown = 1<<1 | 1<<4
@@ -37,8 +37,8 @@ func findCell(t *testing.T, row []renderer.Cell, r rune) renderer.Cell {
 func TestMarkFlagRendering(t *testing.T) {
 	th, red := markFlagTheme()
 	accent := domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}
-	full := themeui.Resolve(th, accent).Styles
-	reduced := themeui.ResolveForColor(th, accent, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
+	full := themeui.Resolve(th, themeui.ChromePolicy{Accent: accent}).Styles
+	reduced := themeui.ResolveForColor(th, themeui.ChromePolicy{Accent: accent}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
 	glyphs := ui.ASCIIGlyphs()
 
 	recent := func(styles themeui.Styles, entries []recentRouteDisplay, ranked []rankedRecent) []renderer.Cell {

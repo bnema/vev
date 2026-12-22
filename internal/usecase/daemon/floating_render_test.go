@@ -813,7 +813,6 @@ func benchmarkCapturedRenderState() capturedRenderState {
 		HasBG:        true,
 		Known:        true,
 		SchemeKnown:  true,
-		UsePalette:   true,
 	}
 	placement := layout.Placement{ID: "benchmark-pane", Content: domain.Rect{Width: 80, Height: 24}}
 	return capturedRenderState{
@@ -830,9 +829,9 @@ func benchmarkCapturedRenderState() capturedRenderState {
 			topRight:    "vev",
 			bottomRight: "main",
 			mru:         []recentRouteDisplay{{name: "work"}, {name: "logs"}},
-			theme:       terminalTheme,
+			dim:         terminalTheme,
 		},
-		theme: terminalTheme,
+		dim: terminalTheme,
 	}
 }
 

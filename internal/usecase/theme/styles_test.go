@@ -221,7 +221,6 @@ func TestThemePaletteColor(t *testing.T) {
 		7: {R: 0xaa, G: 0xbb, B: 0xcc},
 	}
 	theme := TerminalColors{
-		UsePalette:   true,
 		Palette:      palette,
 		PaletteKnown: 1<<3 | 1<<7,
 	}
@@ -245,20 +244,26 @@ func TestThemePaletteColor(t *testing.T) {
 			require.Equal(t, tt.want, got)
 		})
 	}
-
-	theme.UsePalette = false
-	got, ok := theme.PaletteColor(3)
-	require.False(t, ok)
-	require.Equal(t, renderer.RGB{}, got)
 }
 
-func TestBuiltinThemesDoNotUsePalette(t *testing.T) {
+func TestPaletteColorReportsEveryKnownSlot(t *testing.T) {
+	reported := renderer.RGB{R: 0x11, G: 0x22, B: 0x33}
+	terminal := TerminalColors{PaletteKnown: 1 << 3}
+	terminal.Palette[3] = reported
+
+	got, ok := terminal.PaletteColor(3)
+	require.True(t, ok)
+	require.Equal(t, reported, got)
+	_, ok = terminal.PaletteColor(4)
+	require.False(t, ok)
+}
+
+func TestBuiltinThemesHaveNoReportedPalette(t *testing.T) {
 	for name, theme := range map[string]TerminalColors{
 		"dark":  BuiltinDark,
 		"light": BuiltinLight,
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.False(t, theme.UsePalette)
 			require.Zero(t, theme.PaletteKnown)
 			require.Equal(t, [16]renderer.RGB{}, theme.Palette)
 		})

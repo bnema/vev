@@ -104,8 +104,8 @@ func IndexedAgentDone() renderer.Style {
 // agentDoneStyle resolves the agent Done foreground: the terminal's own ANSI
 // green, or bright green when green lacks contrast against the bar, and
 // indexed green when the palette or the bar background is unknown.
-func agentDoneStyle(t TerminalColors, bar renderer.Style) renderer.Style {
-	if !t.UsePalette || !bar.HasBackgroundRGB {
+func agentDoneStyle(t TerminalColors, policy ChromePolicy, bar renderer.Style) renderer.Style {
+	if !policy.inheritsPalette() || !bar.HasBackgroundRGB {
 		return IndexedAgentDone()
 	}
 	known := func(slot uint) bool { return t.PaletteKnown&(uint16(1)<<slot) != 0 }
@@ -215,7 +215,7 @@ func (s Styles) WithTransparentBar() Styles {
 // NewStyles applies the default automatic policy. New callers that own a
 // policy should use Resolve and retain its complete immutable result.
 func NewStyles(t TerminalColors) Styles {
-	return Resolve(t, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
+	return Resolve(t, ChromePolicy{}).Styles
 }
 
 // MRUStyle returns the position-dependent recent-session surface. Color

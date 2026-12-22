@@ -46,9 +46,10 @@ func TestResolveAccentAuto(t *testing.T) {
 	teal := renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	blue := renderer.RGB{R: 0x6c, G: 0x9b, B: 0xd9}
 	tests := []struct {
-		name  string
-		theme TerminalColors
-		want  Accent
+		name       string
+		theme      TerminalColors
+		paletteOff bool
+		want       Accent
 	}{
 		{
 			name:  "repeated teal beats repeated blue",
@@ -149,19 +150,16 @@ func TestResolveAccentAuto(t *testing.T) {
 			want: Accent{},
 		},
 		{
-			name: "palette disabled ignores accent policy",
-			theme: func() TerminalColors {
-				t := paletteTheme(map[int]renderer.RGB{2: teal, 10: teal})
-				t.UsePalette = false
-				return t
-			}(),
-			want: Accent{},
+			name:       "palette disabled ignores accent policy",
+			theme:      paletteTheme(map[int]renderer.RGB{2: teal, 10: teal}),
+			paletteOff: true,
+			want:       Accent{},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, ResolveAccent(tt.theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}))
+			require.Equal(t, tt.want, ResolveAccent(tt.theme, ChromePolicy{PaletteOff: tt.paletteOff}))
 		})
 	}
 }
@@ -170,10 +168,11 @@ func TestResolveAccentExplicitSlot(t *testing.T) {
 	teal := renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	blue := renderer.RGB{R: 0x6c, G: 0x9b, B: 0xd9}
 	tests := []struct {
-		name   string
-		theme  TerminalColors
-		policy domain.ThemeAccent
-		want   Accent
+		name       string
+		theme      TerminalColors
+		policy     domain.ThemeAccent
+		paletteOff bool
+		want       Accent
 	}{
 		{
 			name:   "known explicit neutral slot bypasses auto exclusions",
@@ -218,19 +217,16 @@ func TestResolveAccentExplicitSlot(t *testing.T) {
 			want:   Accent{RGB: teal, Slot: 3, Known: true},
 		},
 		{
-			name: "palette off ignores explicit slot",
-			theme: func() TerminalColors {
-				t := paletteTheme(map[int]renderer.RGB{3: teal})
-				t.UsePalette = false
-				return t
-			}(),
-			policy: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 3},
-			want:   Accent{},
+			name:       "palette off ignores explicit slot",
+			theme:      paletteTheme(map[int]renderer.RGB{3: teal}),
+			policy:     domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 3},
+			paletteOff: true,
+			want:       Accent{},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, ResolveAccent(tt.theme, tt.policy))
+			require.Equal(t, tt.want, ResolveAccent(tt.theme, ChromePolicy{Accent: tt.policy, PaletteOff: tt.paletteOff}))
 		})
 	}
 }
@@ -251,7 +247,7 @@ func TestResolveAccentDeterministicAcrossShuffledPaletteConstruction(t *testing.
 		for _, entry := range entries {
 			palette[entry.slot] = entry.color
 		}
-		require.Equalf(t, want, ResolveAccent(paletteTheme(palette), domain.ThemeAccent{}), "shuffle %d", i)
+		require.Equalf(t, want, ResolveAccent(paletteTheme(palette), ChromePolicy{Accent: domain.ThemeAccent{}}), "shuffle %d", i)
 	}
 }
 
@@ -264,7 +260,7 @@ func TestResolveAccentMedoidAndTieBreak(t *testing.T) {
 	require.Equal(t, uint8(1), group.rep, "central member is the medoid")
 
 	color := renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
-	got := ResolveAccent(paletteTheme(map[int]renderer.RGB{3: color, 11: color}), domain.ThemeAccent{})
+	got := ResolveAccent(paletteTheme(map[int]renderer.RGB{3: color, 11: color}), ChromePolicy{Accent: domain.ThemeAccent{}})
 	require.Equal(t, Accent{RGB: color, Slot: 3, Known: true}, got)
 }
 
@@ -274,7 +270,7 @@ func TestResolveAccentAllocs(t *testing.T) {
 		4: {R: 0x6c, G: 0x9b, B: 0xd9}, 12: {R: 0x6c, G: 0x9b, B: 0xd9},
 	})
 	require.Zero(t, testing.AllocsPerRun(1000, func() {
-		_ = ResolveAccent(theme, domain.ThemeAccent{})
+		_ = ResolveAccent(theme, ChromePolicy{Accent: domain.ThemeAccent{}})
 	}))
 }
 
@@ -285,7 +281,6 @@ func paletteTheme(colors map[int]renderer.RGB) TerminalColors {
 		HasFG:      true,
 		HasBG:      true,
 		Known:      true,
-		UsePalette: true,
 	}
 	for slot, color := range colors {
 		theme.Palette[slot] = color

@@ -21,9 +21,7 @@ var commandCodePattern = regexp.MustCompile(`^[A-Z0-9]{2,3}$`)
 // themeConfigSnapshot is the theme slice of runtimeConfig. Its zero value is
 // the default theme configuration: automatic mode with palette inheritance on.
 type themeConfigSnapshot struct {
-	mode           domain.ThemeMode
-	paletteOff     bool
-	accent         domain.ThemeAccent
+	theme.ChromePolicy
 	barTransparent bool
 }
 
@@ -103,7 +101,9 @@ func (d *Daemon) ApplyConfig(cfg domain.Config) {
 		ui:                      cfg.UI,
 		ephemeral:               cfg.Ephemeral,
 		scrollback:              scrollback,
-		theme:                   themeConfigSnapshot{mode: cfg.Theme, paletteOff: !cfg.ThemePalette, accent: cfg.ThemeAccent, barTransparent: cfg.Bar.Transparent},
+		theme: themeConfigSnapshot{ChromePolicy: theme.ChromePolicy{
+			Mode: cfg.Theme, PaletteOff: !cfg.ThemePalette, Accent: cfg.ThemeAccent,
+		}, barTransparent: cfg.Bar.Transparent},
 	}
 	d.bindings.Store(bindings)
 	previous := d.currentRuntimeConfig()
@@ -349,33 +349,16 @@ func (d *Daemon) commandByEffectiveCode(code string) (command.Command, bool) {
 	return command.Command{}, false
 }
 
-func effectiveThemeForConfig(clientTheme theme.TerminalColors, config themeConfigSnapshot) theme.TerminalColors {
-	switch config.mode {
-	case domain.ThemeDark:
-		return theme.BuiltinDark
-	case domain.ThemeLight:
-		return theme.BuiltinLight
-	default:
-		clientTheme.UsePalette = !config.paletteOff
-		return clientTheme
-	}
-}
-
-func (d *Daemon) effectiveTheme(clientTheme theme.TerminalColors) theme.TerminalColors {
-	return effectiveThemeForConfig(clientTheme, d.currentThemeConfig())
-}
-
 // resolveAppliedTheme resolves chrome for one attachment's color capability;
 // ANSI16 and monochrome attachments get attribute-based chrome, so the result
 // is never shared between attachments of different modes.
 func (d *Daemon) resolveAppliedTheme(raw theme.TerminalColors, color terminalcap.ColorCapabilities) appliedTheme {
 	config := d.currentThemeConfig()
-	effective := effectiveThemeForConfig(raw, config)
-	resolved := theme.ResolveForColor(effective, config.accent, color)
+	resolved := theme.ResolveForColor(raw, config.ChromePolicy, color)
 	if config.barTransparent {
 		resolved.Styles = resolved.Styles.WithTransparentBar()
 	}
-	return appliedTheme{Raw: resolved.Theme, Resolved: resolved}
+	return appliedTheme{Terminal: raw, Resolved: resolved}
 }
 
 func (d *Daemon) reapplyThemeAllSessions() {

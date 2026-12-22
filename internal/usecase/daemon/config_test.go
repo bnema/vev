@@ -8,6 +8,7 @@ import (
 
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
+	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/keys"
 	themeui "bnema.dev/vev/internal/usecase/theme"
@@ -81,7 +82,7 @@ func TestApplyThemeCopiesTerminalPaletteAndHotReloadGatesIt(t *testing.T) {
 
 		require.Equal(t, clientPalette, ac.getClientTheme().Palette)
 		require.Equal(t, uint16(1<<1|1<<12), ac.getClientTheme().PaletteKnown)
-		require.True(t, ac.getAppliedTheme().Raw.UsePalette)
+		require.Equal(t, clientPalette, ac.getAppliedTheme().Terminal.Palette)
 
 		cfg := domain.Defaults()
 		cfg.ThemePalette = false
@@ -89,14 +90,14 @@ func TestApplyThemeCopiesTerminalPaletteAndHotReloadGatesIt(t *testing.T) {
 
 		// ApplyConfig reuses the live client report and repaints without requiring
 		// a reconnect; only palette inheritance changes.
-		reloaded := ac.getAppliedTheme().Raw
-		require.Equal(t, clientPalette, reloaded.Palette)
-		require.Equal(t, uint16(1<<1|1<<12), reloaded.PaletteKnown)
-		require.False(t, reloaded.UsePalette)
+		reloaded := ac.getAppliedTheme()
+		require.Equal(t, clientPalette, reloaded.Terminal.Palette)
+		require.Equal(t, uint16(1<<1|1<<12), reloaded.Terminal.PaletteKnown)
+		require.False(t, reloaded.Resolved.Accent.Known)
 	})
 }
 
-func TestEffectiveThemePaletteGate(t *testing.T) {
+func TestResolveAppliedThemePolicyGate(t *testing.T) {
 	clientPalette := [16]renderer.RGB{}
 	clientPalette[3] = renderer.RGB{R: 1, G: 2, B: 3}
 	clientTheme := themeui.TerminalColors{
@@ -105,16 +106,14 @@ func TestEffectiveThemePaletteGate(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
-		config     domain.Config
-		want       themeui.TerminalColors
-		usePalette bool
+		name   string
+		config domain.Config
+		want   themeui.TerminalColors
 	}{
 		{
-			name:       "auto inherits terminal palette by default",
-			config:     domain.Defaults(),
-			want:       clientTheme,
-			usePalette: true,
+			name:   "auto inherits terminal palette by default",
+			config: domain.Defaults(),
+			want:   clientTheme,
 		},
 		{
 			name: "auto disables terminal palette",
@@ -165,10 +164,15 @@ func TestEffectiveThemePaletteGate(t *testing.T) {
 				d := newTestDaemon(t, nil, newStubClock(t))
 				d.ApplyConfig(tt.config)
 
-				got := d.effectiveTheme(clientTheme)
-				want := tt.want
-				want.UsePalette = tt.usePalette
-				require.Equal(t, want, got)
+				applied := d.resolveAppliedTheme(clientTheme, terminalcap.ColorCapabilities{})
+				require.Equal(t, tt.want, applied.Resolved.Chrome)
+				require.Equal(t, clientTheme, applied.Terminal)
+				wantDim := clientTheme
+				if tt.config.Theme != domain.ThemeAuto {
+					wantDim = tt.want
+					wantDim.Palette, wantDim.PaletteKnown = clientTheme.Palette, clientTheme.PaletteKnown
+				}
+				require.Equal(t, wantDim, applied.Resolved.Dim)
 			})
 		})
 	}
@@ -216,7 +220,9 @@ func TestApplyConfigPublishesOneSnapshot(t *testing.T) {
 			agents:                  custom.Agents,
 			ephemeral:               custom.Ephemeral,
 			scrollback:              custom.Scrollback,
-			theme:                   themeConfigSnapshot{mode: domain.ThemeDark, paletteOff: true, accent: custom.ThemeAccent},
+			theme: themeConfigSnapshot{ChromePolicy: themeui.ChromePolicy{
+				Mode: domain.ThemeDark, PaletteOff: true, Accent: custom.ThemeAccent,
+			}},
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

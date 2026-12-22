@@ -169,7 +169,7 @@ func (d *Daemon) applySessionThemeToPane(sess *session, p *pane) {
 func applyClientThemeToPane(d *Daemon, ac *attachedClient, p *pane) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	applyPaneThemeLocked(p, d.effectiveTheme(ac.getClientTheme()), false)
+	applyPaneThemeLocked(p, d.currentThemeConfig().Colors(ac.getClientTheme()), false)
 }
 
 // floatingSparePane returns the session's unclaimed spare pane, if any.

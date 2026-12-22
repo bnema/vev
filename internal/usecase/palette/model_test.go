@@ -506,26 +506,25 @@ func TestPaletteDescriptionKeepsInactiveRowSurfaceAcrossFallbacks(t *testing.T) 
 	paletteColors[10] = paletteColors[2]
 	accentTheme := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
-		HasFG: true, HasBG: true, Known: true, UsePalette: true,
+		HasFG: true, HasBG: true, Known: true,
 		Palette: paletteColors, PaletteKnown: 1<<2 | 1<<10,
 	}
 	indexedTheme := accentTheme
 	paletteOffTheme := accentTheme
-	paletteOffTheme.UsePalette = false
 	neutralTheme := paletteOffTheme
 	neutralTheme.PaletteKnown = 0
 
 	tests := []struct {
 		name   string
 		theme  themeui.TerminalColors
-		policy domain.ThemeAccent
+		policy themeui.ChromePolicy
 	}{
-		{name: "truecolor accent", theme: accentTheme, policy: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}},
-		{name: "ansi256", theme: indexedTheme, policy: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}},
-		{name: "palette off", theme: paletteOffTheme, policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}},
-		{name: "forced dark", theme: themeui.BuiltinDark, policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}},
-		{name: "forced light", theme: themeui.BuiltinLight, policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}},
-		{name: "neutral fallback", theme: neutralTheme, policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}},
+		{name: "truecolor accent", theme: accentTheme, policy: themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}}},
+		{name: "ansi256", theme: indexedTheme, policy: themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}}},
+		{name: "palette off", theme: paletteOffTheme, policy: themeui.ChromePolicy{PaletteOff: true}},
+		{name: "forced dark", theme: themeui.BuiltinDark, policy: themeui.ChromePolicy{Mode: domain.ThemeDark}},
+		{name: "forced light", theme: themeui.BuiltinLight, policy: themeui.ChromePolicy{Mode: domain.ThemeLight}},
+		{name: "neutral fallback", theme: neutralTheme},
 	}
 
 	for _, tt := range tests {

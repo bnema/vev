@@ -28,7 +28,6 @@ func benchmarkPaletteTheme() TerminalColors {
 		HasBG:        true,
 		Known:        true,
 		SchemeKnown:  true,
-		UsePalette:   true,
 	}
 }
 
@@ -53,7 +52,7 @@ func BenchmarkNewStyles(b *testing.B) {
 func TestResolveAllocations(t *testing.T) {
 	theme := benchmarkPaletteTheme()
 	allocs := testing.AllocsPerRun(1000, func() {
-		benchmarkResolvedSink = Resolve(theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})
+		benchmarkResolvedSink = Resolve(theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}})
 	})
 	if allocs != 0 {
 		t.Fatalf("Resolve allocations/op = %v, want 0", allocs)
@@ -65,6 +64,6 @@ func BenchmarkResolve(b *testing.B) {
 	policy := domain.ThemeAccent{Mode: domain.ThemeAccentAuto}
 	b.ReportAllocs()
 	for b.Loop() {
-		benchmarkResolvedSink = Resolve(theme, policy)
+		benchmarkResolvedSink = Resolve(theme, ChromePolicy{Accent: policy})
 	}
 }

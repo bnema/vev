@@ -22,13 +22,12 @@ type TerminalColors struct {
 	Known        bool
 	SchemeKnown  bool
 	Light        bool
-	UsePalette   bool
 }
 
-// PaletteColor returns a palette color only when palette inheritance is
-// enabled and the terminal reported the requested ANSI slot.
+// PaletteColor returns a palette color whenever the terminal reported the
+// requested ANSI slot.
 func (t TerminalColors) PaletteColor(slot int) (renderer.RGB, bool) {
-	if !t.UsePalette || slot < 0 || slot >= len(t.Palette) || t.PaletteKnown&(uint16(1)<<slot) == 0 {
+	if slot < 0 || slot >= len(t.Palette) || t.PaletteKnown&(uint16(1)<<slot) == 0 {
 		return renderer.RGB{}, false
 	}
 	return t.Palette[slot], true
@@ -366,11 +365,11 @@ func StatusBarStyle(t TerminalColors) renderer.Style {
 // The compatibility helpers below retain the neutral styles for isolated
 // callers. Accent-aware construction goes exclusively through Resolve.
 func AccentStyle(t TerminalColors) renderer.Style {
-	return neutralStyles(t).SurfaceActive
+	return neutralStyles(t, ChromePolicy{}).SurfaceActive
 }
 
 func BorderStyle(t TerminalColors) renderer.Style {
-	return neutralStyles(t).BorderMuted
+	return neutralStyles(t, ChromePolicy{}).BorderMuted
 }
 
 func MutedTextStyle(t TerminalColors) renderer.Style {
@@ -533,8 +532,7 @@ func resolveBackground(style renderer.Style, t TerminalColors) renderer.RGB {
 // indexedToRGB resolves an ANSI color index through the terminal's reported
 // palette when available, so dimming blends toward what the client actually
 // renders rather than the hardcoded classic xterm table. It falls back to
-// the xterm table for the 256-cube, for unreported/unknown slots, and when
-// palette inheritance is disabled.
+// the xterm table for the 256-cube and unreported/unknown slots.
 func indexedToRGB(t TerminalColors, index int) renderer.RGB {
 	if rgb, ok := t.PaletteColor(index); ok {
 		return rgb

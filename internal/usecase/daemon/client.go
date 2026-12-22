@@ -93,10 +93,11 @@ type transportSnapshot struct {
 }
 
 // appliedTheme is the single immutable chrome snapshot consumed by rendering.
-// Raw retains terminal defaults for panes; Resolved belongs exclusively to vev
-// chrome. Generation changes whenever either terminal input or policy changes.
+// Terminal retains the client's unmodified report; Resolved separates pane and
+// dimming colors from chrome policy. Generation changes whenever either
+// terminal input or policy changes.
 type appliedTheme struct {
-	Raw        themeui.TerminalColors
+	Terminal   themeui.TerminalColors
 	Resolved   themeui.ResolvedTheme
 	Generation uint64
 }
@@ -330,7 +331,7 @@ func (ac *attachedClient) getAppliedTheme() appliedTheme {
 	if applied.Generation == 0 {
 		// An unattached client has no terminal report yet. Reuse the static
 		// neutral cache rather than resolving from a render path.
-		applied.Resolved = themeui.ResolvedTheme{Theme: applied.Raw, Styles: fallbackStylesFor(ac.terminalCapabilities.Color)}
+		applied.Resolved = themeui.ResolvedTheme{Chrome: applied.Terminal, Dim: applied.Terminal, Styles: fallbackStylesFor(ac.terminalCapabilities.Color)}
 	}
 	return applied
 }

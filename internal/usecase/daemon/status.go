@@ -312,10 +312,9 @@ type barState struct {
 	// glyphs is the attachment's resolved ui.glyphs set; the zero value
 	// draws Nerd Font glyphs.
 	glyphs ui.GlyphSet
-	// theme is the client's terminal theme, if reported. Its zero value
-	// (Theme{}, Known: false) is a valid "no theme" default that resolves to
-	// the pre-theme fallback styles (see themeui.NewStyles / theme.usable).
-	theme themeui.TerminalColors
+	// dim contains the terminal colors used to blend RGB dimming. Its zero
+	// value is a valid no-report fallback.
+	dim themeui.TerminalColors
 }
 
 type statusSnapshot struct {

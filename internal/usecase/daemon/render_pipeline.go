@@ -45,7 +45,7 @@ type composeCacheInput struct {
 	floatingTitleGeneration uint64
 	bars                    barCache
 	toastFootprints         []domain.Rect
-	theme                   themeui.TerminalColors
+	dim                     themeui.TerminalColors
 	styleGeneration         uint64
 	copyViewport            copyViewportState
 	// transient holds reusable pages for frames that are painted for one
@@ -97,11 +97,12 @@ type composedRenderFrame struct {
 // scratch cache. It returns a new cache without mutating committed.
 const inactivePaneForegroundDimming = 55
 
+// frameDimmer selects reduced attribute dimming or RGB dimming once per composed frame.
 func frameDimmer(state capturedRenderState) themeui.Dimmer {
 	if state.styles.Reduced {
 		return themeui.NewAttributeDimmer()
 	}
-	return themeui.NewDimmer(state.theme)
+	return themeui.NewDimmer(state.dim)
 }
 
 // clearOutsideLayout blanks the content cells that the shared layout does not
@@ -155,7 +156,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 	state.styles = styles
 	defaultDimmer := frameDimmer(state)
 	neutralBorder := styles.NeutralBorder
-	inactivePaneDimmer := themeui.NewDimmer(state.theme, themeui.WithForegroundDimming(inactivePaneForegroundDimming))
+	inactivePaneDimmer := themeui.NewDimmer(state.dim, themeui.WithForegroundDimming(inactivePaneForegroundDimming))
 	// The alternate cache owns these rows; the committed cache remains intact
 	// until prepare/send succeeds. Row extraction would allocate on each paint.
 	topBar := slices.Grow(scratch.bars.top[:0], width)[:width]
@@ -169,7 +170,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 		drawDividers(frame, state.layout.dividers, content.Y, defaultDimmer.Dim(neutralBorder))
 	}
 
-	full := state.reset || !in.valid || in.frame.Width != width || in.frame.Height != frameHeight || in.layoutFingerprint != state.layout.fingerprint || in.theme != state.theme || in.styleGeneration != state.styleGeneration || in.floatingVisible != state.floating.visible
+	full := state.reset || !in.valid || in.frame.Width != width || in.frame.Height != frameHeight || in.layoutFingerprint != state.layout.fingerprint || in.dim != state.dim || in.styleGeneration != state.styleGeneration || in.floatingVisible != state.floating.visible
 	if full {
 		clearOutsideLayout(frame, content, state.layout.area)
 	}
@@ -302,7 +303,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 	// never into baseFrame. Keep
 	// that unadorned base reusable between wheel events. Modal/floating paths
 	// retain their conservative invalidation, and copy exit requests a reset.
-	outCache := composeCacheInput{valid: !overlaysActive || copyOnly, frame: baseFrame, layoutFingerprint: state.layout.fingerprint, theme: state.theme, styleGeneration: state.styleGeneration, titleGenerations: titles, damage: damage, toastFootprints: append(scratch.toastFootprints[:0], toastFootprints...), floatingVisible: state.floating.visible, floatingFocused: state.floating.focused, floatingGeneration: state.floating.generation, floatingGeometry: state.floating.geometry.translate(content.X, content.Y), floatingTitleGeneration: state.floating.titleGeneration, bars: scratch.bars, transient: transient}
+	outCache := composeCacheInput{valid: !overlaysActive || copyOnly, frame: baseFrame, layoutFingerprint: state.layout.fingerprint, dim: state.dim, styleGeneration: state.styleGeneration, titleGenerations: titles, damage: damage, toastFootprints: append(scratch.toastFootprints[:0], toastFootprints...), floatingVisible: state.floating.visible, floatingFocused: state.floating.focused, floatingGeneration: state.floating.generation, floatingGeometry: state.floating.geometry.translate(content.X, content.Y), floatingTitleGeneration: state.floating.titleGeneration, bars: scratch.bars, transient: transient}
 	outCache.bars = barCache{top: topBar, bottom: bottomBar}
 	if copyViewport.document != nil {
 		copyViewport.frame = frame

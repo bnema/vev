@@ -442,7 +442,7 @@ func (d *Daemon) paintLocked(entry *session, ac *attachedClient, tb *tab, reset 
 	}
 	bars := d.barStateForAttachmentPaletteHintsFor(entry, ac, statusFeedback, overlays.paletteHints, overlays.paletteRouteSnapshot)
 	applied := ac.getAppliedTheme()
-	bars.theme = applied.Raw
+	bars.dim = applied.Resolved.Dim
 	if local {
 		attentionVisible := pulseVisible(bars.attentionFrame)
 		repaintAttachedClients = sess.ackAttention(tb, ac, attentionVisible)
@@ -513,11 +513,13 @@ func (d *Daemon) paintLocked(entry *session, ac *attachedClient, tb *tab, reset 
 	return paintEmitted, afterUnlock
 }
 
-var fallbackChromeStyles = themeui.Resolve(themeui.TerminalColors{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
+var fallbackChromePolicy = themeui.ChromePolicy{PaletteOff: true}
+
+var fallbackChromeStyles = themeui.Resolve(themeui.TerminalColors{}, fallbackChromePolicy).Styles
 
 var (
-	fallbackANSI16Styles = themeui.ResolveForColor(themeui.TerminalColors{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
-	fallbackMonoStyles   = themeui.ResolveForColor(themeui.TerminalColors{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: terminalcap.Monochrome}).Styles
+	fallbackANSI16Styles = themeui.ResolveForColor(themeui.TerminalColors{}, fallbackChromePolicy, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
+	fallbackMonoStyles   = themeui.ResolveForColor(themeui.TerminalColors{}, fallbackChromePolicy, terminalcap.ColorCapabilities{Mode: terminalcap.Monochrome}).Styles
 )
 
 // fallbackStylesFor is the static pre-theme chrome for one attachment's mode.

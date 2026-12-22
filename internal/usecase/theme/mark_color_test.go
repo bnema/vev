@@ -54,7 +54,7 @@ func TestMarkFlag(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			styles := ResolveForColor(tt.theme, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: tt.mode}).Styles
+			styles := ResolveForColor(tt.theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}, terminalcap.ColorCapabilities{Mode: tt.mode}).Styles
 			got := styles.MarkFlag(tt.entry, tt.color, tt.index, tt.count)
 			require.True(t, got.Bold)
 			require.Equal(t, tt.entry.Inverse, got.Inverse)
@@ -76,8 +76,8 @@ func TestMarkSwatch(t *testing.T) {
 	th := rampTheme(false)
 	th.Palette[1], th.PaletteKnown = red, 1<<1
 	accent := domain.ThemeAccent{Mode: domain.ThemeAccentAuto}
-	full := Resolve(th, accent).Styles
-	reduced := ResolveForColor(th, accent, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
+	full := Resolve(th, ChromePolicy{Accent: accent}).Styles
+	reduced := ResolveForColor(th, ChromePolicy{Accent: accent}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
 
 	tests := []struct {
 		name   string
@@ -114,8 +114,8 @@ func TestMarkFlagFadesLikeMRUEntries(t *testing.T) {
 	th := rampTheme(false)
 	th.Palette[1], th.Palette[4] = red, renderer.RGB{R: 0x40, G: 0x80, B: 0xff}
 	th.PaletteKnown = 1<<1 | 1<<4
-	ramp := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}).Styles
-	neutral := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 9}).Styles
+	ramp := Resolve(th, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}}).Styles
+	neutral := Resolve(th, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 9}}).Styles
 	require.True(t, ramp.markFade)
 	require.False(t, neutral.markFade)
 
@@ -156,10 +156,10 @@ func TestMarkFlagFadesLikeMRUEntries(t *testing.T) {
 func TestMarkFlagKeepsLowContrastColors(t *testing.T) {
 	red := renderer.RGB{R: 0xfd, G: 0x46, B: 0x63}
 	brightRed := renderer.RGB{R: 0xff, G: 0xe0, B: 0xe4}
-	th := TerminalColors{Foreground: renderer.RGB{R: 0xf2, G: 0xf3, B: 0xf3}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+	th := TerminalColors{Foreground: renderer.RGB{R: 0xf2, G: 0xf3, B: 0xf3}, HasFG: true, HasBG: true, Known: true}
 	th.Palette[1], th.Palette[9] = red, brightRed
 	th.PaletteKnown = 1<<1 | 1<<9
-	styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentRGB, RGB: [3]uint8{0x74, 0xe7, 0xd4}}).Styles
+	styles := Resolve(th, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentRGB, RGB: [3]uint8{0x74, 0xe7, 0xd4}}}).Styles
 	require.True(t, styles.markFade)
 	for _, pos := range []struct{ index, count int }{{0, 1}, {0, 3}} {
 		entry := styles.MRUStyle(pos.index, pos.count)
@@ -179,7 +179,7 @@ func TestMarkFlagFadeKeepsMidContrastColors(t *testing.T) {
 	th := rampTheme(false)
 	th.Palette[1], th.Palette[4] = mid, renderer.RGB{R: 0x40, G: 0x80, B: 0xff}
 	th.PaletteKnown = 1<<1 | 1<<4
-	styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}).Styles
+	styles := Resolve(th, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 4}}).Styles
 	require.True(t, styles.markFade)
 	entry := styles.MRUStyle(2, 3)
 	ratio := ContrastRatio(mid, entry.BackgroundRGB)

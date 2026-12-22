@@ -133,7 +133,7 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 	paletteColors[10] = paletteColors[2]
 	accentTheme := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
-		HasFG: true, HasBG: true, Known: true, UsePalette: true,
+		HasFG: true, HasBG: true, Known: true,
 		Palette: paletteColors, PaletteKnown: 1<<2 | 1<<10,
 	}
 	indexedTheme := accentTheme
@@ -173,7 +173,7 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 				}))
 				model.Down()
 				state := capturedRenderState{
-					theme:  applied.Raw,
+					dim:    applied.Resolved.Dim,
 					styles: applied.Resolved.Styles,
 					layout: capturedTabLayout{area: domain.Rect{Width: 100, Height: 38}},
 				}
@@ -1230,7 +1230,7 @@ func TestComposePaletteClientFrameUsesSelectedDescriptionTheme(t *testing.T) {
 	model := palette.New(palette.CommandResults([]command.Command{{Code: "ONE", Desc: "first description"}}))
 	size := domain.Size{Cols: 120, Rows: 40}
 	base := renderer.NewFrame(size.Cols, size.Rows)
-	styles := themeui.Resolve(themeui.BuiltinDark, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
+	styles := themeui.Resolve(themeui.BuiltinDark, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}).Styles
 
 	frame, _ := composePaletteClientFrame(model, base, domain.PaletteConfig{}, "", styles)
 	inner := paletteModalFor(domain.PaletteConfig{}).Resolve(size).Inner

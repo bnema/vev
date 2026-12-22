@@ -45,9 +45,9 @@ type accentGroup struct {
 // ResolveAccent deterministically selects a terminal-owned accent. It uses
 // only fixed arrays and bitsets so this pure hot-reload operation makes no
 // per-call heap allocations.
-func ResolveAccent(t TerminalColors, policy domain.ThemeAccent) Accent {
-	if policy.Mode == domain.ThemeAccentRGB {
-		color := renderer.RGB{R: policy.RGB[0], G: policy.RGB[1], B: policy.RGB[2]}
+func ResolveAccent(t TerminalColors, policy ChromePolicy) Accent {
+	if policy.Accent.Mode == domain.ThemeAccentRGB {
+		color := renderer.RGB{R: policy.Accent.RGB[0], G: policy.Accent.RGB[1], B: policy.Accent.RGB[2]}
 		// Explicit RGB, like an explicit slot, bypasses auto eligibility.
 		// BuildRamp still enforces text and surface contrast.
 		slot := uint8(4)
@@ -63,11 +63,11 @@ func ResolveAccent(t TerminalColors, policy domain.ThemeAccent) Accent {
 		}
 		return resolvedAccent(t, color, slot)
 	}
-	if !t.UsePalette {
+	if !policy.inheritsPalette() {
 		return Accent{}
 	}
-	if policy.Mode == domain.ThemeAccentSlot {
-		return resolveExplicitAccent(t, policy.Slot)
+	if policy.Accent.Mode == domain.ThemeAccentSlot {
+		return resolveExplicitAccent(t, policy.Accent.Slot)
 	}
 	return resolveAutoAccent(t)
 }

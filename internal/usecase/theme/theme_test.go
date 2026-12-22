@@ -444,7 +444,7 @@ func TestDimmerDefaults(t *testing.T) {
 // colors (slots 0-15) through the terminal's reported palette when known,
 // so dimming a pane blends toward what the client actually rendered rather
 // than the hardcoded classic xterm table. It falls back to the xterm table
-// when the palette is unreported, disabled, or the slot is outside 0-15.
+// when the palette is unreported or the slot is outside 0-15.
 func TestDimmerUsesReportedPalette(t *testing.T) {
 	background := renderer.RGB{R: 10, G: 20, B: 30}
 	foreground := renderer.RGB{R: 200, G: 200, B: 200}
@@ -457,23 +457,16 @@ func TestDimmerUsesReportedPalette(t *testing.T) {
 	reportedSlot6 := renderer.RGB{R: 50, G: 150, B: 150}
 
 	withPalette := baseTheme
-	withPalette.UsePalette = true
 	withPalette.Palette[2] = reportedSlot2
 	withPalette.Palette[4] = reportedSlot4
 	withPalette.Palette[6] = reportedSlot6
 	withPalette.PaletteKnown = 1<<2 | 1<<4 | 1<<6
 
 	unknownBits := baseTheme
-	unknownBits.UsePalette = true
 	unknownBits.Palette[2] = reportedSlot2
 	unknownBits.Palette[4] = reportedSlot4
 	unknownBits.Palette[6] = reportedSlot6
 	// PaletteKnown left zero: reported RGBs exist but no bit says they're valid.
-
-	paletteDisabled := baseTheme
-	paletteDisabled.UsePalette = false
-	paletteDisabled.Palette[2] = reportedSlot2
-	paletteDisabled.PaletteKnown = 1 << 2
 
 	dimmer := NewDimmer(baseTheme)
 	dimBG := func(raw renderer.RGB) renderer.RGB { return blendPercent(raw, background, dimmer.backgroundPercent) }
@@ -507,13 +500,6 @@ func TestDimmerUsesReportedPalette(t *testing.T) {
 		{
 			name:     "indexed foreground falls back to xterm when the palette bit is unknown",
 			theme:    unknownBits,
-			style:    renderer.Style{Foreground: 2, Background: -1},
-			fgSource: xterm256Color(2),
-			bgSource: background,
-		},
-		{
-			name:     "indexed foreground falls back to xterm when UsePalette is disabled",
-			theme:    paletteDisabled,
 			style:    renderer.Style{Foreground: 2, Background: -1},
 			fgSource: xterm256Color(2),
 			bgSource: background,
