@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -243,7 +244,7 @@ func (s *superviseServer) awaitAccepted(t *testing.T, count int) {
 // function or an invalid ceiling advertisement, and Connect refuses an invalid
 // resolved endpoint.
 func TestNewEndpointConnectorValidation(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		_, err := NewEndpointConnector(nil, DefaultMuxCeilings())
 		require.ErrorIs(t, err, ErrConnectorConfig)
 
@@ -268,7 +269,7 @@ func TestNewEndpointConnectorValidation(t *testing.T) {
 // authoritative: a daemon that does not accept the endpoint policy is refused,
 // no physical connection is published, and the daemon admits no child.
 func TestEndpointConnectorRefusesPolicyMismatch(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 
@@ -293,7 +294,7 @@ func TestEndpointConnectorRefusesPolicyMismatch(t *testing.T) {
 // results to the pump, refuses a mismatched Open without touching the carriage,
 // and admits a matching Open over the real carriage.
 func TestEndpointConnectorExposesAuthorityAndPolicyGuard(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 		server.serve()
@@ -342,7 +343,7 @@ func TestEndpointConnectorExposesAuthorityAndPolicyGuard(t *testing.T) {
 // not coupled to the caller's setup context: cancelling it after Connect
 // returned does not stop the pooled physical connection.
 func TestEndpointConnectorDetachesSetupContext(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 		server.serve()
@@ -374,7 +375,7 @@ func TestEndpointConnectorDetachesSetupContext(t *testing.T) {
 // by the time the logical Done fires, the physical Done is already closed, and
 // both carry the loss cause.
 func TestPhysicalDoneBeforeLogicalLoss(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 		server.serve()
@@ -421,7 +422,7 @@ func TestPhysicalDoneBeforeLogicalLoss(t *testing.T) {
 // the identity and policy stay equal, the incarnation changes, and each
 // connection reports its own captured authority.
 func TestEndpointConnectorStableIdentityDifferentIncarnationRestart(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		first, err := NewServerBinding(testIdentity(), testIncarnation(), testPolicy())
 		require.NoError(t, err)
 		second, err := NewServerBinding(testIdentity(), ports.BrokerDaemonIncarnation{9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6}, testPolicy())

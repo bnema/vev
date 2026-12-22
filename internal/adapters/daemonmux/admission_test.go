@@ -3,6 +3,7 @@ package daemonmux
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -50,7 +51,7 @@ func admittedConnection(t *testing.T, h *listenerHarness, request ports.BrokerOp
 // provisioned as local stamps Origin=Local with the accepted policy, and every
 // declared field of the Open is carried verbatim.
 func TestListenerStampsProvisionedOrigin(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		policy := logicalTestPolicy()
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
@@ -138,7 +139,7 @@ func TestListenerRefusesLiarLocalOrigin(t *testing.T) {
 // changes a sibling's, and concurrent streams each receive exactly the metadata
 // their own Open declared.
 func TestListenerAdmissionIsolationAndDeepCopy(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		policy := logicalTestPolicy()
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
@@ -179,7 +180,7 @@ func TestListenerAdmissionIsolationAndDeepCopy(t *testing.T) {
 // attachment receives exactly the name, target, and environment its own Open
 // declared, and no stream sees a sibling's.
 func TestListenerConcurrentAdmissionsKeepDistinctMetadata(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		policy := logicalTestPolicy()
 		h := newListenerHarness(t, listenerIdleBudget, 64)
 

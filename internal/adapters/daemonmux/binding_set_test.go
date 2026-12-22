@@ -3,13 +3,14 @@ package daemonmux
 import (
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"bnema.dev/vev/internal/ports"
 	"github.com/stretchr/testify/require"
 )
 
 func TestServerBindingsClosedSetCloneAndDuplicates(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		first := testPolicy()
 		second := first
 		second.Transport = "ssh-stdio"
@@ -30,7 +31,7 @@ func TestServerBindingsClosedSetCloneAndDuplicates(t *testing.T) {
 }
 
 func TestServerBindingsConcurrentAdmission(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		policy := testPolicy()
 		binding, err := NewServerBindings(testIdentity(), testIncarnation(), []ServerPolicyAdmission{localAcceptance(policy)})
 		require.NoError(t, err)
@@ -47,7 +48,7 @@ func TestServerBindingsConcurrentAdmission(t *testing.T) {
 // fixtures-only shorthand is exactly the one-member closed set: same authority,
 // same decisions, same exposure through Policy().
 func TestServerBindingsSinglePolicyShorthandMatchesSetConstructor(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		shorthand, err := NewServerBinding(testIdentity(), testIncarnation(), testPolicy())
 		require.NoError(t, err)
 		set, err := NewServerBindings(testIdentity(), testIncarnation(), []ServerPolicyAdmission{localAcceptance(testPolicy())})
@@ -68,7 +69,7 @@ func TestServerBindingsSinglePolicyShorthandMatchesSetConstructor(t *testing.T) 
 // merging, inheritance, echo, or fallback can widen the configured authority.
 // The answered entry carries the provisioned locality alongside its policy.
 func TestServerBindingsAcceptedReturnsProvisionedMember(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		first := testPolicy()
 		second := first
 		second.Transport = "ssh-stdio"
@@ -110,7 +111,7 @@ func TestServerBindingsAcceptedReturnsProvisionedMember(t *testing.T) {
 // zero value rather than one of its members, so a caller can never mistake an
 // arbitrary member for the authority of the whole daemon.
 func TestServerBindingsPolicyExposesNoMultiMemberAuthority(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		first := testPolicy()
 		second := first
 		second.Transport = "ssh-stdio"
@@ -172,7 +173,7 @@ func TestServerBindingsRefusesInvalidAuthority(t *testing.T) {
 // answers only a genuine single-member authority, while a multi-member binding
 // exposes the unknown origin rather than an arbitrary member's locality.
 func TestServerBindingsOriginShorthandMatchesSetConstructor(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		shorthand, err := NewServerBinding(testIdentity(), testIncarnation(), testPolicy())
 		require.NoError(t, err)
 		require.Equal(t, ports.SessionOriginLocal, shorthand.Origin())
@@ -190,7 +191,7 @@ func TestServerBindingsOriginShorthandMatchesSetConstructor(t *testing.T) {
 // safe to admit against from many handshakes at once, resolving each concurrent
 // request to its own provisioned member.
 func TestServerBindingsConcurrentMultiMemberAdmission(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		first := testPolicy()
 		second := first
 		second.Transport = "ssh-stdio"

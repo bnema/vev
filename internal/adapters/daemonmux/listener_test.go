@@ -420,7 +420,7 @@ func TestNewListenerValidation(t *testing.T) {
 // TestPumpAdmittedObserver proves the pump notifies its single admission
 // observer for every admitted inbound Open, and never for a refused one.
 func TestPumpAdmittedObserver(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pump, carrier := newTestPump(t, DirectionClient)
 		observed := make(chan Open, 4)
 		require.NoError(t, pump.OnAdmitted(func(open Open) { observed <- open }))
@@ -450,7 +450,7 @@ func TestPumpAdmittedObserver(t *testing.T) {
 // independent typed session channels over one physical pair, each with its own
 // lifecycle.
 func TestListenerTwoTypedAdmissions(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 		daemon := startListenerDaemon(h.listener)
 
@@ -480,7 +480,7 @@ func TestListenerTwoTypedAdmissions(t *testing.T) {
 // streams over one physical pair, proves them all live before traffic, and
 // interleaves a typed round trip on every one.
 func TestListenerHundredTypedAdmissions(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const count = 100
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 		daemon := startListenerDaemon(h.listener)
@@ -532,7 +532,7 @@ func TestListenerHundredTypedAdmissions(t *testing.T) {
 // round trips while the accept queue is empty, and while another accepted
 // stream's reader is parked.
 func TestListenerBlockedAcceptAndReaderSiblingProgress(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
 		firstAccept := h.acceptAsync()
@@ -588,7 +588,7 @@ func TestListenerBlockedAcceptAndReaderSiblingProgress(t *testing.T) {
 // while the accept queue is full is refused and reset on its own stream, while
 // the queued sibling and the physical connection are untouched.
 func TestListenerQueueFullRefusesOnlyOffendingStream(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerTestDeadline, 1)
 
 		// The first stream is admitted but never accepted: it fills the queue.
@@ -635,7 +635,7 @@ func TestListenerQueueFullRefusesOnlyOffendingStream(t *testing.T) {
 // handshake never ran is reset exactly at its admission deadline, while a
 // sibling that completed its handshake stays alive and usable.
 func TestListenerHandshakeExpiryResetsOnlyStream(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const budget = 30 * time.Second
 		h := newListenerHarness(t, budget, MaxAcceptQueue)
 
@@ -684,7 +684,7 @@ func TestListenerHandshakeExpiryResetsOnlyStream(t *testing.T) {
 // handshake retires the stream's watchdog: advancing past the deadline never
 // resets a stream that already handshook.
 func TestListenerHandshakeCompletionCancelsWatchdog(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const budget = 30 * time.Second
 		h := newListenerHarness(t, budget, MaxAcceptQueue)
 
@@ -713,7 +713,7 @@ func TestListenerHandshakeCompletionCancelsWatchdog(t *testing.T) {
 // is fixed at Open admission, so queue delay spends the one budget instead of
 // starting a second one.
 func TestListenerDeadlineConsumesQueueDelay(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const budget = 30 * time.Second
 		h := newListenerHarness(t, budget, MaxAcceptQueue)
 		admittedAt := h.clock.Now()
@@ -747,7 +747,7 @@ func TestListenerDeadlineConsumesQueueDelay(t *testing.T) {
 // withdrew is never handed to the daemon: Accept skips it and delivers the next
 // admitted stream.
 func TestListenerWithdrawnPendingStreamIsSkipped(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -771,7 +771,7 @@ func TestListenerWithdrawnPendingStreamIsSkipped(t *testing.T) {
 // frame resets exactly its own stream and never surfaces as a fatal Accept
 // error that would stop the shared daemon accept loop.
 func TestListenerMalformedStreamDoesNotStopAccept(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 		daemon := startListenerDaemon(h.listener)
 
@@ -797,7 +797,7 @@ func TestListenerMalformedStreamDoesNotStopAccept(t *testing.T) {
 // TestListenerPhysicalLossUnblocksAll proves a physical loss fails the blocked
 // Accept with its stable fatal outcome and unblocks every delivered stream.
 func TestListenerPhysicalLossUnblocksAll(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
 		connections := make([]*portsmocks.MockBrokerLogicalConnection, 0, 2)
@@ -851,7 +851,7 @@ func TestListenerPhysicalLossUnblocksAll(t *testing.T) {
 // blocked Accept, is idempotent, and leaves no listener goroutine or pump watch
 // entry behind.
 func TestListenerCloseUnblocksAcceptAndJoinsGoroutines(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		before := runtime.NumGoroutine()
 
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
@@ -890,7 +890,7 @@ func TestListenerCloseUnblocksAcceptAndJoinsGoroutines(t *testing.T) {
 // its physical connection is still live refuses a later admission on that
 // stream alone.
 func TestListenerClosedListenerRefusesFreshStreams(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 		require.NoError(t, h.listener.Close())
 
@@ -912,7 +912,7 @@ func TestListenerClosedListenerRefusesFreshStreams(t *testing.T) {
 // never starts a second one: a stream whose session handshake never runs fails
 // its preamble after the short admission budget, and only that stream is reset.
 func TestListenerConnectionAdoptsAdmissionDeadline(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const budget = 300 * time.Millisecond
 		h := newListenerHarness(t, budget, MaxAcceptQueue)
 
@@ -947,7 +947,7 @@ func TestListenerConnectionAdoptsAdmissionDeadline(t *testing.T) {
 // entry are left behind, and a sibling stream is still accepted and served over
 // the live physical connection.
 func TestListenerConnectionPreambleFailureLeavesNoResidue(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
 		probe := h.acceptAsync()
@@ -981,7 +981,7 @@ func TestListenerConnectionPreambleFailureLeavesNoResidue(t *testing.T) {
 // connection's own error paths stay stream-local: a settled connection reports
 // its stable cause, and an orderly peer close reports io.EOF.
 func TestListenerConnectionCarriageErrorsAreStreamLocal(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
 		probe := h.acceptAsync()
@@ -1012,7 +1012,7 @@ func TestListenerConnectionCarriageErrorsAreStreamLocal(t *testing.T) {
 // issued, the admission slot and watchdog are released, and a sibling stream is
 // still accepted over the live physical connection.
 func TestListenerConnectionInternalCarriageCloseSettlesStream(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
 		probe := h.acceptAsync()
@@ -1059,7 +1059,7 @@ func TestListenerConnectionInternalCarriageCloseSettlesStream(t *testing.T) {
 // inbound chunk under a two-stream ceiling, so a leaked slot would refuse the
 // third admission.
 func TestListenerConnectionCloseDiscardsQueuedInboundReleasesAccounting(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		ceilings := DefaultMuxCeilings()
 		ceilings.MaxStreams = 2
 		h := newListenerHarnessWithCeilings(t, listenerIdleBudget, MaxAcceptQueue, ceilings)
@@ -1107,7 +1107,7 @@ func TestListenerConnectionCloseDiscardsQueuedInboundReleasesAccounting(t *testi
 // watchdog timer, yet delivering the stream still aborts it and accepts the
 // next one.
 func TestListenerDeliverSkipsExpiredAdmissionWithoutWatchdog(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const budget = 30 * time.Second
 		h := newListenerHarness(t, budget, MaxAcceptQueue)
 
@@ -1160,7 +1160,7 @@ func TestListenerDeliverSkipsExpiredAdmissionWithoutWatchdog(t *testing.T) {
 // a stream-local error, each admission slot is released, the queue is cleared,
 // and the watchdog holds nothing afterwards.
 func TestListenerCloseDrainsQueuedAdmissions(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const queued = 3
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
@@ -1194,7 +1194,7 @@ func TestListenerCloseDrainsQueuedAdmissions(t *testing.T) {
 // TestListenerConcurrentCloseDrainsOnce proves concurrent Close calls are all
 // successful and drain the queued admissions exactly once.
 func TestListenerConcurrentCloseDrainsOnce(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const queued = 4
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 
@@ -1236,7 +1236,7 @@ func TestListenerConcurrentCloseDrainsOnce(t *testing.T) {
 // admission-observer registration after Start, so a listener can never miss an
 // already-admitted Open.
 func TestPumpOnAdmittedRejectsLateRegistration(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pump, _ := newTestPump(t, DirectionClient)
 		require.NoError(t, pump.OnAdmitted(func(Open) {}))
 		pump.Start(context.Background())
@@ -1252,7 +1252,7 @@ func TestPumpOnAdmittedRejectsLateRegistration(t *testing.T) {
 // late admission-observer registration: it must be constructed before the pump
 // starts.
 func TestNewListenerRefusesStartedPump(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pump, _ := newTestPump(t, DirectionClient)
 		pump.Start(context.Background())
 

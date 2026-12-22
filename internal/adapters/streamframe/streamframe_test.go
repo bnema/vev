@@ -15,7 +15,7 @@ import (
 // TestFramerRoundTrip proves framed envelopes survive partial IO: the
 // writer emits 4-byte length + payload, the reader reassembles.
 func TestFramerRoundTrip(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		reader, writer := io.Pipe()
 		defer func() {
 			_ = reader.Close()
@@ -49,7 +49,7 @@ func TestFramerRoundTrip(t *testing.T) {
 
 // TestFramerPartialReads feeds the length header and body byte-by-byte.
 func TestFramerPartialReads(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		payload := []byte("partial payload")
 		var encoded bytes.Buffer
 		var header [4]byte
@@ -81,7 +81,7 @@ func TestFramerPartialReads(t *testing.T) {
 // lengths above the absolute ceiling fail even with a raised negotiation.
 func TestFramerRejectsZeroAndOversize(t *testing.T) {
 	t.Run("zero length", func(t *testing.T) {
-		testFramerBubble(t, func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
 			pr, pw := io.Pipe()
 			defer func() {
 				_ = pr.Close()
@@ -95,7 +95,7 @@ func TestFramerRejectsZeroAndOversize(t *testing.T) {
 		})
 	})
 	t.Run("above negotiated", func(t *testing.T) {
-		testFramerBubble(t, func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
 			pr, pw := io.Pipe()
 			defer func() {
 				_ = pr.Close()
@@ -113,7 +113,7 @@ func TestFramerRejectsZeroAndOversize(t *testing.T) {
 		})
 	})
 	t.Run("send above negotiated", func(t *testing.T) {
-		testFramerBubble(t, func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
 			sender := NewFramer(nil, io.Discard, nil, WithMaxEnvelope(4))
 			defer func() { _ = sender.Close() }()
 			require.ErrorIs(t, sender.Send([]byte("12345")), ErrTooLarge)
@@ -124,7 +124,7 @@ func TestFramerRejectsZeroAndOversize(t *testing.T) {
 
 // TestFramerTruncation proves a short body fails instead of blocking forever.
 func TestFramerTruncation(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pr, pw := io.Pipe()
 		receiver := NewFramer(pr, nil, nil)
 		defer receiver.Close()
@@ -142,7 +142,7 @@ func TestFramerTruncation(t *testing.T) {
 
 // TestFramerTrailingBoundary proves two back-to-back envelopes split exactly.
 func TestFramerTrailingBoundary(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		var encoded bytes.Buffer
 		for _, payload := range [][]byte{[]byte("one"), []byte("two")} {
 			var header [4]byte
@@ -164,7 +164,7 @@ func TestFramerTrailingBoundary(t *testing.T) {
 // TestFramerCloseUnblocksSendRecv proves Close interrupts both directions
 // and runs the injected closer exactly once.
 func TestFramerCloseUnblocksSendRecv(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pr, pw := io.Pipe()
 		closes := 0
 		// The injected closer releases blocked I/O, like the concrete
@@ -197,7 +197,7 @@ func TestFramerCloseUnblocksSendRecv(t *testing.T) {
 // TestFramerByteBudgetExhaustion proves async admission stops at the byte
 // budget and resumes after the writer drains.
 func TestFramerByteBudgetExhaustion(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		writer := &gateWriter{gate: make(chan struct{}, 2)}
 		sender := NewFramer(nil, writer, nil, WithQueueBounds(8, 64))
 		defer func() {
@@ -239,7 +239,7 @@ func TestFramerByteBudgetExhaustion(t *testing.T) {
 // (The old code released the dequeued sync frame's 36 bytes and wrongly
 // admitted it.)
 func TestFramerSyncBypassKeepsByteBudget(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		gate := &gateWriter{gate: make(chan struct{}, 8)}
 		sender := NewFramer(nil, gate, nil, WithQueueBounds(8, 100))
 		defer func() { _ = sender.Close() }()
@@ -308,7 +308,7 @@ func TestFramerSyncBypassKeepsByteBudget(t *testing.T) {
 // TestFramerRetainedPayloadSafety proves Send copies: mutating the caller's
 // buffer afterwards does not corrupt the queued envelope.
 func TestFramerRetainedPayloadSafety(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pr, pw := io.Pipe()
 		defer func() {
 			_ = pr.Close()
@@ -332,7 +332,7 @@ func TestFramerRetainedPayloadSafety(t *testing.T) {
 // TestFramerConcurrentCloseSendRecv hammers all three operations at once
 // under -race: no panic, no deadlock, every call returns.
 func TestFramerConcurrentCloseSendRecv(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pr, pw := io.Pipe()
 		framer := NewFramer(pr, pw, func() error {
 			_ = pr.Close()
@@ -406,7 +406,7 @@ func (w *gateWriter) nextFrame() ([]byte, error) {
 // narrower than the framer ceiling is enforced on the four-byte prefix: the
 // over-limit body is left unread, and a matching frame still round-trips.
 func TestFramerRecvBoundedAppliesCallerLimitBeforeBody(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		body := []byte("01234567")
 		encode := func() []byte {
 			var encoded bytes.Buffer
@@ -439,7 +439,7 @@ func TestFramerRecvBoundedAppliesCallerLimitBeforeBody(t *testing.T) {
 // TestFramerRecvBoundedPartialPrefixAndBody feeds the prefix and body one byte
 // at a time: the bounded path reassembles exactly like Recv.
 func TestFramerRecvBoundedPartialPrefixAndBody(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		payload := []byte("bounded partial payload")
 		var encoded bytes.Buffer
 		var header [4]byte
@@ -472,7 +472,7 @@ func TestFramerRecvBoundedPartialPrefixAndBody(t *testing.T) {
 // non-empty frame before its body is read.
 func TestFramerRecvBoundedZeroLengthAndZeroLimit(t *testing.T) {
 	t.Run("zero length", func(t *testing.T) {
-		testFramerBubble(t, func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
 			pr, pw := io.Pipe()
 			defer func() {
 				_ = pr.Close()
@@ -486,7 +486,7 @@ func TestFramerRecvBoundedZeroLengthAndZeroLimit(t *testing.T) {
 		})
 	})
 	t.Run("zero limit refuses body", func(t *testing.T) {
-		testFramerBubble(t, func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
 			src := bytes.NewReader([]byte{0, 0, 0, 4, 'a', 'b', 'c', 'd'})
 			receiver := NewFramer(src, nil, nil)
 			defer receiver.Close()
@@ -500,7 +500,7 @@ func TestFramerRecvBoundedZeroLengthAndZeroLimit(t *testing.T) {
 // TestFramerRecvBoundedNeverWidensTheFramerCeiling proves a caller limit above
 // the framer's negotiated ceiling cannot raise it.
 func TestFramerRecvBoundedNeverWidensTheFramerCeiling(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		var encoded bytes.Buffer
 		var header [4]byte
 		binary.BigEndian.PutUint32(header[:], 17)
@@ -519,7 +519,7 @@ func TestFramerRecvBoundedNeverWidensTheFramerCeiling(t *testing.T) {
 // TestFramerRecvBoundedMatchesRecvByteForByte proves the bounded path returns
 // exactly what Recv returns for the same wire bytes.
 func TestFramerRecvBoundedMatchesRecvByteForByte(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		payloads := [][]byte{[]byte("one"), bytes.Repeat([]byte("x"), 70000), []byte("three")}
 		var encoded bytes.Buffer
 		for _, payload := range payloads {
@@ -548,7 +548,7 @@ func TestFramerRecvBoundedMatchesRecvByteForByte(t *testing.T) {
 // TestFramerRecvBoundedCloseUnblocks proves Close releases a blocked bounded
 // receive through the injected closer.
 func TestFramerRecvBoundedCloseUnblocks(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pr, pw := io.Pipe()
 		framer := NewFramer(pr, pw, func() error {
 			_ = pr.Close()
@@ -575,7 +575,7 @@ func TestFramerRecvBoundedCloseUnblocks(t *testing.T) {
 // TestFramerConcurrentRecvBoundedAndClose hammers bounded receives against a
 // concurrent Close under -race: every call returns and no receive is stranded.
 func TestFramerConcurrentRecvBoundedAndClose(t *testing.T) {
-	testFramerBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pr, pw := io.Pipe()
 		framer := NewFramer(pr, pw, func() error {
 			_ = pr.Close()
@@ -595,10 +595,15 @@ func TestFramerConcurrentRecvBoundedAndClose(t *testing.T) {
 	})
 }
 
-// Completion channels belong to the bubble that created them. Keep the
-// package-wide synchronous-send pool isolated between these serial tests.
-func testFramerBubble(t *testing.T, run func(*testing.T)) {
-	resultPool = sync.Pool{}
-	defer func() { resultPool = sync.Pool{} }()
-	synctest.Test(t, run)
+// TestSendCompletionsStayInTheirBubble pins that a completion channel is never
+// recycled across framers: a channel made in one synctest bubble is fatal to
+// use from another.
+func TestSendCompletionsStayInTheirBubble(t *testing.T) {
+	for range 50 {
+		synctest.Test(t, func(t *testing.T) {
+			f := NewFramer(bytes.NewReader(nil), io.Discard, nil)
+			require.NoError(t, f.Send([]byte("payload")))
+			require.NoError(t, f.Close())
+		})
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"bnema.dev/vev/internal/protocol/wire"
@@ -13,7 +14,7 @@ import (
 // TestLogicalRawEnvelopeRelay proves a logical connection carries opaque
 // envelopes byte-for-byte in both directions without decoding them.
 func TestLogicalRawEnvelopeRelay(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		broker, daemon := newPairedPumps(t, DefaultMuxCeilings())
 		acceptor := newDaemonAcceptor(t, daemon, 0)
 		acceptor.startBare(1, time.Now().Add(5*time.Second))

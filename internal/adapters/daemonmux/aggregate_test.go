@@ -3,6 +3,7 @@ package daemonmux
 import (
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 
@@ -77,7 +78,7 @@ func aggregateQueued(a *AggregateListener) int {
 // TestNewAggregateListenerValidation covers the nil-receiver and registration
 // guards without any physical listener.
 func TestNewAggregateListenerValidation(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		var nilAggregate *AggregateListener
 		_, err := nilAggregate.Accept()
 		require.ErrorIs(t, err, ErrAggregateConfig)
@@ -106,7 +107,7 @@ func TestNewAggregateListenerValidation(t *testing.T) {
 // ports.ServerListener, and that one child's stream lifecycle never touches the
 // other child or its physical carriage.
 func TestAggregateTwoPhysicalChildrenAdmitIndependently(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		a := newAggregateListener(MaxAggregateQueue)
 		t.Cleanup(func() { _ = a.Close() })
 
@@ -149,7 +150,7 @@ func TestAggregateTwoPhysicalChildrenAdmitIndependently(t *testing.T) {
 // accepting from the surviving child, and accepts from a child registered after
 // the loss.
 func TestAggregateChildLossDoesNotStopAccept(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		a := newAggregateListener(MaxAggregateQueue)
 		t.Cleanup(func() { _ = a.Close() })
 
@@ -196,7 +197,7 @@ func TestAggregateChildLossDoesNotStopAccept(t *testing.T) {
 // was holding: the queued ones and the single in-flight one blocked on the
 // bounded queue.
 func TestAggregateCloseDrainsQueuedConnections(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const limit = 2
 		a := newAggregateListener(limit)
 		child := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
@@ -248,7 +249,7 @@ func TestAggregateCloseDrainsQueuedConnections(t *testing.T) {
 // removed child, leaves the aggregate accepting from a sibling, and reports an
 // unknown child afterwards.
 func TestAggregateRemoveStopsChildOnly(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		a := newAggregateListener(MaxAggregateQueue)
 		t.Cleanup(func() { _ = a.Close() })
 
@@ -276,7 +277,7 @@ func TestAggregateRemoveStopsChildOnly(t *testing.T) {
 // releases the in-flight connection, while a connection already queued stays
 // deliverable to the daemon.
 func TestAggregateRemoveUnblocksBackpressuredForwarder(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		a := newAggregateListener(1)
 		t.Cleanup(func() { _ = a.Close() })
 		child := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)

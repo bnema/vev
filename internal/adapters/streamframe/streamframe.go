@@ -79,6 +79,11 @@ type Framer struct {
 	// header is the length-prefix buffer, guarded by readMu.
 	header [4]byte
 
+	// results recycles the one-slot completion channels of synchronous Send. A
+	// channel is pooled only after its single result was received. The pool is
+	// per framer because a channel must not outlive its synctest bubble.
+	results sync.Pool
+
 	egressMu      sync.Mutex
 	egressClosing bool
 	// egressSenders counts synchronous senders between admission and queue
@@ -140,17 +145,17 @@ func (f *Framer) Send(payload []byte) error {
 	if err != nil {
 		return err
 	}
-	result, _ := resultPool.Get().(chan error)
+	result, _ := f.results.Get().(chan error)
 	if result == nil {
 		result = make(chan error, 1)
 	}
 	if err := f.enqueueWait(sendRequest{data: data, done: result}); err != nil {
-		resultPool.Put(result)
+		f.results.Put(result)
 		return err
 	}
 	select {
 	case err := <-result:
-		resultPool.Put(result)
+		f.results.Put(result)
 		return err
 	case <-f.done:
 		// The writer still owns result and may complete it later, so it is
@@ -158,10 +163,6 @@ func (f *Framer) Send(payload []byte) error {
 		return ErrClosed
 	}
 }
-
-// resultPool recycles the one-slot completion channels of synchronous Send.
-// A channel is pooled only after its single result was received.
-var resultPool sync.Pool
 
 // SendAsync admits payload for ordered background transmission without
 // waiting for the write. It returns ErrBackpressure when the byte or message

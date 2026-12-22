@@ -43,7 +43,7 @@ func awaitHandshakeBridge(t *testing.T, raw RawFramedTransport, endpoint ports.B
 // aggregate, an invalid binding, an invalid ceiling advertisement, and a nil
 // carriage.
 func TestNewServerSupervisorValidation(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 
 		_, err := NewServerSupervisor(nil, binding, DefaultMuxCeilings(), 0)
@@ -66,7 +66,7 @@ func TestNewServerSupervisorValidation(t *testing.T) {
 // the binding refuses closes the carriage, admits no stream, and registers no
 // owned child with the aggregate.
 func TestServerSupervisorFailedHandshakeRegistersNoChild(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 
@@ -91,7 +91,7 @@ func TestServerSupervisorFailedHandshakeRegistersNoChild(t *testing.T) {
 // names a different policy in an Open is refused on that stream alone, while a
 // matching Open is admitted to the daemon's accept stream.
 func TestServerSupervisorEnforcesAcceptedPolicyBeforeAdmission(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 		server.serve()
@@ -133,7 +133,7 @@ func TestServerSupervisorEnforcesAcceptedPolicyBeforeAdmission(t *testing.T) {
 // the Opened-to-first-Data boundary where losing a wakeup or using the wrong
 // direction/physical ID would otherwise leave the daemon blocked forever.
 func TestServerSupervisorDeliversFirstHelloDataFrame(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		aggregate := NewAggregateListener()
 		supervisor, err := NewServerSupervisor(aggregate, binding, DefaultMuxCeilings(), 1)
@@ -199,7 +199,7 @@ func TestServerSupervisorDeliversFirstHelloDataFrame(t *testing.T) {
 // exact accepted policy and origin. It guards the wrapper chain so a later
 // wrapper can never strip a child's admission metadata.
 func TestServerSupervisorStampsAcceptedOriginThroughAggregate(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		aggregate := NewAggregateListener()
 		supervisor, err := NewServerSupervisor(aggregate, binding, DefaultMuxCeilings(), 1)
@@ -253,7 +253,7 @@ func TestServerSupervisorStampsAcceptedOriginThroughAggregate(t *testing.T) {
 // locality - a local registration on a local carriage - is refused on its own
 // stream and never delivered to the daemon.
 func TestServerSupervisorRefusesLiarRegistration(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 		server.serve()
@@ -284,7 +284,7 @@ func TestServerSupervisorRefusesLiarRegistration(t *testing.T) {
 // stops the aggregate: a surviving child keeps accepting while the lost child
 // is reaped and removed.
 func TestServerSupervisorServerLossIsolated(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 		server.serve()
@@ -331,7 +331,7 @@ func TestServerSupervisorServerLossIsolated(t *testing.T) {
 // closes every owned child, refuses later carriage, and leaves the aggregate
 // open.
 func TestServerSupervisorCloseTearsDownOwnedChildren(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
 		endpoint := muxEndpoint(binding.Identity(), binding.Policy(), "raw://close")
@@ -367,7 +367,7 @@ func TestServerSupervisorCloseTearsDownOwnedChildren(t *testing.T) {
 // second carriage waits while the first holds the only admission slot in its
 // handshake, and proceeds once the first finishes.
 func TestServerSupervisorBoundsConcurrentAdmissions(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		binding := mustServerBinding(t)
 		server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 1, nil)
 		endpoint := muxEndpoint(binding.Identity(), binding.Policy(), "raw://bounds")

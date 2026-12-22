@@ -393,7 +393,7 @@ func TestNewLogicalConnectorValidation(t *testing.T) {
 // TestMuxStreamPipeChunkAndOrder proves the byte stream chunks outbound writes
 // at the negotiated ceiling in order and drains inbound chunks in order.
 func TestMuxStreamPipeChunkAndOrder(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pump, carrier := newTestPump(t, DirectionClient)
 		pump.Start(context.Background())
 		require.NoError(t, pump.Engine().Open(openFor(1)))
@@ -432,7 +432,7 @@ func TestMuxStreamPipeChunkAndOrder(t *testing.T) {
 // physical pair, exchanges a typed round trip on each, and closes them
 // independently.
 func TestLogicalTwoConnections(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		const count = 2
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
@@ -473,7 +473,7 @@ func TestLogicalTwoConnections(t *testing.T) {
 // ceiling, proves the 129th stream is refused with the typed admission limit,
 // and proves a retry after a Close succeeds with a fresh monotonic identity.
 func TestLogicalHundredConnectionsConcurrentAdmission(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(60 * time.Second)
@@ -604,7 +604,7 @@ func TestLogicalHundredConnectionsConcurrentAdmission(t *testing.T) {
 // sibling keeps exchanging typed messages, and once the consumer reads again
 // every flooded frame arrives in order on the still-open stream.
 func TestLogicalBlockedReaderSiblingProgresses(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(15 * time.Second)
@@ -660,7 +660,7 @@ func TestLogicalBlockedReaderSiblingProgresses(t *testing.T) {
 // session frame resets exactly its own stream and leaves the physical
 // connection and a sibling untouched.
 func TestLogicalMalformedInnerFrameResetsOnlyStream(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(15 * time.Second)
@@ -715,7 +715,7 @@ func TestLogicalMalformedInnerFrameResetsOnlyStream(t *testing.T) {
 // TestLogicalOpenCancellationReleasesReservation proves a cancelled open
 // releases its local reservation and a later open still succeeds.
 func TestLogicalOpenCancellationReleasesReservation(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(15 * time.Second)
@@ -749,7 +749,7 @@ func TestLogicalOpenCancellationReleasesReservation(t *testing.T) {
 // TestLogicalOpenRefused proves a daemon refusal fails the open with the typed
 // refusal and leaves the physical connection open.
 func TestLogicalOpenRefused(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(15 * time.Second)
@@ -770,7 +770,7 @@ func TestLogicalOpenRefused(t *testing.T) {
 // TestLogicalCloseIsolation proves closing one logical connection settles only
 // itself and leaves a sibling and the physical connection untouched.
 func TestLogicalCloseIsolation(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(15 * time.Second)
@@ -818,7 +818,7 @@ func TestLogicalSendAfterPeerEnd(t *testing.T) {
 		{name: "reset", frame: Reset{Physical: 1, HasError: true, Error: ErrorDetail{Code: ports.BrokerErrorUnavailable, Text: "reset", FailureKind: domain.RemoteFailureTransport}}, lost: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			inBubble(t, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
 				pump, carrier := newTestPump(t, DirectionServer)
 				pump.Start(context.Background())
 				require.NoError(t, pump.Engine().Open(openFor(1)))
@@ -858,7 +858,7 @@ func TestLogicalSendAfterPeerEnd(t *testing.T) {
 // leaked slot would refuse the third admission, and the peer still observes
 // exactly one orderly mux Close for each cycle.
 func TestLogicalCloseDiscardsQueuedInboundReleasesAccounting(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		ceilings := DefaultMuxCeilings()
 		ceilings.MaxStreams = 2
 		pump, carrier := newTestPumpWithCeilings(t, DirectionServer, ceilings)
@@ -908,7 +908,7 @@ func TestLogicalCloseDiscardsQueuedInboundReleasesAccounting(t *testing.T) {
 // TestLogicalPhysicalLossFanout proves a physical loss publishes one stable
 // ports.BrokerStreamLost per affected logical stream with its exact scope.
 func TestLogicalPhysicalLossFanout(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(15 * time.Second)
@@ -951,7 +951,7 @@ func TestLogicalPhysicalLossFanout(t *testing.T) {
 
 // connections leaves no goroutine behind.
 func TestLogicalNoGoroutineLeak(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		before := runtime.NumGoroutine()
 
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
@@ -989,7 +989,7 @@ func TestLogicalNoGoroutineLeak(t *testing.T) {
 // mux Close joins its watcher and framed-transport goroutines without an
 // explicit local Close.
 func TestLogicalPeerCloseReleasesGoroutines(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		before := runtime.NumGoroutine()
 
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
@@ -1028,7 +1028,7 @@ func TestLogicalPeerCloseReleasesGoroutines(t *testing.T) {
 // its terminal state before the engine terminalizes each stream, so the read
 // must consult the pump's physical cause instead of assuming an orderly end.
 func TestLogicalPhysicalLossBlockedReadReturnsLoss(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 		deadline := time.Now().Add(15 * time.Second)
@@ -1076,7 +1076,7 @@ func TestLogicalPhysicalLossBlockedReadReturnsLoss(t *testing.T) {
 // bounded record. The retained authority outlives the record, so a Reset can
 // never degrade into an orderly close for a reader that observes the end late.
 func TestLogicalTerminalCauseSurvivesEngineEviction(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		pump, _ := newTestPump(t, DirectionServer)
 		require.NoError(t, pump.Engine().Open(openFor(1)))
 		require.NoError(t, pump.Engine().Opened(Opened{Ref: testRef(1)}))
@@ -1170,7 +1170,7 @@ func TestLogicalWatcherCauseSurvivesEvictionStress(t *testing.T) {
 // classifies it as the admission limit without handing back a connection or
 // recording a daemon-side stream.
 func TestLogicalFreshOpenRefusedByDaemonCeiling(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
 
