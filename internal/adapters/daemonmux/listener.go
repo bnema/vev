@@ -809,9 +809,11 @@ func (c *ListenerConnection) Close() error {
 // loss) independently of reads, and unblocks the carriage. A local Close
 // settles first and makes this a no-op.
 func (c *ListenerConnection) watch() {
+	// Deferred calls run last to first: watchDone closes once the stream left
+	// the watchdog and the watch table.
+	defer close(c.watchDone)
 	defer c.pump.ReleaseWatch(c.ref.Physical)
 	defer c.listener.finishStream(c.ref.Physical)
-	defer close(c.watchDone)
 	select {
 	case <-c.stream:
 		// The stream reached its terminal state. Publish the retained cause,

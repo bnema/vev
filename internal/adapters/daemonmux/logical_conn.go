@@ -355,8 +355,10 @@ func (c *LogicalConnection) Close() error {
 // of reads, and unblocks the byte stream. A local Close settles first and makes
 // this a no-op.
 func (c *LogicalConnection) watch() {
-	defer c.pump.ReleaseWatch(c.ref.Physical)
+	// Deferred calls run last to first: watchDone closes once the stream left
+	// the watch table.
 	defer close(c.watchDone)
+	defer c.pump.ReleaseWatch(c.ref.Physical)
 	select {
 	case <-c.stream:
 		// The stream reached its terminal state. Publish the retained cause,
