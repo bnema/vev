@@ -58,10 +58,14 @@ func PulseAttribute(base renderer.Style) renderer.Style {
 // PulseDone is PulseColor for the agent Done cell: the glyph fades from the
 // cell's background toward the done color instead of the base foreground.
 // An indexed done color, or a base without an RGB background, cannot be
-// blended, so the glyph keeps the done color and only the beat pulses.
+// blended, so the glyph keeps the done color and only the beat pulses. A done
+// style without a color fades toward the base foreground, like the entry text.
 func PulseDone(base, done renderer.Style, intensity float64) renderer.Style {
 	style := base
 	style.Bold = true
+	if !hasForeground(done) {
+		done = base
+	}
 	switch {
 	case done.HasForegroundRGB && base.HasBackgroundRGB:
 		style.HasForegroundRGB = true
@@ -103,9 +107,13 @@ func IndexedAgentDone() renderer.Style {
 
 // agentDoneStyle resolves the agent Done foreground: the terminal's own ANSI
 // green, or bright green when green lacks contrast against the bar, and
-// indexed green when the palette or the bar background is unknown.
+// indexed green when the palette or the bar background is unknown. Without
+// palette inheritance it has no color, so the cell follows its entry's text.
 func agentDoneStyle(t TerminalColors, policy ChromePolicy, bar renderer.Style) renderer.Style {
-	if !policy.inheritsPalette() || !bar.HasBackgroundRGB {
+	if !policy.inheritsPalette() {
+		return renderer.DefaultStyle()
+	}
+	if !bar.HasBackgroundRGB {
 		return IndexedAgentDone()
 	}
 	known := func(slot uint) bool { return t.PaletteKnown&(uint16(1)<<slot) != 0 }
@@ -185,7 +193,8 @@ type Styles struct {
 	CopyStatus        renderer.Style
 	SearchSelection   renderer.Style
 	// AgentDone carries only the foreground of the agent Done cell: an RGB
-	// terminal green, or a palette index. Renderers apply it over the cell's
+	// terminal green, a palette index, or no color, which follows the cell's
+	// text. Renderers apply it over the cell's
 	// own background (see PulseDone).
 	AgentDone renderer.Style
 

@@ -29,6 +29,9 @@ func ResolveForColor(t TerminalColors, policy ChromePolicy, color terminalcap.Co
 		slot = int(accent.Slot)
 	}
 	resolved.Styles = reducedStyles(slot, color.Mode == terminalcap.Monochrome)
+	if !policy.inheritsPalette() {
+		resolved.Styles.AgentDone = renderer.DefaultStyle()
+	}
 	return resolved
 }
 
@@ -45,7 +48,8 @@ func ResolveForColor(t TerminalColors, policy ChromePolicy, color terminalcap.Co
 //     unfocused titles: faint;
 //   - focused borders: bold, in the accent palette slot when there is one;
 //     warn borders: bold yellow (slot 3); errors share the focused border;
-//   - the agent Done cell: green (slot 2), pulsing in bold.
+//   - the agent Done cell: green (slot 2) when the policy inherits the
+//     palette, pulsing in bold.
 //
 // Monochrome uses the same attributes with no color at all. The accent never
 // fills a background: a palette slot is not guaranteed to contrast with the

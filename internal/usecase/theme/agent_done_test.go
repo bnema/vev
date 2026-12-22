@@ -24,6 +24,7 @@ func TestAgentDoneStyle(t *testing.T) {
 	tests := []struct {
 		name    string
 		theme   TerminalColors
+		policy  ChromePolicy
 		color   terminalcap.ColorMode
 		wantRGB *renderer.RGB
 		wantFG  int
@@ -36,10 +37,15 @@ func TestAgentDoneStyle(t *testing.T) {
 		{name: "no theme is indexed green", theme: TerminalColors{}, color: terminalcap.TrueColor, wantFG: 2},
 		{name: "reduced is ANSI green", theme: withPalette(1<<2, green, renderer.RGB{}), color: terminalcap.ANSI16, wantFG: 2},
 		{name: "monochrome has no color", theme: withPalette(1<<2, green, renderer.RGB{}), color: terminalcap.Monochrome, wantFG: -1},
+		{name: "palette off has no color", theme: withPalette(1<<2, green, renderer.RGB{}), policy: ChromePolicy{PaletteOff: true}, color: terminalcap.TrueColor, wantFG: -1},
+		{name: "palette off with an RGB accent has no color", theme: withPalette(1<<2, green, renderer.RGB{}), policy: ChromePolicy{PaletteOff: true, Accent: domain.ThemeAccent{Mode: domain.ThemeAccentRGB, RGB: [3]uint8{0x74, 0xe7, 0xd4}}}, color: terminalcap.TrueColor, wantFG: -1},
+		{name: "palette off reduced has no color", theme: withPalette(1<<2, green, renderer.RGB{}), policy: ChromePolicy{PaletteOff: true}, color: terminalcap.ANSI16, wantFG: -1},
+		{name: "forced dark has no color", theme: withPalette(1<<2, green, renderer.RGB{}), policy: ChromePolicy{Mode: domain.ThemeDark}, color: terminalcap.TrueColor, wantFG: -1},
+		{name: "forced light has no color", theme: withPalette(1<<2, green, renderer.RGB{}), policy: ChromePolicy{Mode: domain.ThemeLight}, color: terminalcap.TrueColor, wantFG: -1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ResolveForColor(tt.theme, ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}, terminalcap.ColorCapabilities{Mode: tt.color, Source: terminalcap.SourceDeclared}).Styles.AgentDone
+			got := ResolveForColor(tt.theme, tt.policy, terminalcap.ColorCapabilities{Mode: tt.color, Source: terminalcap.SourceDeclared}).Styles.AgentDone
 			if tt.wantRGB != nil {
 				require.True(t, got.HasForegroundRGB)
 				require.Equal(t, *tt.wantRGB, got.ForegroundRGB)
@@ -68,6 +74,9 @@ func TestPulseDone(t *testing.T) {
 		{name: "faded toward the background", base: base, done: green, intensity: 0.5, wantRGB: ptr(Blend(base.BackgroundRGB, green.ForegroundRGB, 0.5))},
 		{name: "no RGB background keeps the done color", base: renderer.DefaultStyle(), done: green, intensity: 0.2, wantRGB: &green.ForegroundRGB},
 		{name: "indexed green", base: base, done: IndexedAgentDone(), intensity: 0.4, wantFG: 2},
+		{name: "no color peaks at the text color", base: base, done: renderer.DefaultStyle(), intensity: 1, wantRGB: &base.ForegroundRGB},
+		{name: "no color fades the text color", base: base, done: renderer.DefaultStyle(), intensity: 0.5, wantRGB: ptr(Blend(base.BackgroundRGB, base.ForegroundRGB, 0.5))},
+		{name: "no color keeps a default text color", base: renderer.DefaultStyle(), done: renderer.DefaultStyle(), intensity: 0.4, wantFG: -1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

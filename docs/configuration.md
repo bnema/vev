@@ -157,11 +157,11 @@ With `agents.activity = on` (default), vev detects agent CLIs running in a pane 
 |---|---|
 | Waiting for you (permission or question) | bell while it lasts; the bell is raised once per prompt |
 | Working | spinner |
-| Finished a turn you have not seen | green bell-check until a focused client draws the agent's pane |
+| Finished a turn you have not seen | bell-check until a focused client draws the agent's pane |
 | Idle | nothing |
 
 - The cell shows one state, by priority: a bell or a waiting agent, then a finished agent, then a working agent. A tab with several agent panes and a session entry with several agent tabs follow the same order, so a finished agent shows even while another one works. The tab you are viewing does not show a finished agent it draws: it shows the spinner while another of its agents works, and nothing otherwise. A finished agent in a hidden floating pane or a collapsed stack member shows until the pane is drawn.
-- The bell-check uses the terminal's ANSI green (bright green when green is too dark against the bar). 16-color terminals use ANSI green in bold; monochrome terminals pulse in bold only. Pickers show it without animation.
+- The bell-check uses the terminal's ANSI green (bright green when green is too dark against the bar). 16-color terminals use ANSI green in bold; monochrome terminals pulse in bold only. With `theme.palette = off`, `theme = dark`, or `theme = light`, it uses the text color of its tab or session entry. Pickers show it without animation.
 - `jump-attention` (Alt+a) reaches waiting agents through their bell and, once no bell is left, finished agents in this daemon's sessions, oldest first.
 - Detection reads the bottom of the screen and the terminal title. It is best effort.
 - Once an agent is detected, its terminal bell (agents ring one at the end of a turn) waits until the turn ends. A turn that finishes with Done (shown, or already seen in the tab you are viewing) or a bell rung while the agent waits for an answer raises no extra attention. A turn that ends without Done, such as a short one, rings the bell, and so does a later bell. A bell rung while the agent is still starting, before detection, still shows. Notifications and progress reports still raise attention.
@@ -293,7 +293,7 @@ If the daemon refuses to start because its session data is broken, do not edit t
 | `theme.accent = rgb:74e7d4` | Use an explicit six-digit sRGB hex accent (hex digits are case-insensitive). |
 | `bar.background = off` | Keep the terminal background behind the top and bottom bars (useful with a transparent terminal). Tabs and recent sessions keep their colors. No effect on 16-color and mono terminals, where bars already use it. |
 
-- vev only colors its own UI (bars, borders, palette). Pane content is never recolored.
+- vev only colors its own UI (bars, borders, palette). Pane content keeps its colors; inactive panes and the background of a popup fade using your terminal's own colors, whatever the theme settings.
 - Tinted backgrounds need a truecolor or 256-color terminal. On 16-color and monochrome terminals vev uses bold, reverse, and faint instead. See [terminal colors](terminal.md#colors).
 - `terminal.colors` forces the color mode of your terminal (`auto`, `truecolor`, `256`, `16`, `mono`). `VEV_COLORS` overrides it. See [terminal colors](terminal.md#colors).
 - vev follows light/dark switches your terminal reports. It cannot see palette changes the terminal does not report.

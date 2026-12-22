@@ -110,7 +110,7 @@ func TestStatusBarDoneColor(t *testing.T) {
 	}{
 		{name: "truecolor peak is palette green", styles: resolve(terminalcap.TrueColor), frame: peak, wantRGB: &green},
 		{name: "truecolor fades from the background", styles: resolve(terminalcap.TrueColor), frame: 1},
-		{name: "no theme is indexed green", styles: resolveStyles(nil), frame: peak, wantFG: 2},
+		{name: "no theme follows the tab text", styles: resolveStyles(nil), frame: peak, wantFG: -1},
 		{name: "reduced is ANSI green", styles: resolve(terminalcap.ANSI16), frame: peak, wantFG: 2},
 		{name: "monochrome has no color", styles: resolve(terminalcap.Monochrome), frame: peak, wantFG: -1},
 	}
@@ -138,6 +138,51 @@ func TestStatusBarDoneColor(t *testing.T) {
 					require.Equal(t, tt.wantFG, got.Foreground)
 				}
 			})
+		})
+	}
+}
+
+// TestDoneFollowsTextWithoutPalette covers the bars with palette inheritance
+// off: Done takes the text color of its own tab or session entry, including
+// each position of the faded history.
+func TestDoneFollowsTextWithoutPalette(t *testing.T) {
+	colors := themeui.TerminalColors{
+		Foreground: renderer.RGB{R: 0xf3, G: 0xf2, B: 0xf2}, Background: renderer.RGB{},
+		HasFG: true, HasBG: true, Known: true, PaletteKnown: 1 << 2,
+	}
+	colors.Palette[2] = renderer.RGB{R: 0xb3, G: 0x98, B: 0x98}
+	styles := themeui.Resolve(colors, themeui.ChromePolicy{PaletteOff: true}).Styles
+	peak := pulseFrameCount / 2
+
+	tab := make([]renderer.Cell, 30)
+	drawTopBarActivity(tab, statusSnapshot{tabs: []statusTab{{name: "work", activity: activityDone}}}, peak, 0, nil, ui.GlyphSet{}, "", styles)
+	history := make([]renderer.Cell, 60)
+	drawStatusBarState(history, barState{
+		status: statusSnapshot{session: "cur"}, attentionFrame: peak,
+		mru: []recentRouteDisplay{{name: "one", activity: activityDone}, {name: "two", activity: activityDone}, {name: "three", activity: activityDone}},
+	}, styles)
+
+	for _, tt := range []struct {
+		name string
+		row  []renderer.Cell
+		want int
+	}{
+		{name: "tab", row: tab, want: 1},
+		{name: "session history", row: history, want: 3},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			found := 0
+			for i, cell := range tt.row {
+				if cell.Rune != ui.DoneGlyph {
+					continue
+				}
+				found++
+				text := tt.row[i-1].Style // the entry's own space before the cell
+				require.True(t, cell.Style.HasForegroundRGB)
+				require.Equal(t, text.ForegroundRGB, cell.Style.ForegroundRGB)
+				require.Equal(t, text.BackgroundRGB, cell.Style.BackgroundRGB)
+			}
+			require.Equal(t, tt.want, found, rowText(tt.row))
 		})
 	}
 }
