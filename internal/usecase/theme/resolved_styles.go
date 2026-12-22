@@ -35,7 +35,7 @@ func Resolve(t TerminalColors, policy ChromePolicy) ResolvedTheme {
 
 func stylesFromRamp(t TerminalColors, policy ChromePolicy, accent Accent, ramp Ramp) Styles {
 	if !accent.Known || accent.IndexedOnly || !usable(t) || !ramp.rgb {
-		styles := neutralStyles(t, policy)
+		styles := neutralStyles(t, policy, ramp)
 		if accent.IndexedOnly {
 			styles = indexedStyles(styles, accent.Slot)
 		}
@@ -133,9 +133,9 @@ func indexedForeground(style renderer.Style, slot uint8) renderer.Style {
 // neutralStyles uses full-strength session surfaces and softer overlay selections.
 // It is used for palette-off, forced themes, incomplete defaults, and RGB-less
 // indexed fallbacks. Surfaces, text, and borders never use a palette slot; only
-// the mark flags and the agent Done cell may, as the policy allows.
-func neutralStyles(t TerminalColors, policy ChromePolicy) Styles {
-	ramp := neutralRamp(t)
+// the mark flags and the agent Done cell may, as the policy allows. ramp is
+// t's neutralRamp.
+func neutralStyles(t TerminalColors, policy ChromePolicy, ramp Ramp) Styles {
 	status, border := ramp.SurfaceBar, ramp.BorderMuted
 	accent := inverseStyle()
 	overlayDescription := renderer.DefaultStyle()

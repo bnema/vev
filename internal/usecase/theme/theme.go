@@ -365,11 +365,11 @@ func StatusBarStyle(t TerminalColors) renderer.Style {
 // The compatibility helpers below retain the neutral styles for isolated
 // callers. Accent-aware construction goes exclusively through Resolve.
 func AccentStyle(t TerminalColors) renderer.Style {
-	return neutralStyles(t, ChromePolicy{}).SurfaceActive
+	return neutralRamp(t).SurfaceActive
 }
 
 func BorderStyle(t TerminalColors) renderer.Style {
-	return neutralStyles(t, ChromePolicy{}).BorderMuted
+	return neutralRamp(t).BorderMuted
 }
 
 func MutedTextStyle(t TerminalColors) renderer.Style {

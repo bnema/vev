@@ -121,7 +121,7 @@ func TestAccentLifecycleGenerationDaemonResolutionAndReload(t *testing.T) {
 			d.ApplyConfig(cfg)
 			applied := ac.getAppliedTheme()
 			require.Equal(t, definitive.Foreground, applied.Resolved.Dim.Foreground)
-			require.Equal(t, definitive.PaletteKnown, applied.Resolved.Dim.PaletteKnown)
+			require.Equal(t, definitive.PaletteKnown, ac.getClientTheme().PaletteKnown)
 			require.Equal(t, tc.want, applied.Resolved.Chrome)
 			require.Equal(t, definitive.Palette, applied.Resolved.Dim.Palette)
 			require.Equal(t, definitive.PaletteKnown, applied.Resolved.Dim.PaletteKnown)

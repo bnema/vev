@@ -20,6 +20,8 @@ const (
 	DefaultQueuedMessages = 8
 	// DefaultQueuedBytes bounds queued payload bytes per connection.
 	DefaultQueuedBytes = 32 << 20
+	// idleResults bounds the completion channels one framer keeps for reuse.
+	idleResults = 2
 )
 
 var (
@@ -79,10 +81,11 @@ type Framer struct {
 	// header is the length-prefix buffer, guarded by readMu.
 	header [4]byte
 
-	// results recycles the one-slot completion channels of synchronous Send. A
-	// channel is pooled only after its single result was received. The pool is
-	// per framer because a channel must not outlive its synctest bubble.
-	results sync.Pool
+	// results is a bounded free list of the one-slot completion channels of
+	// synchronous Send. A channel returns only after its single result was
+	// received, or when it was never queued. The list is per framer because a
+	// channel must not outlive its synctest bubble.
+	results chan chan error
 
 	egressMu      sync.Mutex
 	egressClosing bool
@@ -120,6 +123,7 @@ func NewFramer(r io.Reader, w io.Writer, closer func() error, opts ...Option) *F
 		maxEnvelope:   AbsoluteLimit,
 		queueMessages: DefaultQueuedMessages,
 		queueBytes:    DefaultQueuedBytes,
+		results:       make(chan chan error, idleResults),
 		egress:        make(chan sendRequest, DefaultQueuedMessages),
 		done:          make(chan struct{}),
 		writerDone:    make(chan struct{}),
@@ -145,22 +149,35 @@ func (f *Framer) Send(payload []byte) error {
 	if err != nil {
 		return err
 	}
-	result, _ := f.results.Get().(chan error)
-	if result == nil {
-		result = make(chan error, 1)
-	}
+	result := f.acquireResult()
 	if err := f.enqueueWait(sendRequest{data: data, done: result}); err != nil {
-		f.results.Put(result)
+		f.releaseResult(result)
 		return err
 	}
 	select {
 	case err := <-result:
-		f.results.Put(result)
+		f.releaseResult(result)
 		return err
 	case <-f.done:
 		// The writer still owns result and may complete it later, so it is
 		// not returned to the pool.
 		return ErrClosed
+	}
+}
+
+func (f *Framer) acquireResult() chan error {
+	select {
+	case result := <-f.results:
+		return result
+	default:
+		return make(chan error, 1)
+	}
+}
+
+func (f *Framer) releaseResult(result chan error) {
+	select {
+	case f.results <- result:
+	default:
 	}
 }
 

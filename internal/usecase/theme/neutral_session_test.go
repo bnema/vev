@@ -50,7 +50,7 @@ func TestNeutralSessionSurfaceHierarchy(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			theme := TerminalColors{Known: true, Foreground: tt.foreground, Background: tt.background, HasFG: true, HasBG: true}
-			styles := neutralStyles(theme, ChromePolicy{})
+			styles := neutralStyles(theme, ChromePolicy{}, neutralRamp(theme))
 			require.Equal(t, tt.foreground, styles.SurfaceActive.BackgroundRGB)
 			require.Equal(t, tt.background, styles.SurfaceActive.ForegroundRGB)
 			require.Equal(t, styles.TabActive.BackgroundRGB, styles.SurfaceActive.BackgroundRGB)

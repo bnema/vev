@@ -262,7 +262,7 @@ func TestResolveANSI256AndPaletteOffSurfaces(t *testing.T) {
 	policy := ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}, PaletteOff: true}
 	off := Resolve(theme, policy)
 	require.False(t, off.Accent.Known)
-	require.Equal(t, neutralStyles(theme, policy), off.Styles)
+	require.Equal(t, neutralStyles(theme, policy, neutralRamp(theme)), off.Styles)
 
 	insufficient := rampTheme(false)
 	insufficient.Foreground = insufficient.Background
@@ -270,7 +270,7 @@ func TestResolveANSI256AndPaletteOffSurfaces(t *testing.T) {
 	insufficient.PaletteKnown = 1 << 2
 	neutralPolicy := ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}}
 	neutral := Resolve(insufficient, neutralPolicy)
-	require.Equal(t, neutralStyles(insufficient, neutralPolicy), neutral.Styles)
+	require.Equal(t, neutralStyles(insufficient, neutralPolicy, neutralRamp(insufficient)), neutral.Styles)
 }
 
 func rampTheme(light bool) TerminalColors {

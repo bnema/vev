@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	renderer "bnema.dev/vev-vt"
-	vt "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/domain/terminalcap"
@@ -162,7 +161,7 @@ func TestContentFadesWithReportedPalette(t *testing.T) {
 				require.True(t, ac.overlays.paletteActive())
 
 				synctest.Wait()
-				client := vt.NewScreen(80, 25)
+				client := renderer.NewScreen(80, 25)
 				for _, frame := range drainAllFrames(sends) {
 					if envelopeMessageName(t, frame.Payload) == "Output" {
 						mustApplyOutput(t, client, frame)
