@@ -264,7 +264,7 @@ than `KillResult` and `CommandResult`.
 | Unacknowledged Output bytes | 2 MiB (`MaxOutputWindowBytes`); one frame always allowed when none is in flight | daemon |
 | Broker stream window | 4 MiB per stream and direction (`brokerwire.StreamWindowBytes`), returned by `StreamWindowUpdate` | `adapters/brokerwire`, enforced in `adapters/brokeripc` |
 | QUIC unauthenticated peers | 4 connections, 3 s auth deadline, one bidirectional stream each; extra/unidirectional streams rejected | `adapters/quic` |
-| QUIC bootstrap | 32-byte token + 16-byte nonce (base64), ≤4 KiB readiness (schema v1, host-independent port, SHA-256 pin, ≤15 s expiry), one bounded (512 B) auth record, atomic one-time consumption, token erasure on close | `adapters/quic` bootstrap, `app/_broker-mux-quic-bootstrap` + `_broker-mux-quic-proxy` |
+| QUIC bootstrap | 32-byte token + 16-byte nonce (base64), ≤4 KiB readiness (schema v1, host-independent port, optional SSH server address, SHA-256 pin, ≤15 s expiry), one bounded (512 B) auth record, atomic one-time consumption, token erasure on close | `adapters/quic` bootstrap, `app/_broker-mux-quic-bootstrap` + `_broker-mux-quic-proxy` |
 | Handshake, dial → first committed publication | 15 s, single absolute deadline propagated unchanged, never reset | both ends |
 | Command result | 10 s per request | `daemon/command_tracker.go` |
 | `RemotePreview` viewport | 256×128 cells, 1 MiB | `protocol/preview.go` |
@@ -289,8 +289,9 @@ no 0-RTT); a host added with `vev host add --transport ssh` uses SSH stdio inste
 For the QUIC route the broker starts one short-lived `_broker-mux-quic-bootstrap --production` over SSH
 which spawns a detached `_broker-mux-quic-proxy` (ephemeral listener +
 certificate, 32-byte token, ≤4 KiB readiness with host-independent
-port/pin/expiry), prints the single readiness line, and exits. The
-broker resolves the SSH target host, composes `host:port`, pins the
+port/pin/expiry), prints the single readiness line, with the server IP from
+`SSH_CONNECTION` when usable, and exits. The
+broker dials that IP first and otherwise resolves the SSH target host, pins the
 certificate, and sends one bounded auth record before any preamble.
 The token is consumed atomically on first use; concurrent, replayed,
 or expired auth fails closed without private daemonmux access, and the proxy exits

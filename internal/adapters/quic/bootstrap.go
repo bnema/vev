@@ -188,9 +188,10 @@ func EncodeReadiness(readiness Readiness) ([]byte, error) {
 
 // ParseReadiness parses and validates one readiness line: schema
 // version, size, JSON shape, token/nonce/port/fingerprint presence,
-// and expiry. An unusable SSHAddress is cleared, never rejected. The remote server is authoritative for expiry during auth;
-// client-side parsing rejects only implausibly long-lived credentials and
-// allows bounded host-clock skew. Secret values never appear in the error.
+// and expiry. An unusable SSHAddress is cleared, never rejected. The remote
+// server is authoritative for expiry during auth; client-side parsing rejects
+// only implausibly long-lived credentials and allows bounded host-clock skew.
+// Secret values never appear in the error.
 func ParseReadiness(line []byte) (Readiness, error) {
 	line = bytes.TrimSpace(line)
 	if len(line) == 0 || len(line) > bootstrapMaxReadiness {

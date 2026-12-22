@@ -195,25 +195,64 @@ func dialBrokerRoute(ctx context.Context, route brokerconfig.Route, target ports
 		// the absence of this event, not by timing.
 		log.Info("broker_remote_dial", "endpoint", target.Fence.Registration.Endpoint, "route", string(route.Kind()))
 	}
+	transport, stage, err := dialBrokerRouteCarriage(ctx, route, target, log)
+	// A dial the caller abandoned is not a failure; an expired deadline is.
+	if err != nil && !target.Fence.Local && log != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		logBrokerRemoteDialFailure(log, route, target, stage, err)
+	}
+	return transport, err
+}
+
+// brokerDialStage names the step of a route dial that failed.
+type brokerDialStage string
+
+const (
+	// brokerDialStageBootstrap covers everything before the QUIC dial.
+	brokerDialStageBootstrap brokerDialStage = "bootstrap"
+	// brokerDialStageQUIC covers the peer address and the authenticated dial.
+	brokerDialStageQUIC brokerDialStage = "quic_dial"
+)
+
+// logBrokerRemoteDialFailure records one failed remote dial. Dial errors carry
+// neither bootstrap secrets nor ssh stderr.
+func logBrokerRemoteDialFailure(log *slog.Logger, route brokerconfig.Route, target ports.BrokerDialTarget, stage brokerDialStage, err error) {
+	attrs := []any{"endpoint", target.Fence.Registration.Endpoint, "route", string(route.Kind()), "stage", string(stage)}
+	var dialErr *quic.DialError
+	if errors.As(err, &dialErr) && len(dialErr.Attempts) > 0 {
+		addresses := make([]string, 0, len(dialErr.Attempts))
+		for _, attempt := range dialErr.Attempts {
+			addresses = append(addresses, attempt.Addr)
+		}
+		attrs = append(attrs, "addresses", addresses)
+	}
+	log.Warn("broker_remote_dial_failed", append(attrs, "error", err.Error())...)
+}
+
+// dialBrokerRouteCarriage selects the transport for one route and reports the
+// stage it reached.
+func dialBrokerRouteCarriage(ctx context.Context, route brokerconfig.Route, target ports.BrokerDialTarget, log *slog.Logger) (daemonmux.RawFramedTransport, brokerDialStage, error) {
 	switch route.Kind() {
 	case brokerconfig.RouteUnix:
 		if target.Fence.Local {
 			// The broker-owned local fence is the machine daemon this process may
 			// start; it goes through the shared daemon start so the authorization
 			// reaches the election. Every other Unix carriage is only dialed.
-			return dialBrokerLocalDaemon(ctx, route.Path(), target)
+			transport, err := dialBrokerLocalDaemon(ctx, route.Path(), target)
+			return transport, brokerDialStageBootstrap, err
 		}
-		return ipc.DialMuxContext(ctx, route.Path())
+		transport, err := ipc.DialMuxContext(ctx, route.Path())
+		return transport, brokerDialStageBootstrap, err
 	case brokerconfig.RouteSSHStdio:
 		spec, err := sshMuxCommandSpec(route, target.StartMode)
 		if err != nil {
-			return nil, err
+			return nil, brokerDialStageBootstrap, err
 		}
-		return sshstdio.DialMuxContext(ctx, spec, log)
+		transport, err := sshstdio.DialMuxContext(ctx, spec, log)
+		return transport, brokerDialStageBootstrap, err
 	case brokerconfig.RouteSSHQUIC:
 		return dialBrokerQUICRoute(ctx, route, target.StartMode, log)
 	default:
-		return nil, fmt.Errorf("broker mux: unsupported route kind %q", route.Kind())
+		return nil, brokerDialStageBootstrap, fmt.Errorf("broker mux: unsupported route kind %q", route.Kind())
 	}
 }
 
@@ -284,10 +323,10 @@ func sshTrustOptions(route brokerconfig.Route) []string {
 // within the bound and can never pin pool setup. The captured stderr sink is
 // read only after that kill and reap, and the sink is itself synchronized, so
 // the os/exec copy goroutine can never race the diagnostic.
-func dialBrokerQUICRoute(ctx context.Context, route brokerconfig.Route, mode ports.BrokerDaemonStartMode, log *slog.Logger) (wire.BoundedTransport, error) {
+func dialBrokerQUICRoute(ctx context.Context, route brokerconfig.Route, mode ports.BrokerDaemonStartMode, log *slog.Logger) (wire.BoundedTransport, brokerDialStage, error) {
 	spec, err := sshMuxCommandSpec(route, mode)
 	if err != nil {
-		return nil, err
+		return nil, brokerDialStageBootstrap, err
 	}
 	stderr := sshstdio.NewDiagnosticSink(0)
 	cmd := exec.CommandContext(ctx, spec.Path, spec.Args...)
@@ -298,11 +337,11 @@ func dialBrokerQUICRoute(ctx context.Context, route brokerconfig.Route, mode por
 	cmd.WaitDelay = brokerMuxWaitDelay
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, brokerQUICUnavailable("bootstrap stdout", err)
+		return nil, brokerDialStageBootstrap, brokerQUICUnavailable("bootstrap stdout", err)
 	}
 	if err := cmd.Start(); err != nil {
 		_ = stdout.Close()
-		return nil, brokerQUICUnavailable("start bootstrap", err)
+		return nil, brokerDialStageBootstrap, brokerQUICUnavailable("start bootstrap", err)
 	}
 	// reapBootstrap kills the local bootstrap and starts a bounded join, exactly
 	// once. Every error path reaps before it reads the captured stderr sink; the
@@ -331,7 +370,7 @@ func dialBrokerQUICRoute(ctx context.Context, route brokerconfig.Route, mode por
 	if err != nil {
 		reapBootstrap()
 		logBrokerBootstrapStderr(log, stderr)
-		return nil, brokerQUICUnavailable("read bootstrap readiness", classifyBootstrapFailure(stderr, err))
+		return nil, brokerDialStageBootstrap, brokerQUICUnavailable("read bootstrap readiness", classifyBootstrapFailure(stderr, err))
 	}
 	// The bootstrap channel served its purpose: the detached remote proxy owns
 	// the carriage lifetime. Reap the short-lived local child without killing
@@ -340,26 +379,27 @@ func dialBrokerQUICRoute(ctx context.Context, route brokerconfig.Route, mode por
 	if waitErr := cmd.Wait(); waitErr != nil && !errors.Is(waitErr, exec.ErrWaitDelay) {
 		reaped = true
 		logBrokerBootstrapStderr(log, stderr)
-		return nil, brokerQUICUnavailable("reap bootstrap", classifyBootstrapFailure(stderr, waitErr))
+		return nil, brokerDialStageBootstrap, brokerQUICUnavailable("reap bootstrap", classifyBootstrapFailure(stderr, waitErr))
 	}
 	reaped = true
 
-	// Compose the dial address from the configured ssh target host plus the
-	// host-independent readiness port: a remote loopback address is never
-	// dialed. The one-time token and nonce travel only inside the encrypted
-	// stream after the pinned handshake.
+	// The fallback address is the configured ssh target host plus the
+	// host-independent readiness port. The dial tries the readiness SSH address
+	// before it, never a remote loopback address. The one-time token and nonce
+	// travel only inside the encrypted stream after the pinned handshake.
 	addr, err := brokerQUICPeerAddr(route.Target(), readiness.Port)
 	if err != nil {
-		return nil, brokerQUICUnavailable("resolve QUIC peer", err)
+		return nil, brokerDialStageQUIC, brokerQUICUnavailable("resolve QUIC peer", err)
 	}
 	transport, err := quic.DialMuxContext(ctx, addr, readiness, quic.Config{}, brokerMuxQUICDialTimeout)
 	if err != nil {
-		return nil, brokerQUICUnavailable("dial bootstrap QUIC", err)
+		return nil, brokerDialStageQUIC, brokerQUICUnavailable("dial bootstrap QUIC", err)
 	}
-	return transport, nil
+	return transport, brokerDialStageQUIC, nil
 }
 
-// brokerQUICPeerAddr composes the dial address from the ssh target host and the
+// brokerQUICPeerAddr composes the fallback dial address, used when the
+// readiness SSH address is absent or fails, from the ssh target host and the
 // bootstrap-published port, stripping a user prefix, an explicit port, and
 // bracketed IPv6 literals to the bare host.
 func brokerQUICPeerAddr(target string, port int) (string, error) {
@@ -469,7 +509,8 @@ func runBrokerMuxStdioCommand(ctx context.Context, options brokerMuxOptions) err
 // runBrokerMuxQUICBootstrapCommand starts one detached `_broker-mux-quic-proxy`,
 // forwards its single readiness line on this process' stdout, and exits. The
 // proxy owns the carriage lifetime in its own session and survives this short-
-// lived bootstrap, exactly like the ordinary QUIC bootstrap.
+// lived bootstrap, exactly like the ordinary QUIC bootstrap. Running directly
+// under sshd, it adds the server address of the SSH connection to the line.
 func runBrokerMuxQUICBootstrapCommand(ctx context.Context, options brokerMuxOptions) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -516,6 +557,7 @@ func runBrokerMuxQUICBootstrapCommand(ctx context.Context, options brokerMuxOpti
 		_ = cmd.Wait()
 		return fmt.Errorf("broker mux bootstrap readiness: %w", err)
 	}
+	readiness.SSHAddress = sshServerAddress(os.Getenv("SSH_CONNECTION"))
 	line, err := quic.EncodeReadiness(readiness)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -530,6 +572,16 @@ func runBrokerMuxQUICBootstrapCommand(ctx context.Context, options brokerMuxOpti
 	// Release the detached proxy: it is in its own session and outlives this
 	// bootstrap. Reaping it here would block until the carriage ends.
 	return cmd.Process.Release()
+}
+
+// sshServerAddress returns the usable server IP of an SSH_CONNECTION value
+// ("client_ip client_port server_ip server_port"), or "".
+func sshServerAddress(connection string) string {
+	fields := strings.Fields(connection)
+	if len(fields) != 4 {
+		return ""
+	}
+	return quic.NormalizeSSHAddress(fields[2])
 }
 
 // runBrokerMuxQUICProxyCommand mints one ephemeral QUIC server, admits exactly

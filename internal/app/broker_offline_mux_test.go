@@ -6,9 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -128,6 +131,8 @@ func newMuxTestEnv(t *testing.T) *muxTestEnv {
 	recordDir := filepath.Join(shortTempDir(t, "vevm"), "r")
 	require.NoError(t, os.MkdirAll(recordDir, 0o700))
 	t.Setenv(brokerHelperEnv, "1")
+	// A developer's own SSH session must not steer the helpers' dial address.
+	t.Setenv("SSH_CONNECTION", "")
 	t.Setenv(brokerHelperRecordDirEnv, recordDir)
 	env := &muxTestEnv{t: t, recordDir: recordDir}
 	t.Cleanup(env.cleanup)
@@ -466,31 +471,135 @@ func TestBrokerServeSSHQUICRouteRoundTrip(t *testing.T) {
 	stop()
 }
 
-// TestBrokerMuxQUICRejectsBadPinWithoutLeakingSecret proves the pinned dial
-// fails closed on a wrong certificate pin and that the one-time credential
-// never appears in the returned error.
-func TestBrokerMuxQUICRejectsBadPinWithoutLeakingSecret(t *testing.T) {
-	emptyProductionBrokerLayout(t, "")
-	installFakeSSH(t, fakeSSHEmitReadiness)
-
+// TestBrokerMuxRemoteDialFailureIsLogged proves a failed remote dial, such as a
+// wrong certificate pin, fails closed and is logged once with its stage, and
+// that the one-time credential reaches neither the error nor the log.
+// real I/O: real subprocesses and QUIC UDP sockets.
+func TestBrokerMuxRemoteDialFailureIsLogged(t *testing.T) {
 	server, readiness, err := quic.NewServer()
 	require.NoError(t, err)
 	defer func() { _ = server.Close() }()
 	// Flip the pin: the TLS handshake must fail before any token is accepted.
 	tampered := readiness
 	tampered.Fingerprint = strings.Repeat("00", 32)
-	t.Setenv(fakeSSHReadyEnv, string(mustJSON(t, tampered)))
+	badPin := string(mustJSON(t, tampered))
 
-	route, target := loadTestRouteTarget(t, map[string]any{
-		"kind":   "ssh-quic",
-		"target": "127.0.0.1",
-		"argv":   []any{"vev", ports.BrokerMuxQUICBootstrapCommand, "--production"},
-	})
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	live := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.Background(), 3*time.Second)
+	}
+	tests := []struct {
+		name      string
+		line      string
+		context   func() (context.Context, context.CancelFunc)
+		stage     string // empty: nothing is logged
+		addresses []string
+	}{
+		{name: "bootstrap", line: "not readiness", context: live, stage: "bootstrap"},
+		{
+			name: "bad pin", line: badPin, context: live, stage: "quic_dial",
+			addresses: []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(readiness.Port))},
+		},
+		{
+			name: "expired deadline", line: badPin, stage: "bootstrap",
+			context: func() (context.Context, context.CancelFunc) {
+				return context.WithDeadline(context.Background(), time.Unix(0, 0))
+			},
+		},
+		{
+			name: "cancelled caller", line: badPin,
+			context: func() (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				return ctx, cancel
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			emptyProductionBrokerLayout(t, "")
+			installFakeSSH(t, fakeSSHEmitReadiness)
+			t.Setenv(fakeSSHReadyEnv, test.line)
+			route, target := loadTestRouteTarget(t, map[string]any{
+				"kind":   "ssh-quic",
+				"target": "127.0.0.1",
+				"argv":   []any{"vev", ports.BrokerMuxQUICBootstrapCommand, "--production"},
+			})
+			var logs bytes.Buffer
+			ctx, cancel := test.context()
+			defer cancel()
+
+			_, err := dialBrokerRoute(ctx, route, target, slog.New(slog.NewJSONHandler(&logs, nil)))
+			require.Error(t, err)
+			requireBrokerErrorHasNoReadiness(t, err, readiness)
+			require.Equal(t, 1, bytes.Count(logs.Bytes(), []byte(`"msg":"broker_remote_dial"`)))
+
+			var failures []map[string]any
+			for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
+				var record map[string]any
+				require.NoError(t, json.Unmarshal(line, &record))
+				if record["msg"] == "broker_remote_dial_failed" {
+					failures = append(failures, record)
+				}
+			}
+			if test.stage == "" {
+				require.Empty(t, failures)
+				return
+			}
+			require.Len(t, failures, 1)
+			record := failures[0]
+			require.Equal(t, "WARN", record["level"])
+			require.Equal(t, string(target.Fence.Registration.Endpoint), record["endpoint"])
+			require.Equal(t, "ssh-quic", record["route"])
+			require.Equal(t, test.stage, record["stage"])
+			require.Equal(t, err.Error(), record["error"])
+			var addresses []string
+			if listed, ok := record["addresses"].([]any); ok {
+				for _, address := range listed {
+					addresses = append(addresses, fmt.Sprint(address))
+				}
+			}
+			require.Equal(t, test.addresses, addresses)
+			require.NotContains(t, logs.String(), readiness.Token)
+			require.NotContains(t, logs.String(), readiness.Nonce)
+		})
+	}
+}
+
+func TestSSHServerAddress(t *testing.T) {
+	tests := []struct {
+		name       string
+		connection string
+		want       string
+	}{
+		{name: "IPv4", connection: "203.0.113.5 51000 203.0.113.7 22", want: "203.0.113.7"},
+		{name: "IPv6", connection: "2001:db8::5 51000 2001:db8::7 22", want: "2001:db8::7"},
+		{name: "loopback", connection: "127.0.0.1 51000 127.0.0.1 22"},
+		{name: "empty"},
+		{name: "too few fields", connection: "203.0.113.5 51000 203.0.113.7"},
+		{name: "too many fields", connection: "203.0.113.5 51000 203.0.113.7 22 extra"},
+		{name: "garbage", connection: "not an ssh connection"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			require.Equal(t, test.want, sshServerAddress(test.connection))
+		})
+	}
+}
+
+// TestBrokerMuxQUICBootstrapReportsSSHAddress runs the real bootstrap helper
+// and reads the readiness line it prints.
+// real I/O: real subprocesses and QUIC UDP sockets.
+func TestBrokerMuxQUICBootstrapReportsSSHAddress(t *testing.T) {
+	newMuxTestEnv(t)
+	t.Setenv("SSH_CONNECTION", "203.0.113.5 51000 203.0.113.7 22")
+	ctx, cancel := context.WithTimeout(context.Background(), brokerTestWait)
 	defer cancel()
-	_, err = dialBrokerRoute(ctx, route, target, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	require.Error(t, err)
-	requireBrokerErrorHasNoReadiness(t, err, readiness)
+
+	line, err := exec.CommandContext(ctx, os.Args[0], ports.BrokerMuxQUICBootstrapCommand, "--production").Output()
+	require.NoError(t, err)
+	readiness, err := quic.ParseReadiness(line)
+	require.NoError(t, err)
+	require.Equal(t, "203.0.113.7", readiness.SSHAddress)
 }
 
 // TestBrokerMuxQUICRejectsExpiredReadiness proves client-side parsing refuses
