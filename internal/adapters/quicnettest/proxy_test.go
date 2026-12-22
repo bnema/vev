@@ -338,10 +338,12 @@ func TestProxyReorderingDeliversOutOfOrder(t *testing.T) {
 		t.Fatalf("second due %s is not before first due %s", second.Due, first.Due)
 	}
 
-	clock.Advance(5 * time.Millisecond)
+	// The second packet is due at once. Its event precedes its scheduling, so
+	// receive it before the clock makes the first one due too.
 	if got := string(awaitPacket(t, serverPackets).payload); got != "second" {
 		t.Fatalf("first server receipt = %q, want %q", got, "second")
 	}
+	clock.Advance(5 * time.Millisecond)
 	if got := string(awaitPacket(t, serverPackets).payload); got != "first" {
 		t.Fatalf("second server receipt = %q, want %q", got, "first")
 	}
