@@ -454,6 +454,7 @@ func TestProxyQueueCapacityBoundsInFlightPackets(t *testing.T) {
 		ServerAddr:    serverAddr,
 		Seed:          11,
 		QueueCapacity: 2,
+		MaxPacketSize: 64,
 		ToServer:      LinkConfig{BaseLatency: time.Second},
 	})
 	client := newUDPClient(t)
@@ -463,6 +464,12 @@ func TestProxyQueueCapacityBoundsInFlightPackets(t *testing.T) {
 		if event.Decision.Drop {
 			t.Fatalf("unexpected impairment drop: %+v", event.Decision)
 		}
+	}
+	// A packet's event precedes its scheduling. The proxy reads one packet at a
+	// time, so the event of a refused oversize packet proves the tenth is counted.
+	send(t, client, proxy.Addr(), make([]byte, 65))
+	if event := awaitEvent(t, events); !event.Decision.Oversize {
+		t.Fatalf("barrier decision = %+v, want an oversize drop", event.Decision)
 	}
 	stats := proxy.Stats()
 	if stats.ToServer.OverflowDrops != 8 {
