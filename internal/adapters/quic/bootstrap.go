@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -45,8 +46,9 @@ const (
 // Readiness is the ≤4 KiB JSON record the bootstrap server prints on
 // stdout. The client parses exactly one line: schema version, port,
 // token, nonce, fingerprint, and expiry bind the QUIC dial that
-// follows. The port is host-independent: the client composes it with
-// the SSH target host, never trusting a remote loopback address. The
+// follows. The port is host-independent. SSHAddress is an optional hint
+// naming the server IP the SSH connection reached: the client dials it
+// first, then the SSH target host, and never a remote loopback address. The
 // token travels base64; no secret beyond it leaves the SSH channel,
 // and the token is consumed atomically on first use.
 type Readiness struct {
@@ -56,6 +58,24 @@ type Readiness struct {
 	Nonce       string `json:"nonce"`
 	Fingerprint string `json:"fingerprint"`
 	ExpiresAt   int64  `json:"expires_at"`
+	SSHAddress  string `json:"ssh_address,omitempty"`
+}
+
+// NormalizeSSHAddress returns the canonical form of an SSHAddress hint, with
+// IPv4-mapped IPv6 unmapped, or "" when raw is not a dialable IP literal:
+// zoned, loopback, unspecified, multicast, link-local, and IPv4 broadcast
+// addresses are refused. Private, CGNAT, and ULA addresses are accepted.
+func NormalizeSSHAddress(raw string) string {
+	ip, err := netip.ParseAddr(raw)
+	if err != nil || ip.Zone() != "" {
+		return ""
+	}
+	ip = ip.Unmap()
+	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() ||
+		ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		return ""
+	}
+	return ip.String()
 }
 
 var (
@@ -88,8 +108,9 @@ type Server struct {
 
 // NewServer mints an ephemeral certificate, binds a wildcard QUIC
 // listener, and returns the server plus its readiness record. The
-// caller prints exactly one readiness line on stdout. Only the port
-// is published: the client resolves the SSH target host itself.
+// caller prints exactly one readiness line on stdout. Of the address, only
+// the port is filled in: SSHAddress is left to the caller, which knows the
+// SSH connection.
 //
 // The production bootstrap listener is intentionally reachable from
 // the remote SSH peer, not only over a local tunnel: it binds the
@@ -167,7 +188,7 @@ func EncodeReadiness(readiness Readiness) ([]byte, error) {
 
 // ParseReadiness parses and validates one readiness line: schema
 // version, size, JSON shape, token/nonce/port/fingerprint presence,
-// and expiry. The remote server is authoritative for expiry during auth;
+// and expiry. An unusable SSHAddress is cleared, never rejected. The remote server is authoritative for expiry during auth;
 // client-side parsing rejects only implausibly long-lived credentials and
 // allows bounded host-clock skew. Secret values never appear in the error.
 func ParseReadiness(line []byte) (Readiness, error) {
@@ -205,6 +226,7 @@ func ParseReadiness(line []byte) (Readiness, error) {
 	if !expires.After(now.Add(-bootstrapClockSkew)) || expires.After(now.Add(bootstrapExpiry+bootstrapClockSkew)) {
 		return Readiness{}, errBootstrapExpired
 	}
+	readiness.SSHAddress = NormalizeSSHAddress(readiness.SSHAddress)
 	return readiness, nil
 }
 
@@ -357,12 +379,12 @@ func (s *Server) Close() error {
 // Addr returns the bound address for the readiness record.
 func (s *Server) Addr() string { return s.listener.Addr() }
 
-// Dial dials a bootstrap server: pin the fingerprint, connect QUIC to
-// the caller-resolved address, and send the single auth record. The
-// address is composed by the caller from the SSH target host plus the
-// readiness port: the readiness record never carries a dialable
-// address. The token travels only inside the encrypted stream after
-// the pinned handshake.
+// Dial dials a bootstrap server: pin the fingerprint, connect QUIC, and
+// send the single auth record. A usable readiness.SSHAddress is tried first
+// with readiness.Port; otherwise, or if it fails, addr (composed by the
+// caller from the SSH target host and that port) is resolved and dialed. The
+// token travels only inside the encrypted stream after the pinned
+// handshake, so a failed address never receives it.
 func Dial(ctx context.Context, addr string, readiness Readiness, config Config, timeout time.Duration, opts ...Option) (wire.Transport, error) {
 	if addr == "" {
 		return nil, errBootstrapMalformed
@@ -381,7 +403,7 @@ func Dial(ctx context.Context, addr string, readiness Readiness, config Config, 
 	if err != nil || len(fingerprint) != sha256.Size {
 		return nil, errBootstrapMalformed
 	}
-	dialer := DialConfig(addr, "vev-bootstrap", fingerprint, config, timeout, opts...)
+	dialer := bootstrapDialer(addr, readiness, fingerprint, config, timeout, opts...)
 	transport, err := dialer.Dial(ctx)
 	if err != nil {
 		return nil, err
@@ -400,6 +422,17 @@ func Dial(ctx context.Context, addr string, readiness Readiness, config Config, 
 		return nil, err
 	}
 	return transport, nil
+}
+
+// bootstrapDialer configures the pinned dial for one readiness record. The
+// hint is normalised here too: callers may build a Readiness themselves.
+func bootstrapDialer(addr string, readiness Readiness, fingerprint []byte, config Config, timeout time.Duration, opts ...Option) Dialer {
+	dialer := DialConfig(addr, "vev-bootstrap", fingerprint, config, timeout, opts...)
+	ip, err := netip.ParseAddr(NormalizeSSHAddress(readiness.SSHAddress))
+	if err == nil && readiness.Port > 0 && readiness.Port <= 65535 {
+		dialer.preferred = netip.AddrPortFrom(ip, uint16(readiness.Port))
+	}
+	return dialer
 }
 
 // sendAuthRecord sends the framed auth record within ctx. On timeout it

@@ -25,9 +25,9 @@
 // physical lifetime from then on.
 //
 // The one-time token and nonce stay in the caller-held Readiness record, never
-// in the dial address: the address is composed by the caller from the resolved
-// target host plus the readiness port, exactly like the existing bootstrap
-// dial. Authorization material is absent from addresses, logs, and errors.
+// in a dial address. Addresses are chosen exactly like the bootstrap dial: the
+// readiness SSH address first, then the caller's target host, each with the
+// readiness port. Authorization material is absent from addresses, logs, and errors.
 
 package quic
 
@@ -54,9 +54,10 @@ var ErrMuxCarriage = errors.New("quic: mux carriage is not a bounded transport")
 // a failed pin, refused record, or expired credential closes the carriage and
 // returns an error that carries no bootstrap secret.
 //
-// addr is composed by the caller from the resolved target host and the
-// readiness port. ctx (or timeout, whichever ends first) bounds resolution, the
-// pinned dial, and the auth exchange together; the daemonmux physical handshake
+// addr is composed by the caller from the target host and the readiness port;
+// a usable readiness.SSHAddress is tried before it (see Dial). ctx (or timeout,
+// whichever ends first) bounds every dial attempt, resolution, and the auth
+// exchange together; the daemonmux physical handshake
 // that follows shares the caller's setup context through
 // EndpointConnector.Connect, so one setup deadline covers bootstrap, dial,
 // auth, and mux handshake.

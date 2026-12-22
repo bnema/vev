@@ -193,7 +193,9 @@ func TestMuxDialRejectsBadPinWithoutConsumingTheCredential(t *testing.T) {
 	wrong := readiness
 	wrong.Fingerprint = hex.EncodeToString(make([]byte, sha256.Size))
 	carriage, err := DialMuxContext(ctx, dialTestAddr(t, readiness), wrong, Config{}, 5*time.Second)
-	require.Error(t, err)
+	var dialErr *DialError
+	require.ErrorAs(t, err, &dialErr)
+	require.Len(t, dialErr.Attempts, 1)
 	require.Nil(t, carriage)
 	require.NotContains(t, err.Error(), readiness.Token)
 	require.NotContains(t, err.Error(), readiness.Nonce)

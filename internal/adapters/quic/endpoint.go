@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,6 +37,8 @@ type Dialer struct {
 	// default resolver. Multi-address fallback is asserted through it without
 	// depending on real DNS answers or black-holed routes.
 	resolve func(ctx context.Context, addr string) ([]*net.UDPAddr, error)
+	// preferred, when valid, is dialed before addr is resolved.
+	preferred netip.AddrPort
 }
 
 var _ wire.Dialer = (*Dialer)(nil)
@@ -45,6 +48,71 @@ type Option func(*dialOptions)
 
 type dialOptions struct {
 	observer ports.SerializedRuntimeObserver
+}
+
+// preferredDialBudget caps the preferred-address attempt, so an unreachable
+// one (NAT, ProxyJump, ProxyCommand) leaves most of the deadline to the
+// resolved addresses.
+const preferredDialBudget = 3 * time.Second
+
+// DialAttempt is one address a failed dial tried. Addr is an IP and port, or
+// the configured host and port when resolving it failed.
+type DialAttempt struct {
+	Addr string
+	Err  error
+}
+
+// DialError reports a failed dial with every address tried, in order. It never
+// carries bootstrap secrets: it is built before authentication.
+type DialError struct {
+	Attempts []DialAttempt
+	// interrupted is the context error that ended the dial, if any.
+	interrupted error
+}
+
+// Bounds of the DialError message.
+const (
+	dialErrorMaxListed = 8
+	dialErrorMaxCause  = 200
+)
+
+func (e *DialError) Error() string {
+	var message strings.Builder
+	message.WriteString("quic: dial failed")
+	for i, attempt := range e.Attempts {
+		if i == dialErrorMaxListed {
+			fmt.Fprintf(&message, "; %d more", len(e.Attempts)-i)
+			break
+		}
+		separator := "; "
+		if i == 0 {
+			separator = ": "
+		}
+		fmt.Fprintf(&message, "%s%s: %s", separator, bounded(attempt.Addr), bounded(fmt.Sprint(attempt.Err)))
+	}
+	if len(e.Attempts) == 0 && e.interrupted != nil {
+		message.WriteString(": " + e.interrupted.Error())
+	}
+	return message.String()
+}
+
+// Unwrap exposes every cause, including the context error that ended the dial.
+func (e *DialError) Unwrap() []error {
+	causes := make([]error, 0, len(e.Attempts)+1)
+	for _, attempt := range e.Attempts {
+		causes = append(causes, attempt.Err)
+	}
+	if e.interrupted != nil {
+		causes = append(causes, e.interrupted)
+	}
+	return causes
+}
+
+func bounded(text string) string {
+	if len(text) <= dialErrorMaxCause {
+		return text
+	}
+	return strings.ToValidUTF8(text[:dialErrorMaxCause], "") + "..."
 }
 
 // DialConfig carries the dial parameters. Fingerprint is the exact
@@ -73,7 +141,8 @@ func DialConfig(addr, serverName string, fingerprint []byte, config Config, time
 }
 
 // Dial connects, rejects 0-RTT resumption, and opens exactly one
-// bidirectional stream. The stream liveness probe makes the stream visible
+// bidirectional stream. Addresses that cannot be reached or verified yield a
+// *DialError. The stream liveness probe makes the stream visible
 // to the peer's AcceptStream; the dialer does not pay a startup grace window
 // after it. Extra or unidirectional streams fail closed: quic-go's role
 // limits refuse them before the handshake and the transport's lifetime guard
@@ -95,18 +164,34 @@ func (d Dialer) Dial(ctx context.Context) (wire.Transport, error) {
 	defer cancel()
 	tlsConf := clientTLSConfig(d.serverName, d.fingerprint)
 
-	addrs, err := d.resolveAddrs(ctx)
-	if err != nil {
-		return nil, err
+	var attempts []DialAttempt
+	fail := func() (wire.Transport, error) {
+		return nil, &DialError{Attempts: attempts, interrupted: ctx.Err()}
 	}
 
-	var lastErr error
+	// The preferred address needs no name resolution, so it goes first and
+	// alone; the configured name is resolved only if it is absent or fails.
+	if d.preferred.IsValid() {
+		addr := net.UDPAddrFromAddrPort(d.preferred)
+		transport, err := d.attempt(ctx, addr, tlsConf, preferredDialBudget)
+		if err == nil {
+			return transport, nil
+		}
+		attempts = append(attempts, DialAttempt{Addr: addr.String(), Err: err})
+		if ctx.Err() != nil {
+			return fail()
+		}
+	}
+
+	addrs, err := d.resolveAddrs(ctx)
+	if err != nil {
+		attempts = append(attempts, DialAttempt{Addr: d.addr, Err: err})
+		return fail()
+	}
+
 	for i, addr := range addrs {
-		if err := ctx.Err(); err != nil {
-			if lastErr != nil {
-				return nil, lastErr
-			}
-			return nil, err
+		if ctx.Err() != nil {
+			break
 		}
 		// Split the shared deadline across the remaining candidates so a
 		// black-holed address cannot starve the rest of the resolved set.
@@ -118,24 +203,29 @@ func (d Dialer) Dial(ctx context.Context) (wire.Transport, error) {
 				}
 			}
 		}
-		conn, packetConn, err := d.dialCandidate(ctx, addr, tlsConf, budget)
-		if err != nil {
-			lastErr = err
-			continue
+		transport, err := d.attempt(ctx, addr, tlsConf, budget)
+		if err == nil {
+			return transport, nil
 		}
-		transport, err := d.finishDial(ctx, conn, packetConn)
-		if err != nil {
-			lastErr = err
-			_ = conn.CloseWithError(codeReset, "dial failed")
-			_ = packetConn.Close()
-			continue
-		}
-		return transport, nil
+		attempts = append(attempts, DialAttempt{Addr: addr.String(), Err: err})
 	}
-	if lastErr != nil {
-		return nil, lastErr
+	return fail()
+}
+
+// attempt establishes the whole transport to one address: connection within
+// budget, then the single stream and its probe. A failure releases everything.
+func (d Dialer) attempt(ctx context.Context, addr *net.UDPAddr, tlsConf *tls.Config, budget time.Duration) (wire.Transport, error) {
+	conn, packetConn, err := d.dialCandidate(ctx, addr, tlsConf, budget)
+	if err != nil {
+		return nil, err
 	}
-	return nil, ctx.Err()
+	transport, err := d.finishDial(ctx, conn, packetConn)
+	if err != nil {
+		_ = conn.CloseWithError(codeReset, "dial failed")
+		_ = packetConn.Close()
+		return nil, err
+	}
+	return transport, nil
 }
 
 // dialCandidate opens one QUIC connection to a single resolved address. A
