@@ -506,6 +506,14 @@ func TestBrokerMuxRemoteDialFailureIsLogged(t *testing.T) {
 			},
 		},
 		{
+			name: "cancelled by a deadline cause", line: badPin, stage: "bootstrap",
+			context: func() (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancelCause(context.Background())
+				cancel(fmt.Errorf("probe timed out: %w", context.DeadlineExceeded))
+				return ctx, func() {}
+			},
+		},
+		{
 			name: "cancelled caller", line: badPin,
 			context: func() (context.Context, context.CancelFunc) {
 				ctx, cancel := context.WithCancel(context.Background())

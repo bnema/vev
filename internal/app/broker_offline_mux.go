@@ -196,8 +196,10 @@ func dialBrokerRoute(ctx context.Context, route brokerconfig.Route, target ports
 		log.Info("broker_remote_dial", "endpoint", target.Fence.Registration.Endpoint, "route", string(route.Kind()))
 	}
 	transport, stage, err := dialBrokerRouteCarriage(ctx, route, target, log)
-	// A dial the caller abandoned is not a failure; an expired deadline is.
-	if err != nil && !target.Fence.Local && log != nil && !errors.Is(ctx.Err(), context.Canceled) {
+	// A dial the caller abandoned is not a failure; an expired deadline is, even
+	// when it is enforced by cancelling with a deadline cause (registry probes).
+	abandoned := errors.Is(ctx.Err(), context.Canceled) && !errors.Is(context.Cause(ctx), context.DeadlineExceeded)
+	if err != nil && !target.Fence.Local && log != nil && !abandoned {
 		logBrokerRemoteDialFailure(log, route, target, stage, err)
 	}
 	return transport, err
@@ -219,11 +221,7 @@ func logBrokerRemoteDialFailure(log *slog.Logger, route brokerconfig.Route, targ
 	attrs := []any{"endpoint", target.Fence.Registration.Endpoint, "route", string(route.Kind()), "stage", string(stage)}
 	var dialErr *quic.DialError
 	if errors.As(err, &dialErr) && len(dialErr.Attempts) > 0 {
-		addresses := make([]string, 0, len(dialErr.Attempts))
-		for _, attempt := range dialErr.Attempts {
-			addresses = append(addresses, attempt.Addr)
-		}
-		attrs = append(attrs, "addresses", addresses)
+		attrs = append(attrs, "addresses", dialErr.Addresses())
 	}
 	log.Warn("broker_remote_dial_failed", append(attrs, "error", err.Error())...)
 }

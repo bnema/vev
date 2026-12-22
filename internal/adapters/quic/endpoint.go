@@ -39,6 +39,8 @@ type Dialer struct {
 	resolve func(ctx context.Context, addr string) ([]*net.UDPAddr, error)
 	// preferred, when valid, is dialed before addr is resolved.
 	preferred netip.AddrPort
+	// preferredBudget caps the attempt at preferred.
+	preferredBudget time.Duration
 }
 
 var _ wire.Dialer = (*Dialer)(nil)
@@ -79,16 +81,16 @@ const (
 func (e *DialError) Error() string {
 	var message strings.Builder
 	message.WriteString("quic: dial failed")
-	for i, attempt := range e.Attempts {
-		if i == dialErrorMaxListed {
-			fmt.Fprintf(&message, "; %d more", len(e.Attempts)-i)
-			break
-		}
+	addresses := e.Addresses()
+	for i, address := range addresses {
 		separator := "; "
 		if i == 0 {
 			separator = ": "
 		}
-		fmt.Fprintf(&message, "%s%s: %s", separator, bounded(attempt.Addr), bounded(fmt.Sprint(attempt.Err)))
+		fmt.Fprintf(&message, "%s%s: %s", separator, address, bounded(fmt.Sprint(e.Attempts[i].Err)))
+	}
+	if more := len(e.Attempts) - len(addresses); more > 0 {
+		fmt.Fprintf(&message, "; %d more", more)
 	}
 	if len(e.Attempts) == 0 && e.interrupted != nil {
 		message.WriteString(": " + e.interrupted.Error())
@@ -96,11 +98,24 @@ func (e *DialError) Error() string {
 	return message.String()
 }
 
-// Unwrap exposes every cause, including the context error that ended the dial.
+// Addresses lists the tried addresses in order, bounded in number and length
+// like the error message.
+func (e *DialError) Addresses() []string {
+	addresses := make([]string, 0, min(len(e.Attempts), dialErrorMaxListed))
+	for _, attempt := range e.Attempts[:cap(addresses)] {
+		addresses = append(addresses, bounded(attempt.Addr))
+	}
+	return addresses
+}
+
+// Unwrap exposes the last attempt's error and the context error that ended the
+// dial. Earlier causes are deliberately hidden: an expired per-attempt budget
+// would otherwise make the whole dial match context.DeadlineExceeded, and be
+// reported as a timeout, when a later attempt failed for another reason.
 func (e *DialError) Unwrap() []error {
-	causes := make([]error, 0, len(e.Attempts)+1)
-	for _, attempt := range e.Attempts {
-		causes = append(causes, attempt.Err)
+	causes := make([]error, 0, 2)
+	if last := len(e.Attempts) - 1; last >= 0 {
+		causes = append(causes, e.Attempts[last].Err)
 	}
 	if e.interrupted != nil {
 		causes = append(causes, e.interrupted)
@@ -131,12 +146,13 @@ func DialConfig(addr, serverName string, fingerprint []byte, config Config, time
 		}
 	}
 	return Dialer{
-		addr:        addr,
-		serverName:  serverName,
-		fingerprint: append([]byte(nil), fingerprint...),
-		config:      clientQUICConfig(config),
-		timeout:     timeout,
-		observer:    options.observer,
+		addr:            addr,
+		serverName:      serverName,
+		fingerprint:     append([]byte(nil), fingerprint...),
+		config:          clientQUICConfig(config),
+		timeout:         timeout,
+		observer:        options.observer,
+		preferredBudget: preferredDialBudget,
 	}
 }
 
@@ -173,7 +189,7 @@ func (d Dialer) Dial(ctx context.Context) (wire.Transport, error) {
 	// alone; the configured name is resolved only if it is absent or fails.
 	if d.preferred.IsValid() {
 		addr := net.UDPAddrFromAddrPort(d.preferred)
-		transport, err := d.attempt(ctx, addr, tlsConf, preferredDialBudget)
+		transport, err := d.attempt(ctx, addr, tlsConf, d.preferredBudget)
 		if err == nil {
 			return transport, nil
 		}

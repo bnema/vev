@@ -173,19 +173,71 @@ func TestDialPreferredAddress(t *testing.T) {
 			}
 			require.Equal(t, test.attempts, tried)
 			var transportErr *quicgo.TransportError
-			require.ErrorAs(t, err, &transportErr)
+			require.ErrorAs(t, dialErr.Attempts[0].Err, &transportErr)
 			if test.resolveErr != nil {
 				require.ErrorIs(t, err, test.resolveErr)
+			} else {
+				require.ErrorAs(t, err, &transportErr)
 			}
 		})
 	}
 }
 
-func TestDialErrorIsBoundedAndKeepsContextCause(t *testing.T) {
-	err := &DialError{interrupted: context.Canceled}
+// The preferred address is a loopback UDP socket that is bound and never
+// answers, so only the preferred budget can end that attempt in time: quic-go's
+// handshake idle timeout (30s here) outlasts the whole 10s dial, and without the
+// cap nothing is left for the fallback. The 200ms budget keeps the test short
+// and leaves the fallback nearly the whole deadline on a loaded machine.
+// real I/O: opens real UDP sockets at the adapter edge.
+func TestDialPreferredAddressIsCapped(t *testing.T) {
+	good, fingerprint := dialTestListener(t)
+	silent, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = silent.Close() })
+
+	dialer := DialConfig(good.String(), "vev-bootstrap", fingerprint, Config{HandshakeIdleTimeout: 30 * time.Second}, 10*time.Second)
+	require.Equal(t, preferredDialBudget, dialer.preferredBudget)
+	dialer.preferred = netip.MustParseAddrPort(silent.LocalAddr().String())
+	dialer.preferredBudget = 200 * time.Millisecond
+
+	transport, err := dialer.Dial(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, transport.Close())
+}
+
+func TestDialErrorCauses(t *testing.T) {
+	dnsErr := &net.DNSError{Err: "no such host", Name: "alias"}
+	tests := []struct {
+		name        string
+		interrupted error
+	}{
+		{name: "expired attempt budget is hidden"},
+		{name: "interrupting context is kept", interrupted: context.Canceled},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := &DialError{
+				Attempts: []DialAttempt{
+					{Addr: "192.0.2.1:1", Err: context.DeadlineExceeded},
+					{Addr: "alias:1", Err: dnsErr},
+				},
+				interrupted: test.interrupted,
+			}
+			require.NotErrorIs(t, err, context.DeadlineExceeded)
+			require.ErrorIs(t, err, dnsErr)
+			require.Equal(t, test.interrupted != nil, errors.Is(err, context.Canceled))
+		})
+	}
+}
+
+func TestDialErrorIsBounded(t *testing.T) {
+	err := &DialError{}
 	for range 100 {
-		err.Attempts = append(err.Attempts, DialAttempt{Addr: "192.0.2.1:1", Err: errors.New(strings.Repeat("x", 10_000))})
+		err.Attempts = append(err.Attempts, DialAttempt{Addr: strings.Repeat("a", 10_000), Err: errors.New(strings.Repeat("x", 10_000))})
 	}
 	require.Less(t, len(err.Error()), 4<<10)
-	require.ErrorIs(t, err, context.Canceled)
+	require.Len(t, err.Addresses(), dialErrorMaxListed)
+	for _, address := range err.Addresses() {
+		require.LessOrEqual(t, len(address), dialErrorMaxCause+len("..."))
+	}
 }
