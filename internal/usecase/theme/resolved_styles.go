@@ -10,7 +10,7 @@ const neutralAccentBlend = 0.25
 // ResolvedTheme is the immutable, complete chrome style snapshot produced from
 // a terminal theme and typed accent policy.
 type ResolvedTheme struct {
-	Theme  Theme
+	Theme  TerminalColors
 	Accent Accent
 	Ramp   Ramp
 	Styles Styles
@@ -18,14 +18,14 @@ type ResolvedTheme struct {
 
 // Resolve is the single entry point for terminal-owned accent inference and
 // semantic chrome construction.
-func Resolve(t Theme, policy domain.ThemeAccent) ResolvedTheme {
+func Resolve(t TerminalColors, policy domain.ThemeAccent) ResolvedTheme {
 	accent := ResolveAccent(t, policy)
 	ramp := BuildRamp(t, accent)
 	styles := stylesFromRamp(t, accent, ramp)
 	return ResolvedTheme{Theme: t, Accent: accent, Ramp: ramp, Styles: styles}
 }
 
-func stylesFromRamp(t Theme, accent Accent, ramp Ramp) Styles {
+func stylesFromRamp(t TerminalColors, accent Accent, ramp Ramp) Styles {
 	if !accent.Known || accent.IndexedOnly || !usable(t) || !ramp.rgb {
 		styles := neutralStyles(t)
 		if accent.IndexedOnly {
@@ -68,7 +68,7 @@ func stylesFromRamp(t Theme, accent Accent, ramp Ramp) Styles {
 	return withMarkColors(withMRUStyles(withLegacyAliases(styles, t), ramp), t, true)
 }
 
-func overlaySecondaryText(t Theme) renderer.Style {
+func overlaySecondaryText(t TerminalColors) renderer.Style {
 	if !usable(t) {
 		return renderer.DefaultStyle()
 	}
@@ -126,7 +126,7 @@ func indexedForeground(style renderer.Style, slot uint8) renderer.Style {
 // It is used for palette-off, forced themes, incomplete defaults, and RGB-less
 // indexed fallbacks; it never uses a palette slot for chrome (mark colors
 // still read the palette).
-func neutralStyles(t Theme) Styles {
+func neutralStyles(t TerminalColors) Styles {
 	status := renderer.DefaultStyle()
 	accent := inverseStyle()
 	border := renderer.DefaultStyle()
@@ -185,7 +185,7 @@ func neutralStyles(t Theme) Styles {
 				background := Blend(t.Foreground, status.BackgroundRGB, amount)
 				foreground, ok := primaryText(t, background)
 				if !ok {
-					foreground, _ = primaryText(Theme{Foreground: renderer.RGB{R: 255, G: 255, B: 255}}, background)
+					foreground, _ = primaryText(TerminalColors{Foreground: renderer.RGB{R: 255, G: 255, B: 255}}, background)
 				}
 				styles.mruStyles[count-1][index] = rgbSurface(foreground, background)
 			}
@@ -206,21 +206,21 @@ func withMRUStyles(styles Styles, ramp Ramp) Styles {
 // neutralBorder is the existing non-accent structural border input for pane
 // chrome. It intentionally does not consume a resolved accent and is called
 // only while resolving an immutable style snapshot.
-func neutralBorder(t Theme) renderer.Style {
+func neutralBorder(t TerminalColors) renderer.Style {
 	if !usable(t) {
 		return renderer.DefaultStyle()
 	}
 	return foregroundStyle(Blend(t.Foreground, t.Background, 0.40))
 }
 
-func legacyMutedText(t Theme) renderer.Style {
+func legacyMutedText(t TerminalColors) renderer.Style {
 	if !usable(t) {
 		return renderer.DefaultStyle()
 	}
 	return foregroundStyle(Blend(t.Foreground, t.Background, 0.45))
 }
 
-func withLegacyAliases(styles Styles, t Theme) Styles {
+func withLegacyAliases(styles Styles, t TerminalColors) Styles {
 	styles.StatusBar = styles.SurfaceBar
 	styles.Accent = styles.SurfaceActive
 	styles.Border = styles.BorderMuted

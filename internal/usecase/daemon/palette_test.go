@@ -131,7 +131,7 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 	paletteColors := [16]renderer.RGB{}
 	paletteColors[2] = renderer.RGB{R: 10, G: 230, B: 120}
 	paletteColors[10] = paletteColors[2]
-	accentTheme := themeui.Theme{
+	accentTheme := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
 		HasFG: true, HasBG: true, Known: true, UsePalette: true,
 		Palette: paletteColors, PaletteKnown: 1<<2 | 1<<10,
@@ -150,7 +150,7 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 	forcedLight.Theme = domain.ThemeLight
 	tests := []struct {
 		name   string
-		raw    themeui.Theme
+		raw    themeui.TerminalColors
 		config domain.Config
 	}{
 		{name: "truecolor accent", raw: accentTheme, config: defaults},

@@ -14,7 +14,7 @@ import (
 func TestBarBackgroundConfigResolvesBarSurface(t *testing.T) {
 	paletteColors := [16]renderer.RGB{}
 	paletteColors[4] = renderer.RGB{R: 40, G: 90, B: 220}
-	raw := themeui.Theme{
+	raw := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
 		HasFG: true, HasBG: true, Known: true, UsePalette: true,
 		Palette: paletteColors, PaletteKnown: 1 << 4,

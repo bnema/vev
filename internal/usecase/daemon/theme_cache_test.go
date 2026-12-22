@@ -12,11 +12,11 @@ import (
 	themeui "bnema.dev/vev/internal/usecase/theme"
 )
 
-func cacheTheme() themeui.Theme {
+func cacheTheme() themeui.TerminalColors {
 	palette := [16]renderer.RGB{}
 	palette[2] = renderer.RGB{R: 30, G: 190, B: 150}
 	palette[10] = palette[2]
-	return themeui.Theme{
+	return themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
 		HasFG: true, HasBG: true, Known: true, UsePalette: true,
 		Palette: palette, PaletteKnown: 1<<2 | 1<<10,

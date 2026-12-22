@@ -51,11 +51,11 @@ func colorParams(out []byte) []string {
 	return found
 }
 
-func reducedTestTheme() themeui.Theme {
+func reducedTestTheme() themeui.TerminalColors {
 	palette := [16]renderer.RGB{}
 	palette[4] = renderer.RGB{R: 60, G: 120, B: 220}
 	palette[12] = palette[4]
-	return themeui.Theme{
+	return themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 230, G: 230, B: 230}, Background: renderer.RGB{R: 8, G: 9, B: 10},
 		HasFG: true, HasBG: true, Known: true, UsePalette: true, SchemeKnown: true,
 		Palette: palette, PaletteKnown: 1<<4 | 1<<12,

@@ -304,7 +304,7 @@ func TestDrawTopBarSnapshotStylesTabNameAndTitle(t *testing.T) {
 	const rowLen = 60
 
 	t.Run("truecolor theme bolds names, mutes titles, and the bell keeps the base background", func(t *testing.T) {
-		theme := themeui.Theme{
+		theme := themeui.TerminalColors{
 			Foreground: renderer.RGB{R: 200, G: 200, B: 200},
 			Background: renderer.RGB{R: 10, G: 20, B: 30},
 			HasFG:      true,
@@ -453,7 +453,7 @@ func TestStatusCompositionUsesTruecolorTheme(t *testing.T) {
 		win := testAttachmentTab(sess)
 		win.focusedPane().screen.Resize(12, 2)
 		win.size = domain.Size{Cols: 12, Rows: 2}
-		ac.setThemeForTest(themeui.Theme{
+		ac.setThemeForTest(themeui.TerminalColors{
 			Foreground: renderer.RGB{R: 220, G: 220, B: 220},
 			Background: renderer.RGB{R: 10, G: 20, B: 30},
 			HasFG:      true,
@@ -525,7 +525,7 @@ func TestApplyThemeForcedBuiltinThemePropagatesToChromeAndPanes(t *testing.T) {
 	tests := []struct {
 		name string
 		mode domain.ThemeMode
-		want themeui.Theme
+		want themeui.TerminalColors
 	}{
 		{name: "dark", mode: domain.ThemeDark, want: themeui.BuiltinDark},
 		{name: "light", mode: domain.ThemeLight, want: themeui.BuiltinLight},
@@ -559,7 +559,7 @@ func TestAttachClientAppliesForcedThemeBeforeMsgTheme(t *testing.T) {
 	tests := []struct {
 		name string
 		mode domain.ThemeMode
-		want themeui.Theme
+		want themeui.TerminalColors
 	}{
 		{name: "dark", mode: domain.ThemeDark, want: themeui.BuiltinDark},
 		{name: "light", mode: domain.ThemeLight, want: themeui.BuiltinLight},
@@ -1196,7 +1196,7 @@ func TestStatusBarShowsMRURanksWhileCtrlHeld(t *testing.T) {
 }
 
 func TestStatusBarCurrentSessionUsesAccentStyle(t *testing.T) {
-	theme := themeui.Theme{Foreground: renderer.RGB{R: 220, G: 220, B: 220}, Background: renderer.RGB{R: 10, G: 10, B: 10}, HasFG: true, HasBG: true, Known: true}
+	theme := themeui.TerminalColors{Foreground: renderer.RGB{R: 220, G: 220, B: 220}, Background: renderer.RGB{R: 10, G: 10, B: 10}, HasFG: true, HasBG: true, Known: true}
 	styles := themeui.NewStyles(theme)
 	row := make([]renderer.Cell, 16)
 
@@ -1243,7 +1243,7 @@ func TestStatusBarContextualRanksPreserveOriginalRanksAndSelectedAccent(t *testi
 }
 
 func TestStatusBarMRUGradientTruecolorAndPlainFallback(t *testing.T) {
-	theme := themeui.Theme{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+	theme := themeui.TerminalColors{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
 	theme.Palette[2] = renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}
 	theme.Palette[10] = theme.Palette[2]
 	theme.PaletteKnown = 1<<2 | 1<<10
@@ -1441,7 +1441,7 @@ func TestStatusBarCopyFeedbackBoundaryWidths(t *testing.T) {
 }
 
 func TestStatusBarsUseCompleteSemanticSurfaces(t *testing.T) {
-	theme := themeui.Theme{
+	theme := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8},
 		Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a},
 		HasFG:      true,

@@ -252,7 +252,7 @@ func TestCreateTabForAttachmentUsesRequestingAttachmentViewportAndTheme(t *testi
 		require.NoError(t, err)
 		require.NotSame(t, first, second)
 
-		requesterTheme := themeui.Theme{
+		requesterTheme := themeui.TerminalColors{
 			Foreground: themeui.BuiltinLight.Foreground,
 			Background: themeui.BuiltinLight.Background,
 			HasFG:      true,

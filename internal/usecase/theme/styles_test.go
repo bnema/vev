@@ -166,18 +166,18 @@ func TestMRUFade(t *testing.T) {
 		HasUnderlineColorRGB: true,
 		UnderlineColorRGB:    renderer.RGB{R: 1, G: 2, B: 3},
 	}
-	terminalTheme := Theme{HasBG: true, Background: renderer.RGB{R: 10, G: 20, B: 30}}
+	terminalTheme := TerminalColors{HasBG: true, Background: renderer.RGB{R: 10, G: 20, B: 30}}
 
 	tests := []struct {
 		name  string
 		base  renderer.Style
-		theme Theme
+		theme TerminalColors
 		i     int
 		count int
 		want  renderer.Style
 	}{
 		{name: "single entry is unchanged", base: base, theme: terminalTheme, count: 1, want: base},
-		{name: "missing theme background is unchanged", base: base, theme: Theme{}, i: 1, count: 3, want: base},
+		{name: "missing theme background is unchanged", base: base, theme: TerminalColors{}, i: 1, count: 3, want: base},
 		{name: "indexed base is unchanged", base: renderer.DefaultStyle(), theme: terminalTheme, i: 1, count: 3, want: renderer.DefaultStyle()},
 		{name: "newest entry starts unfaded", base: base, theme: terminalTheme, count: 3, want: base},
 		{
@@ -220,7 +220,7 @@ func TestThemePaletteColor(t *testing.T) {
 		3: {R: 0x11, G: 0x22, B: 0x33},
 		7: {R: 0xaa, G: 0xbb, B: 0xcc},
 	}
-	theme := Theme{
+	theme := TerminalColors{
 		UsePalette:   true,
 		Palette:      palette,
 		PaletteKnown: 1<<3 | 1<<7,
@@ -253,7 +253,7 @@ func TestThemePaletteColor(t *testing.T) {
 }
 
 func TestBuiltinThemesDoNotUsePalette(t *testing.T) {
-	for name, theme := range map[string]Theme{
+	for name, theme := range map[string]TerminalColors{
 		"dark":  BuiltinDark,
 		"light": BuiltinLight,
 	} {
@@ -266,6 +266,6 @@ func TestBuiltinThemesDoNotUsePalette(t *testing.T) {
 }
 
 func TestThemeIsComparable(t *testing.T) {
-	themes := map[Theme]bool{BuiltinDark: true}
+	themes := map[TerminalColors]bool{BuiltinDark: true}
 	require.True(t, themes[BuiltinDark])
 }

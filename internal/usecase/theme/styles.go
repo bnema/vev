@@ -104,7 +104,7 @@ func IndexedAgentDone() renderer.Style {
 // agentDoneStyle resolves the agent Done foreground: the terminal's own ANSI
 // green, or bright green when green lacks contrast against the bar, and
 // indexed green when the palette or the bar background is unknown.
-func agentDoneStyle(t Theme, bar renderer.Style) renderer.Style {
+func agentDoneStyle(t TerminalColors, bar renderer.Style) renderer.Style {
 	if !t.UsePalette || !bar.HasBackgroundRGB {
 		return IndexedAgentDone()
 	}
@@ -124,7 +124,7 @@ func agentDoneStyle(t Theme, bar renderer.Style) renderer.Style {
 
 // MRUFade fades an MRU style by position, reaching 60 percent of the terminal
 // background color at the oldest entry.
-func MRUFade(base renderer.Style, t Theme, i, count int) renderer.Style {
+func MRUFade(base renderer.Style, t TerminalColors, i, count int) renderer.Style {
 	if count <= 1 || !base.HasForegroundRGB || !base.HasBackgroundRGB || !t.HasBG {
 		return base
 	}
@@ -214,7 +214,7 @@ func (s Styles) WithTransparentBar() Styles {
 
 // NewStyles applies the default automatic policy. New callers that own a
 // policy should use Resolve and retain its complete immutable result.
-func NewStyles(t Theme) Styles {
+func NewStyles(t TerminalColors) Styles {
 	return Resolve(t, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
 }
 

@@ -257,7 +257,7 @@ func TestComposeCapturedFloatingFrameDoesNotMutateSourceAndDamagesTitle(t *testi
 		baseFrame: base,
 		floating:  floating,
 		content:   content,
-		theme:     themeui.Theme{},
+		theme:     themeui.TerminalColors{},
 	})
 	require.Equal(t, 'B', base.At(2, 2).Rune, "backdrop must only touch the composed destination")
 	frameGeometry := geometry.translate(content.X, content.Y)
@@ -274,7 +274,7 @@ func TestComposeCapturedFloatingFrameDoesNotMutateSourceAndDamagesTitle(t *testi
 		baseFrame: base,
 		floating:  floating,
 		content:   content,
-		theme:     themeui.Theme{},
+		theme:     themeui.TerminalColors{},
 		cache: composeCacheInput{
 			valid:                   true,
 			floatingGeneration:      1,
@@ -521,7 +521,7 @@ func TestComposeCapturedFloatingFrameGeometryChangesInvalidateCache(t *testing.T
 				baseFrame: base,
 				floating:  capturedFloatingRenderState{visible: true, pane: pane, geometry: initial, generation: 1, titleGeneration: 1},
 				content:   content,
-				theme:     themeui.Theme{},
+				theme:     themeui.TerminalColors{},
 			}
 			_, damage := composeCapturedFloatingFrame(initialInput)
 			require.Equal(t, []renderer.Damage{renderer.FullRedraw()}, damage)
@@ -595,7 +595,7 @@ func TestComposeFloatingFrameRendersPaneOwnedCommandFallback(t *testing.T) {
 				visible: true, pane: captured, geometry: geometry, title: captured.title, generation: 1, titleGeneration: captured.titleGeneration,
 			},
 			content: content,
-			theme:   themeui.Theme{},
+			theme:   themeui.TerminalColors{},
 		})
 		geometry = geometry.translate(content.X, content.Y)
 		var gotTitle strings.Builder
@@ -786,7 +786,7 @@ func benchmarkCapturedRenderState() capturedRenderState {
 			pane.Set(x, y, renderer.Cell{Rune: rune('a' + (x+y)%26)})
 		}
 	}
-	terminalTheme := themeui.Theme{
+	terminalTheme := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8},
 		Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a},
 		Palette: [16]renderer.RGB{
@@ -883,7 +883,7 @@ func BenchmarkComposeCapturedFloatingFrameCached(b *testing.B) {
 			titleGeneration: 1,
 		},
 		content: content,
-		theme:   themeui.Theme{},
+		theme:   themeui.TerminalColors{},
 		cache: composeCacheInput{
 			valid:                   true,
 			floatingGeneration:      1,
@@ -987,7 +987,7 @@ func TestFailedFloatingResizeKeepsCommittedRenderAndInputGeometry(t *testing.T) 
 				titleGeneration: captured.titleGeneration,
 			},
 			content: newContent,
-			theme:   themeui.Theme{},
+			theme:   themeui.TerminalColors{},
 			full:    true,
 		})
 		oldFrameGeometry := oldGeometry.translate(newContent.X, newContent.Y)

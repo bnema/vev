@@ -12,8 +12,8 @@ var (
 	benchmarkResolvedSink ResolvedTheme
 )
 
-func benchmarkPaletteTheme() Theme {
-	return Theme{
+func benchmarkPaletteTheme() TerminalColors {
+	return TerminalColors{
 		Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8},
 		Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a},
 		Palette: [16]renderer.RGB{

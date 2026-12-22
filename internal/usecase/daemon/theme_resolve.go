@@ -5,7 +5,7 @@ import (
 	"bnema.dev/vev/internal/usecase/theme"
 )
 
-func (d *Daemon) applyHostTheme(sess *session, ac *attachedClient, t theme.Theme, clearUnknownScheme bool) bool {
+func (d *Daemon) applyHostTheme(sess *session, ac *attachedClient, t theme.TerminalColors, clearUnknownScheme bool) bool {
 	if ac != nil {
 		ac.sendMu.Lock()
 		defer ac.sendMu.Unlock()
@@ -17,7 +17,7 @@ func (d *Daemon) applyHostTheme(sess *session, ac *attachedClient, t theme.Theme
 
 // applyHostThemeLocked requires sess.themeMu (and ac.sendMu when ac is non-nil),
 // not d.mu.
-func (d *Daemon) applyHostThemeLocked(sess *session, ac *attachedClient, t theme.Theme, clearUnknownScheme bool) bool {
+func (d *Daemon) applyHostThemeLocked(sess *session, ac *attachedClient, t theme.TerminalColors, clearUnknownScheme bool) bool {
 	// Resolve while applying, never while composing. The theme mutex only
 	// publishes the completed value and is not held across session/tab/pane
 	// locks, preserving the daemon lock order.
@@ -62,7 +62,7 @@ func (d *Daemon) applyHostThemeLocked(sess *session, ac *attachedClient, t theme
 	return true
 }
 
-func applyPaneThemeLocked(p *pane, t theme.Theme, clearUnknownScheme bool) {
+func applyPaneThemeLocked(p *pane, t theme.TerminalColors, clearUnknownScheme bool) {
 	p.screen.SetDefaultColors(t.Foreground, t.Background, t.HasFG && t.HasBG)
 	if t.SchemeKnown {
 		p.screen.SetColorScheme(t.Light)

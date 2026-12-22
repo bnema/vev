@@ -13,7 +13,7 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 	explicit := domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 5}
 	tests := []struct {
 		name   string
-		theme  Theme
+		theme  TerminalColors
 		policy domain.ThemeAccent
 		want   Accent
 	}{
@@ -25,7 +25,7 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 		},
 		{
 			name: "explicit known slot without truecolor remains semantic",
-			theme: func() Theme {
+			theme: func() TerminalColors {
 				t := paletteTheme(map[int]renderer.RGB{5: teal})
 				return t
 			}(),
@@ -34,7 +34,7 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 		},
 		{
 			name: "automatic absent osc palette keeps dark scheme indexed blue fallback",
-			theme: Theme{
+			theme: TerminalColors{
 				Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 8, G: 9, B: 10},
 				HasFG: true, HasBG: true, Known: true, SchemeKnown: true, UsePalette: true,
 			},
@@ -43,7 +43,7 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 		},
 		{
 			name: "automatic absent defaults keeps light scheme indexed blue fallback",
-			theme: Theme{
+			theme: TerminalColors{
 				Known: true, SchemeKnown: true, Light: true, UsePalette: true,
 			},
 			policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto},
@@ -51,13 +51,13 @@ func TestResolveAccentIndexedFallbackTruthTable(t *testing.T) {
 		},
 		{
 			name:   "automatic absent palette and unknown scheme stays neutral",
-			theme:  Theme{Known: true, UsePalette: true},
+			theme:  TerminalColors{Known: true, UsePalette: true},
 			policy: domain.ThemeAccent{Mode: domain.ThemeAccentAuto},
 			want:   Accent{},
 		},
 		{
 			name: "palette off suppresses explicit indexed decoration",
-			theme: func() Theme {
+			theme: func() TerminalColors {
 				t := paletteTheme(map[int]renderer.RGB{5: teal})
 				t.UsePalette = false
 				return t
@@ -107,7 +107,7 @@ func TestLegacyAliasesPaletteOffAndForcedThemesRemainExact(t *testing.T) {
 	paletteOff.UsePalette = false
 	tests := []struct {
 		name  string
-		theme Theme
+		theme TerminalColors
 	}{
 		{name: "palette off", theme: paletteOff},
 		{name: "forced dark", theme: BuiltinDark},
@@ -131,7 +131,7 @@ func TestLegacyAliasesPaletteOffAndForcedThemesRemainExact(t *testing.T) {
 	}
 }
 
-func prePhase3LegacyAliases(t Theme) map[string]renderer.Style {
+func prePhase3LegacyAliases(t TerminalColors) map[string]renderer.Style {
 	status := renderer.DefaultStyle()
 	accent := inverseStyle()
 	border := renderer.DefaultStyle()

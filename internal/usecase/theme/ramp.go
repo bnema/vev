@@ -37,7 +37,7 @@ type Ramp struct {
 
 // BuildRamp derives every RGB surface from the terminal background and one
 // resolved accent. It deliberately never uses indexed colors for backgrounds.
-func BuildRamp(t Theme, accent Accent) Ramp {
+func BuildRamp(t TerminalColors, accent Accent) Ramp {
 	if !accent.Known || accent.IndexedOnly || !usable(t) {
 		return neutralRamp(t)
 	}
@@ -75,7 +75,7 @@ func BuildRamp(t Theme, accent Accent) Ramp {
 
 // surfaceAtOrBelow searches from the requested intensity to neutral. The
 // integer sequence is intentional: it makes contrast adaptation stable.
-func surfaceAtOrBelow(t Theme, accent renderer.RGB, target int) (renderer.Style, bool) {
+func surfaceAtOrBelow(t TerminalColors, accent renderer.RGB, target int) (renderer.Style, bool) {
 	for weight := target; weight >= 0; weight-- {
 		background := okLabLerp(t.Background, accent, float64(weight)/100)
 		foreground, ok := primaryText(t, background)
@@ -100,7 +100,7 @@ func rgbSurface(foreground, background renderer.RGB) renderer.Style {
 }
 
 // primaryText chooses only the reported default foreground or background.
-func primaryText(t Theme, surface renderer.RGB) (renderer.RGB, bool) {
+func primaryText(t TerminalColors, surface renderer.RGB) (renderer.RGB, bool) {
 	best := t.Foreground
 	bestContrast := ContrastRatio(t.Foreground, surface)
 	backgroundContrast := ContrastRatio(t.Background, surface)
@@ -124,7 +124,7 @@ func secondaryText(primary, surface renderer.RGB) (renderer.RGB, bool) {
 
 // mutedBorder starts at 60 percent and only moves toward the accent, choosing
 // the lowest weight that separates from its adjacent surface.
-func mutedBorder(t Theme, accent, adjacent renderer.RGB) renderer.Style {
+func mutedBorder(t TerminalColors, accent, adjacent renderer.RGB) renderer.Style {
 	for weight := 60; weight <= 100; weight++ {
 		candidate := okLabLerp(t.Background, accent, float64(weight)/100)
 		if ContrastRatio(candidate, adjacent) >= borderContrast {
@@ -135,7 +135,7 @@ func mutedBorder(t Theme, accent, adjacent renderer.RGB) renderer.Style {
 }
 
 // activeBorder starts at the accent endpoint and reduces only when needed.
-func activeBorder(t Theme, accent, adjacent renderer.RGB) renderer.Style {
+func activeBorder(t TerminalColors, accent, adjacent renderer.RGB) renderer.Style {
 	for weight := 100; weight >= 0; weight-- {
 		candidate := okLabLerp(t.Background, accent, float64(weight)/100)
 		if ContrastRatio(candidate, adjacent) >= borderContrast {
@@ -150,7 +150,7 @@ func activeBorder(t Theme, accent, adjacent renderer.RGB) renderer.Style {
 // checking contrast: the result keeps the accent's lightness/chroma band
 // (so it belongs to the ramp) while always reading as amber, regardless of
 // the user's accent hue.
-func warnBorder(t Theme, accent, adjacent renderer.RGB) renderer.Style {
+func warnBorder(t TerminalColors, accent, adjacent renderer.RGB) renderer.Style {
 	for weight := 100; weight >= 0; weight-- {
 		candidate := okLabLerp(t.Background, accent, float64(weight)/100)
 		amber := shiftHue(candidate, warnHueDegrees)
@@ -168,7 +168,7 @@ func foregroundStyle(color renderer.RGB) renderer.Style {
 	return style
 }
 
-func neutralRamp(t Theme) Ramp {
+func neutralRamp(t TerminalColors) Ramp {
 	styles := neutralStyles(t)
 	return Ramp{
 		SurfaceBar:      styles.SurfaceBar,
@@ -231,6 +231,6 @@ func MRUStyle(ramp Ramp, index, count int) renderer.Style {
 	index = max(0, min(index, count-1))
 	weight := mruWeight(index, count)
 	background := okLabLerp(ramp.SurfaceBar.BackgroundRGB, ramp.SurfaceActive.BackgroundRGB, weight)
-	foreground, _ := primaryText(Theme{Foreground: ramp.foreground, Background: ramp.background}, background)
+	foreground, _ := primaryText(TerminalColors{Foreground: ramp.foreground, Background: ramp.background}, background)
 	return rgbSurface(dimText(foreground, background, mruTextDim(index, count)), background)
 }

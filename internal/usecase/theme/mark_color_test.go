@@ -13,7 +13,7 @@ import (
 func TestMarkFlag(t *testing.T) {
 	red := renderer.RGB{R: 0xff, G: 0x40, B: 0x40}
 	cyan := renderer.RGB{R: 0x00, G: 0xc8, B: 0xc8}
-	palette := func(known uint16) Theme {
+	palette := func(known uint16) TerminalColors {
 		th := rampTheme(false)
 		th.Palette[1], th.Palette[6] = red, cyan
 		th.PaletteKnown = known
@@ -34,7 +34,7 @@ func TestMarkFlag(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		theme    Theme
+		theme    TerminalColors
 		mode     terminalcap.ColorMode
 		entry    renderer.Style
 		color    domain.MarkColor
@@ -156,7 +156,7 @@ func TestMarkFlagFadesLikeMRUEntries(t *testing.T) {
 func TestMarkFlagKeepsLowContrastColors(t *testing.T) {
 	red := renderer.RGB{R: 0xfd, G: 0x46, B: 0x63}
 	brightRed := renderer.RGB{R: 0xff, G: 0xe0, B: 0xe4}
-	th := Theme{Foreground: renderer.RGB{R: 0xf2, G: 0xf3, B: 0xf3}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+	th := TerminalColors{Foreground: renderer.RGB{R: 0xf2, G: 0xf3, B: 0xf3}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
 	th.Palette[1], th.Palette[9] = red, brightRed
 	th.PaletteKnown = 1<<1 | 1<<9
 	styles := Resolve(th, domain.ThemeAccent{Mode: domain.ThemeAccentRGB, RGB: [3]uint8{0x74, 0xe7, 0xd4}}).Styles

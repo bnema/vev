@@ -96,7 +96,7 @@ type transportSnapshot struct {
 // Raw retains terminal defaults for panes; Resolved belongs exclusively to vev
 // chrome. Generation changes whenever either terminal input or policy changes.
 type appliedTheme struct {
-	Raw        themeui.Theme
+	Raw        themeui.TerminalColors
 	Resolved   themeui.ResolvedTheme
 	Generation uint64
 }
@@ -165,7 +165,7 @@ type attachedClient struct {
 	sess                       Guarded[*session]
 	mouseScan                  mouse.Scanner
 	themeMu                    sync.Mutex
-	clientTheme                themeui.Theme
+	clientTheme                themeui.TerminalColors
 	appliedTheme               appliedTheme
 	renderStages               renderStageHooks // optional render and handoff observability hooks
 	linkMu                     sync.Mutex
@@ -335,7 +335,7 @@ func (ac *attachedClient) getAppliedTheme() appliedTheme {
 	return applied
 }
 
-func (ac *attachedClient) getClientTheme() themeui.Theme {
+func (ac *attachedClient) getClientTheme() themeui.TerminalColors {
 	ac.themeMu.Lock()
 	defer ac.themeMu.Unlock()
 	return ac.clientTheme
@@ -348,7 +348,7 @@ func (ac *attachedClient) setAppliedTheme(next appliedTheme) {
 	ac.themeMu.Unlock()
 }
 
-func (ac *attachedClient) setClientTheme(t themeui.Theme) {
+func (ac *attachedClient) setClientTheme(t themeui.TerminalColors) {
 	ac.themeMu.Lock()
 	ac.clientTheme = t
 	ac.themeMu.Unlock()
@@ -839,7 +839,7 @@ func (d *Daemon) finishAttachedClient(sess *session, ac *attachedClient, opts at
 	d.touchMRU(sess)
 	d.log.Info("client attached", "session", sess.name, "resume", opts.resumeCapable)
 	d.publishColorDowngradeNotice(sess, ac)
-	d.applyHostTheme(sess, ac, themeui.Theme{}, true)
+	d.applyHostTheme(sess, ac, themeui.TerminalColors{}, true)
 	if !ac.terminalCapabilities.SupportsKittyGraphics() && sessionHasKittyGraphics(sess) {
 		d.warnUnsupportedGraphics(ac)
 	}
@@ -995,7 +995,7 @@ func (d *Daemon) ensureAttachmentRenderCoordinatorPrelocked(entry *session) *ren
 // attachment has already run its attach-time reset, so this call must leave
 // the tabs alone rather than clobbering freshly applied colors.
 func (d *Daemon) resetScreenDefaultColors(sess *session) {
-	d.applyHostTheme(sess, nil, themeui.Theme{}, true)
+	d.applyHostTheme(sess, nil, themeui.TerminalColors{}, true)
 }
 
 // firstPaintForTransition is the only active post-transition paint entry
@@ -1071,8 +1071,8 @@ func (d *Daemon) firstPaintWithLease(sess *session, ac *attachedClient, lease *a
 
 // detachIfCurrent clears the client iff ac is the current one, reporting
 
-func themeFromMessage(msg protocol.Theme) themeui.Theme {
-	return themeui.Theme{
+func themeFromMessage(msg protocol.Theme) themeui.TerminalColors {
+	return themeui.TerminalColors{
 		Foreground:   msg.Foreground,
 		Background:   msg.Background,
 		Palette:      msg.Palette,

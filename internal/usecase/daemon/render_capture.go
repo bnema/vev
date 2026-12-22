@@ -57,7 +57,7 @@ type capturedRenderState struct {
 	panes           []capturedPaneRenderState
 	floating        capturedFloatingRenderState
 	bars            barState
-	theme           themeui.Theme
+	theme           themeui.TerminalColors
 	styles          themeui.Styles
 	styleGeneration uint64
 	overlays        capturedOverlayRenderState

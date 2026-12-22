@@ -9,11 +9,11 @@ import (
 // applyOverlayBackdrop dims every cell already composed into the complete
 // renderer frame. Modal composition calls it immediately before painting each
 // active layer so bars, panes, toasts, and lower overlays share one backdrop.
-func applyOverlayBackdrop(frame renderer.Frame, theme themeui.Theme) {
+func applyOverlayBackdrop(frame renderer.Frame, theme themeui.TerminalColors) {
 	dimFrameRect(frame, domain.Rect{Width: frame.Width, Height: frame.Height}, theme)
 }
 
-func dimFrameRect(frame renderer.Frame, rect domain.Rect, theme themeui.Theme) {
+func dimFrameRect(frame renderer.Frame, rect domain.Rect, theme themeui.TerminalColors) {
 	dimmer := themeui.NewDimmer(theme)
 	x0 := max(rect.X, 0)
 	y0 := max(rect.Y, 0)

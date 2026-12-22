@@ -23,7 +23,7 @@ func TestIndexedFallbackKeepsActiveTitleReadable(t *testing.T) {
 		{name: "light", foreground: black, background: white, light: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			theme := Theme{
+			theme := TerminalColors{
 				Known: true, SchemeKnown: true, Light: tt.light, UsePalette: true,
 				Foreground: tt.foreground, Background: tt.background, HasFG: true, HasBG: true,
 			}
@@ -49,7 +49,7 @@ func TestNeutralSessionSurfaceHierarchy(t *testing.T) {
 		{name: "light", foreground: black, background: white},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			theme := Theme{Known: true, Foreground: tt.foreground, Background: tt.background, HasFG: true, HasBG: true}
+			theme := TerminalColors{Known: true, Foreground: tt.foreground, Background: tt.background, HasFG: true, HasBG: true}
 			styles := neutralStyles(theme)
 			require.Equal(t, tt.foreground, styles.SurfaceActive.BackgroundRGB)
 			require.Equal(t, tt.background, styles.SurfaceActive.ForegroundRGB)

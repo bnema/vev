@@ -45,7 +45,7 @@ type composeCacheInput struct {
 	floatingTitleGeneration uint64
 	bars                    barCache
 	toastFootprints         []domain.Rect
-	theme                   themeui.Theme
+	theme                   themeui.TerminalColors
 	styleGeneration         uint64
 	copyViewport            copyViewportState
 	// transient holds reusable pages for frames that are painted for one

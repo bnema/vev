@@ -51,7 +51,7 @@ func TestBuildRampAdaptsTextAndBordersForDarkAndLightThemes(t *testing.T) {
 }
 
 func TestBuildRampReducesActiveToHighestSafeWeight(t *testing.T) {
-	theme := Theme{
+	theme := TerminalColors{
 		Foreground: renderer.RGB{R: 0xe0, G: 0xe0, B: 0xe0},
 		Background: renderer.RGB{R: 0x59, G: 0x59, B: 0x59},
 		HasFG:      true, HasBG: true, Known: true, UsePalette: true,
@@ -141,13 +141,13 @@ func TestMRUWeight(t *testing.T) {
 func TestMRUStylePlacesHistoryBetweenActiveAndBar(t *testing.T) {
 	tests := []struct {
 		name   string
-		theme  Theme
+		theme  TerminalColors
 		accent renderer.RGB
 	}{
 		{name: "dark teal", theme: rampTheme(false), accent: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}},
 		{name: "dark blue", theme: rampTheme(false), accent: renderer.RGB{R: 0x3b, G: 0x82, B: 0xf6}},
 		{name: "light teal", theme: rampTheme(true), accent: renderer.RGB{R: 0x2a, G: 0x7a, B: 0x7a}},
-		{name: "low contrast grey with blue", theme: Theme{Foreground: renderer.RGB{R: 160, G: 160, B: 160}, Background: renderer.RGB{R: 32, G: 32, B: 32}, HasFG: true, HasBG: true, Known: true, UsePalette: true}, accent: renderer.RGB{R: 0, G: 102, B: 255}},
+		{name: "low contrast grey with blue", theme: TerminalColors{Foreground: renderer.RGB{R: 160, G: 160, B: 160}, Background: renderer.RGB{R: 32, G: 32, B: 32}, HasFG: true, HasBG: true, Known: true, UsePalette: true}, accent: renderer.RGB{R: 0, G: 102, B: 255}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -272,9 +272,9 @@ func TestResolveANSI256AndPaletteOffSurfaces(t *testing.T) {
 	require.Equal(t, neutralStyles(insufficient), neutral.Styles)
 }
 
-func rampTheme(light bool) Theme {
+func rampTheme(light bool) TerminalColors {
 	if light {
-		return Theme{Foreground: renderer.RGB{R: 0x20, G: 0x20, B: 0x20}, Background: renderer.RGB{R: 0xf8, G: 0xf8, B: 0xf8}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+		return TerminalColors{Foreground: renderer.RGB{R: 0x20, G: 0x20, B: 0x20}, Background: renderer.RGB{R: 0xf8, G: 0xf8, B: 0xf8}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
 	}
-	return Theme{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
+	return TerminalColors{Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a}, HasFG: true, HasBG: true, Known: true, UsePalette: true}
 }

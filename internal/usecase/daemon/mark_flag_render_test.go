@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func markFlagTheme() (themeui.Theme, renderer.RGB) {
+func markFlagTheme() (themeui.TerminalColors, renderer.RGB) {
 	red := renderer.RGB{R: 0xff, G: 0xa0, B: 0xa0}
-	th := themeui.Theme{
+	th := themeui.TerminalColors{
 		Foreground: renderer.RGB{R: 0xd8, G: 0xdc, B: 0xe8}, Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a},
 		HasFG: true, HasBG: true, Known: true, UsePalette: true,
 	}

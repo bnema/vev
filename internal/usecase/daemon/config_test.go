@@ -99,7 +99,7 @@ func TestApplyThemeCopiesTerminalPaletteAndHotReloadGatesIt(t *testing.T) {
 func TestEffectiveThemePaletteGate(t *testing.T) {
 	clientPalette := [16]renderer.RGB{}
 	clientPalette[3] = renderer.RGB{R: 1, G: 2, B: 3}
-	clientTheme := themeui.Theme{
+	clientTheme := themeui.TerminalColors{
 		Palette:      clientPalette,
 		PaletteKnown: 1 << 3,
 	}
@@ -107,7 +107,7 @@ func TestEffectiveThemePaletteGate(t *testing.T) {
 	tests := []struct {
 		name       string
 		config     domain.Config
-		want       themeui.Theme
+		want       themeui.TerminalColors
 		usePalette bool
 	}{
 		{

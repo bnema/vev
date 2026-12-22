@@ -45,7 +45,7 @@ type accentGroup struct {
 // ResolveAccent deterministically selects a terminal-owned accent. It uses
 // only fixed arrays and bitsets so this pure hot-reload operation makes no
 // per-call heap allocations.
-func ResolveAccent(t Theme, policy domain.ThemeAccent) Accent {
+func ResolveAccent(t TerminalColors, policy domain.ThemeAccent) Accent {
 	if policy.Mode == domain.ThemeAccentRGB {
 		color := renderer.RGB{R: policy.RGB[0], G: policy.RGB[1], B: policy.RGB[2]}
 		// Explicit RGB, like an explicit slot, bypasses auto eligibility.
@@ -72,7 +72,7 @@ func ResolveAccent(t Theme, policy domain.ThemeAccent) Accent {
 	return resolveAutoAccent(t)
 }
 
-func resolveExplicitAccent(t Theme, slot uint8) Accent {
+func resolveExplicitAccent(t TerminalColors, slot uint8) Accent {
 	if slot >= uint8(len(t.Palette)) {
 		return Accent{}
 	}
@@ -84,7 +84,7 @@ func resolveExplicitAccent(t Theme, slot uint8) Accent {
 	return resolvedAccent(t, t.Palette[slot], slot)
 }
 
-func resolveAutoAccent(t Theme) Accent {
+func resolveAutoAccent(t TerminalColors) Accent {
 	// Background is necessary to reject colors that merely alias the terminal
 	// surface. Without it, retain the pre-accent scheme-aware ANSI blue
 	// foreground fallback rather than inventing an RGB background.
@@ -179,7 +179,7 @@ func resolveAutoAccent(t Theme) Accent {
 	return fallbackAutoAccent(t, background)
 }
 
-func fallbackAutoAccent(t Theme, background oklab) Accent {
+func fallbackAutoAccent(t TerminalColors, background oklab) Accent {
 	for _, slot := range [...]uint8{4, 12} {
 		if t.PaletteKnown&(uint16(1)<<slot) == 0 {
 			continue
@@ -197,7 +197,7 @@ func fallbackAutoAccent(t Theme, background oklab) Accent {
 	return schemeIndexedBlue(t)
 }
 
-func schemeIndexedBlue(t Theme) Accent {
+func schemeIndexedBlue(t TerminalColors) Accent {
 	if !t.SchemeKnown {
 		return Accent{}
 	}
@@ -279,7 +279,7 @@ func betterAccentGroup(a, b accentGroup) bool {
 	return accentCandidateSlot(int(a.rep)) < accentCandidateSlot(int(b.rep))
 }
 
-func resolvedAccent(t Theme, color renderer.RGB, slot uint8) Accent {
+func resolvedAccent(t TerminalColors, color renderer.RGB, slot uint8) Accent {
 	return Accent{
 		RGB:         color,
 		Slot:        slot,

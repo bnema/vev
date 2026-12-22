@@ -128,7 +128,7 @@ type floatingComposeInput struct {
 	baseDamage   []renderer.Damage
 	floating     capturedFloatingRenderState
 	content      domain.Rect
-	theme        themeui.Theme
+	theme        themeui.TerminalColors
 	borderMuted  renderer.Style
 	borderActive renderer.Style
 	cache        composeCacheInput

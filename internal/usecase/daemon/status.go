@@ -315,7 +315,7 @@ type barState struct {
 	// theme is the client's terminal theme, if reported. Its zero value
 	// (Theme{}, Known: false) is a valid "no theme" default that resolves to
 	// the pre-theme fallback styles (see themeui.NewStyles / theme.usable).
-	theme themeui.Theme
+	theme themeui.TerminalColors
 }
 
 type statusSnapshot struct {

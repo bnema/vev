@@ -47,7 +47,7 @@ func TestResolveAccentAuto(t *testing.T) {
 	blue := renderer.RGB{R: 0x6c, G: 0x9b, B: 0xd9}
 	tests := []struct {
 		name  string
-		theme Theme
+		theme TerminalColors
 		want  Accent
 	}{
 		{
@@ -72,7 +72,7 @@ func TestResolveAccentAuto(t *testing.T) {
 		},
 		{
 			name: "exact theme accent beats a looser regular bright pair",
-			theme: func() Theme {
+			theme: func() TerminalColors {
 				t := paletteTheme(map[int]renderer.RGB{
 					0:  {R: 0xf4, G: 0xf7, B: 0xf5},
 					1:  {R: 0xb6, G: 0x4d, B: 0x58},
@@ -123,26 +123,34 @@ func TestResolveAccentAuto(t *testing.T) {
 			want: Accent{},
 		},
 		{
-			name:  "missing foreground yields indexed fallback only",
-			theme: func() Theme { t := paletteTheme(map[int]renderer.RGB{2: teal, 10: teal}); t.HasFG = false; return t }(),
-			want:  Accent{RGB: teal, Slot: 2, Known: true, IndexedOnly: true},
+			name: "missing foreground yields indexed fallback only",
+			theme: func() TerminalColors {
+				t := paletteTheme(map[int]renderer.RGB{2: teal, 10: teal})
+				t.HasFG = false
+				return t
+			}(),
+			want: Accent{RGB: teal, Slot: 2, Known: true, IndexedOnly: true},
 		},
 		{
 			name: "known colors remain semantic without truecolor output",
-			theme: func() Theme {
+			theme: func() TerminalColors {
 				t := paletteTheme(map[int]renderer.RGB{2: teal, 10: teal})
 				return t
 			}(),
 			want: Accent{RGB: teal, Slot: 2, Known: true},
 		},
 		{
-			name:  "missing background cannot infer",
-			theme: func() Theme { t := paletteTheme(map[int]renderer.RGB{2: teal, 10: teal}); t.HasBG = false; return t }(),
-			want:  Accent{},
+			name: "missing background cannot infer",
+			theme: func() TerminalColors {
+				t := paletteTheme(map[int]renderer.RGB{2: teal, 10: teal})
+				t.HasBG = false
+				return t
+			}(),
+			want: Accent{},
 		},
 		{
 			name: "palette disabled ignores accent policy",
-			theme: func() Theme {
+			theme: func() TerminalColors {
 				t := paletteTheme(map[int]renderer.RGB{2: teal, 10: teal})
 				t.UsePalette = false
 				return t
@@ -163,7 +171,7 @@ func TestResolveAccentExplicitSlot(t *testing.T) {
 	blue := renderer.RGB{R: 0x6c, G: 0x9b, B: 0xd9}
 	tests := []struct {
 		name   string
-		theme  Theme
+		theme  TerminalColors
 		policy domain.ThemeAccent
 		want   Accent
 	}{
@@ -210,8 +218,12 @@ func TestResolveAccentExplicitSlot(t *testing.T) {
 			want:   Accent{RGB: teal, Slot: 3, Known: true},
 		},
 		{
-			name:   "palette off ignores explicit slot",
-			theme:  func() Theme { t := paletteTheme(map[int]renderer.RGB{3: teal}); t.UsePalette = false; return t }(),
+			name: "palette off ignores explicit slot",
+			theme: func() TerminalColors {
+				t := paletteTheme(map[int]renderer.RGB{3: teal})
+				t.UsePalette = false
+				return t
+			}(),
 			policy: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 3},
 			want:   Accent{},
 		},
@@ -266,8 +278,8 @@ func TestResolveAccentAllocs(t *testing.T) {
 	}))
 }
 
-func paletteTheme(colors map[int]renderer.RGB) Theme {
-	theme := Theme{
+func paletteTheme(colors map[int]renderer.RGB) TerminalColors {
+	theme := TerminalColors{
 		Foreground: renderer.RGB{R: 0xe0, G: 0xe0, B: 0xe0},
 		Background: renderer.RGB{R: 0x08, G: 0x09, B: 0x0a},
 		HasFG:      true,

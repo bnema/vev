@@ -259,7 +259,7 @@ func TestFloatingSpareAnswersStartupQueriesBeforeClaim(t *testing.T) {
 				tb := newTab(newPidPTY(t, 1), domain.Size{Cols: 80, Rows: 24})
 				tb.ctx, tb.cancel = context.WithCancel(t.Context())
 				ac := &attachedClient{}
-				ac.setClientTheme(themeui.Theme{Known: true, HasFG: true, HasBG: true,
+				ac.setClientTheme(themeui.TerminalColors{Known: true, HasFG: true, HasBG: true,
 					Foreground: renderer.RGB{R: 0xee, G: 0xee, B: 0xee}, Background: renderer.RGB{R: 0x11, G: 0x11, B: 0x11}})
 				sess := &session{sessionCore: sessionCore{name: "work", attachments: map[*attachedClient]struct{}{ac: {}}}, tabs: []*tab{tb}, ctx: t.Context()}
 

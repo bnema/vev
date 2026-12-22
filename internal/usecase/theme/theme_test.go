@@ -268,7 +268,7 @@ func TestScannerFlushesOverflowingPartialQueue(t *testing.T) {
 }
 
 func TestDimmer(t *testing.T) {
-	theme := Theme{
+	theme := TerminalColors{
 		Foreground: renderer.RGB{R: 240, G: 240, B: 240},
 		Background: renderer.RGB{R: 10, G: 20, B: 30},
 		HasFG:      true, HasBG: true, Known: true}
@@ -338,12 +338,12 @@ func TestDimmer(t *testing.T) {
 
 	t.Run("leaves style unchanged without a usable truecolor theme", func(t *testing.T) {
 		style := renderer.Style{Foreground: 196, Background: 21, Inverse: true}
-		require.Equal(t, style, NewDimmer(Theme{}, WithForegroundDimming(55)).Dim(style))
+		require.Equal(t, style, NewDimmer(TerminalColors{}, WithForegroundDimming(55)).Dim(style))
 	})
 }
 
 func TestDimmerDefaults(t *testing.T) {
-	theme := Theme{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
+	theme := TerminalColors{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
 	tests := []struct {
 		name string
 		in   renderer.Style
@@ -436,7 +436,7 @@ func TestDimmerDefaults(t *testing.T) {
 func TestDimmerUsesReportedPalette(t *testing.T) {
 	background := renderer.RGB{R: 10, G: 20, B: 30}
 	foreground := renderer.RGB{R: 200, G: 200, B: 200}
-	baseTheme := Theme{
+	baseTheme := TerminalColors{
 		Foreground: foreground, Background: background,
 		HasFG: true, HasBG: true, Known: true}
 
@@ -475,7 +475,7 @@ func TestDimmerUsesReportedPalette(t *testing.T) {
 
 	cases := []struct {
 		name  string
-		theme Theme
+		theme TerminalColors
 		style renderer.Style
 		// Raw colors Dim's blends must start from; expected values are
 		// derived from them with the same blend math Dim uses.
@@ -564,11 +564,11 @@ func TestDimmerUsesReportedPalette(t *testing.T) {
 }
 
 func TestStyleHelpersFallbackAndThemed(t *testing.T) {
-	unknown := Theme{}
+	unknown := TerminalColors{}
 	if got := StatusBarStyle(unknown); !got.Equal(renderer.DefaultStyle()) {
 		t.Fatalf("status fallback=%+v", got)
 	}
-	if got := BorderStyle(Theme{Known: true}); !got.Equal(renderer.DefaultStyle()) {
+	if got := BorderStyle(TerminalColors{Known: true}); !got.Equal(renderer.DefaultStyle()) {
 		t.Fatalf("border fallback=%+v", got)
 	}
 	if got := MutedTextStyle(unknown); !got.Equal(renderer.DefaultStyle()) {
@@ -583,7 +583,7 @@ func TestStyleHelpersFallbackAndThemed(t *testing.T) {
 		t.Fatalf("selection fallback=%+v want inverse", got)
 	}
 
-	theme := Theme{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
+	theme := TerminalColors{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
 	if got, want := Blend(renderer.RGB{R: 0, G: 0, B: 0}, renderer.RGB{R: 100, G: 200, B: 255}, 0.25), (renderer.RGB{R: 25, G: 50, B: 64}); got != want {
 		t.Fatalf("blend=%+v want %+v", got, want)
 	}
@@ -606,12 +606,12 @@ func TestStyleHelpersFallbackAndThemed(t *testing.T) {
 }
 
 func TestEmphasisStyle(t *testing.T) {
-	usableTheme := Theme{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
+	usableTheme := TerminalColors{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
 	base := renderer.Style{HasForegroundRGB: true, ForegroundRGB: renderer.RGB{R: 1, G: 2, B: 3}}
 
 	tests := []struct {
 		name  string
-		theme Theme
+		theme TerminalColors
 		base  renderer.Style
 		want  renderer.Style
 	}{
@@ -623,13 +623,13 @@ func TestEmphasisStyle(t *testing.T) {
 		},
 		{
 			name:  "unknown theme returns base unchanged",
-			theme: Theme{},
+			theme: TerminalColors{},
 			base:  base,
 			want:  base,
 		},
 		{
 			name:  "known theme without truecolor applies bold",
-			theme: Theme{Foreground: usableTheme.Foreground, Background: usableTheme.Background, HasFG: true, HasBG: true, Known: true},
+			theme: TerminalColors{Foreground: usableTheme.Foreground, Background: usableTheme.Background, HasFG: true, HasBG: true, Known: true},
 			base:  base,
 			want:  renderer.Style{HasForegroundRGB: true, ForegroundRGB: renderer.RGB{R: 1, G: 2, B: 3}, Bold: true},
 		},
@@ -644,7 +644,7 @@ func TestEmphasisStyle(t *testing.T) {
 }
 
 func TestMutedVariantStyle(t *testing.T) {
-	usableTheme := Theme{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
+	usableTheme := TerminalColors{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
 	rgbBase := renderer.Style{
 		HasForegroundRGB: true, ForegroundRGB: renderer.RGB{R: 100, G: 100, B: 100},
 		HasBackgroundRGB: true, BackgroundRGB: renderer.RGB{R: 0, G: 0, B: 0},
@@ -655,7 +655,7 @@ func TestMutedVariantStyle(t *testing.T) {
 	tests := []struct {
 		name  string
 		base  renderer.Style
-		theme Theme
+		theme TerminalColors
 		want  renderer.Style
 	}{
 		{
@@ -670,7 +670,7 @@ func TestMutedVariantStyle(t *testing.T) {
 		{
 			name:  "non-usable theme returns base unchanged",
 			base:  rgbBase,
-			theme: Theme{},
+			theme: TerminalColors{},
 			want:  rgbBase,
 		},
 		{
@@ -684,7 +684,7 @@ func TestMutedVariantStyle(t *testing.T) {
 		{
 			name:  "base without RGB background and theme without background returns base unchanged",
 			base:  fgOnlyBase,
-			theme: Theme{Known: true, HasFG: true},
+			theme: TerminalColors{Known: true, HasFG: true},
 			want:  fgOnlyBase,
 		},
 		{

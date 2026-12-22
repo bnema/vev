@@ -23,7 +23,7 @@ func (d *Daemon) processPTYData(_ *session, _ *tab, p *pane, data []byte, buffer
 
 // setThemeForTest publishes a complete applied snapshot for tests that do not
 // exercise daemon configuration.
-func (ac *attachedClient) setThemeForTest(t themeui.Theme) {
+func (ac *attachedClient) setThemeForTest(t themeui.TerminalColors) {
 	ac.setAppliedTheme(appliedTheme{Raw: t, Resolved: themeui.Resolve(t, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})})
 }
 

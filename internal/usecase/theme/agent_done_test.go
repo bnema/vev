@@ -14,7 +14,7 @@ func TestAgentDoneStyle(t *testing.T) {
 	green := renderer.RGB{R: 0x50, G: 0xc8, B: 0x78}
 	darkGreen := renderer.RGB{R: 0x10, G: 0x20, B: 0x10}
 	brightGreen := renderer.RGB{R: 0x7c, G: 0xff, B: 0x9c}
-	withPalette := func(known uint16, slot2, slot10 renderer.RGB) Theme {
+	withPalette := func(known uint16, slot2, slot10 renderer.RGB) TerminalColors {
 		t := rampTheme(false)
 		t.Palette[2], t.Palette[10] = slot2, slot10
 		t.PaletteKnown = known
@@ -23,7 +23,7 @@ func TestAgentDoneStyle(t *testing.T) {
 	indexed := IndexedAgentDone()
 	tests := []struct {
 		name    string
-		theme   Theme
+		theme   TerminalColors
 		color   terminalcap.ColorMode
 		wantRGB *renderer.RGB
 		wantFG  int
@@ -33,7 +33,7 @@ func TestAgentDoneStyle(t *testing.T) {
 		{name: "only bright green known", theme: withPalette(1<<10, renderer.RGB{}, brightGreen), color: terminalcap.TrueColor, wantRGB: &brightGreen},
 		{name: "low contrast green without bright green keeps green", theme: withPalette(1<<2, darkGreen, renderer.RGB{}), color: terminalcap.TrueColor, wantRGB: &darkGreen},
 		{name: "unknown palette is indexed green", theme: withPalette(0, renderer.RGB{}, renderer.RGB{}), color: terminalcap.TrueColor, wantFG: indexed.Foreground},
-		{name: "no theme is indexed green", theme: Theme{}, color: terminalcap.TrueColor, wantFG: 2},
+		{name: "no theme is indexed green", theme: TerminalColors{}, color: terminalcap.TrueColor, wantFG: 2},
 		{name: "reduced is ANSI green", theme: withPalette(1<<2, green, renderer.RGB{}), color: terminalcap.ANSI16, wantFG: 2},
 		{name: "monochrome has no color", theme: withPalette(1<<2, green, renderer.RGB{}), color: terminalcap.Monochrome, wantFG: -1},
 	}

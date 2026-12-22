@@ -513,11 +513,11 @@ func (d *Daemon) paintLocked(entry *session, ac *attachedClient, tb *tab, reset 
 	return paintEmitted, afterUnlock
 }
 
-var fallbackChromeStyles = themeui.Resolve(themeui.Theme{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
+var fallbackChromeStyles = themeui.Resolve(themeui.TerminalColors{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles
 
 var (
-	fallbackANSI16Styles = themeui.ResolveForColor(themeui.Theme{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
-	fallbackMonoStyles   = themeui.ResolveForColor(themeui.Theme{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: terminalcap.Monochrome}).Styles
+	fallbackANSI16Styles = themeui.ResolveForColor(themeui.TerminalColors{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16}).Styles
+	fallbackMonoStyles   = themeui.ResolveForColor(themeui.TerminalColors{}, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: terminalcap.Monochrome}).Styles
 )
 
 // fallbackStylesFor is the static pre-theme chrome for one attachment's mode.

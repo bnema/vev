@@ -109,7 +109,7 @@ func TestAccentLifecycleGenerationDaemonResolutionAndReload(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		mode domain.ThemeMode
-		want themeui.Theme
+		want themeui.TerminalColors
 	}{
 		{name: "forced dark", mode: domain.ThemeDark, want: themeui.BuiltinDark},
 		{name: "forced light", mode: domain.ThemeLight, want: themeui.BuiltinLight},
@@ -173,7 +173,7 @@ func TestAccentLifecycleNeutralChromeByteSnapshots(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := newTestDaemon(t, nil, newStubClock(t))
 			d.ApplyConfig(tt.config)
-			got := chromeStyleSnapshot(t, d.resolveAppliedTheme(themeui.Theme{
+			got := chromeStyleSnapshot(t, d.resolveAppliedTheme(themeui.TerminalColors{
 				Foreground: raw.Foreground, Background: raw.Background, Palette: raw.Palette, PaletteKnown: raw.PaletteKnown,
 				HasFG: true, HasBG: true}, terminalcap.ColorCapabilities{}).Resolved.Styles)
 			require.Equal(t, []byte(tt.want), got)

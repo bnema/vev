@@ -349,7 +349,7 @@ func (d *Daemon) commandByEffectiveCode(code string) (command.Command, bool) {
 	return command.Command{}, false
 }
 
-func effectiveThemeForConfig(clientTheme theme.Theme, config themeConfigSnapshot) theme.Theme {
+func effectiveThemeForConfig(clientTheme theme.TerminalColors, config themeConfigSnapshot) theme.TerminalColors {
 	switch config.mode {
 	case domain.ThemeDark:
 		return theme.BuiltinDark
@@ -361,14 +361,14 @@ func effectiveThemeForConfig(clientTheme theme.Theme, config themeConfigSnapshot
 	}
 }
 
-func (d *Daemon) effectiveTheme(clientTheme theme.Theme) theme.Theme {
+func (d *Daemon) effectiveTheme(clientTheme theme.TerminalColors) theme.TerminalColors {
 	return effectiveThemeForConfig(clientTheme, d.currentThemeConfig())
 }
 
 // resolveAppliedTheme resolves chrome for one attachment's color capability;
 // ANSI16 and monochrome attachments get attribute-based chrome, so the result
 // is never shared between attachments of different modes.
-func (d *Daemon) resolveAppliedTheme(raw theme.Theme, color terminalcap.ColorCapabilities) appliedTheme {
+func (d *Daemon) resolveAppliedTheme(raw theme.TerminalColors, color terminalcap.ColorCapabilities) appliedTheme {
 	config := d.currentThemeConfig()
 	effective := effectiveThemeForConfig(raw, config)
 	resolved := theme.ResolveForColor(effective, config.accent, color)
@@ -391,7 +391,7 @@ func (d *Daemon) reapplyThemeAllSessions() {
 func (d *Daemon) reapplyThemeSession(sess *session) {
 	attachments := sess.snapshotAttachments()
 	if len(attachments) == 0 {
-		d.applyHostTheme(sess, nil, theme.Theme{}, true)
+		d.applyHostTheme(sess, nil, theme.TerminalColors{}, true)
 		return
 	}
 	for _, ac := range attachments {

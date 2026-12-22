@@ -11,8 +11,8 @@ import (
 
 const maxPending = 64
 
-// Theme describes terminal default colors and ANSI palette entries.
-type Theme struct {
+// TerminalColors describes terminal default colors and ANSI palette entries.
+type TerminalColors struct {
 	Foreground   renderer.RGB
 	Background   renderer.RGB
 	Palette      [16]renderer.RGB
@@ -31,7 +31,7 @@ type Theme struct {
 
 // PaletteColor returns a palette color only when palette inheritance is
 // enabled and the terminal reported the requested ANSI slot.
-func (t Theme) PaletteColor(slot int) (renderer.RGB, bool) {
+func (t TerminalColors) PaletteColor(slot int) (renderer.RGB, bool) {
 	if !t.UsePalette || slot < 0 || slot >= len(t.Palette) || t.PaletteKnown&(uint16(1)<<slot) == 0 {
 		return renderer.RGB{}, false
 	}
@@ -39,7 +39,7 @@ func (t Theme) PaletteColor(slot int) (renderer.RGB, bool) {
 }
 
 var (
-	BuiltinDark = Theme{
+	BuiltinDark = TerminalColors{
 		Foreground:  renderer.RGB{R: 0xd8, G: 0xd8, B: 0xd8},
 		Background:  renderer.RGB{R: 0x18, G: 0x18, B: 0x18},
 		HasFG:       true,
@@ -48,7 +48,7 @@ var (
 		SchemeKnown: true,
 		Light:       false,
 	}
-	BuiltinLight = Theme{
+	BuiltinLight = TerminalColors{
 		Foreground:  renderer.RGB{R: 0x20, G: 0x20, B: 0x20},
 		Background:  renderer.RGB{R: 0xf8, G: 0xf8, B: 0xf8},
 		HasFG:       true,
@@ -355,7 +355,7 @@ func blendByte(a, b uint8, t float64) uint8 {
 	return uint8(float64(a) + (float64(b)-float64(a))*t + 0.5)
 }
 
-func StatusBarStyle(t Theme) renderer.Style {
+func StatusBarStyle(t TerminalColors) renderer.Style {
 	if !usable(t) {
 		return renderer.DefaultStyle()
 	}
@@ -369,15 +369,15 @@ func StatusBarStyle(t Theme) renderer.Style {
 
 // The compatibility helpers below retain the neutral styles for isolated
 // callers. Accent-aware construction goes exclusively through Resolve.
-func AccentStyle(t Theme) renderer.Style {
+func AccentStyle(t TerminalColors) renderer.Style {
 	return neutralStyles(t).SurfaceActive
 }
 
-func BorderStyle(t Theme) renderer.Style {
+func BorderStyle(t TerminalColors) renderer.Style {
 	return neutralStyles(t).BorderMuted
 }
 
-func MutedTextStyle(t Theme) renderer.Style {
+func MutedTextStyle(t TerminalColors) renderer.Style {
 	return legacyMutedText(t)
 }
 
@@ -387,7 +387,7 @@ const mutedVariantBlend = 0.4
 
 // EmphasisStyle returns base with bold applied when the client theme supports
 // styled output; otherwise base is returned unchanged.
-func EmphasisStyle(base renderer.Style, t Theme) renderer.Style {
+func EmphasisStyle(base renderer.Style, t TerminalColors) renderer.Style {
 	if !usable(t) {
 		return base
 	}
@@ -397,7 +397,7 @@ func EmphasisStyle(base renderer.Style, t Theme) renderer.Style {
 }
 
 // MutedVariantStyle fades base's foreground toward its own background.
-func MutedVariantStyle(base renderer.Style, t Theme) renderer.Style {
+func MutedVariantStyle(base renderer.Style, t TerminalColors) renderer.Style {
 	if !usable(t) || !base.HasForegroundRGB {
 		return base
 	}
@@ -418,7 +418,7 @@ const defaultDimmingPercent = 35
 // Dimmer transforms resolved terminal colors for subdued UI states. Construct
 // it once and reuse it while rendering cells with the same theme and policy.
 type Dimmer struct {
-	theme             Theme
+	theme             TerminalColors
 	backgroundPercent int
 	foregroundPercent int
 }
@@ -452,7 +452,7 @@ func WithForegroundDimming(percent int) DimmerOption {
 // fields or work pushes it over the inline budget (80). After changing it,
 // check `go build -gcflags=-m=2 ./internal/usecase/theme 2>&1 | grep NewDimmer`
 // and rerun BenchmarkComposeCapturedFrame in internal/usecase/daemon.
-func NewDimmer(t Theme, opts ...DimmerOption) Dimmer {
+func NewDimmer(t TerminalColors, opts ...DimmerOption) Dimmer {
 	d := Dimmer{
 		theme:             t,
 		backgroundPercent: defaultDimmingPercent,
@@ -507,7 +507,7 @@ func (d Dimmer) Dim(style renderer.Style) renderer.Style {
 	return out
 }
 
-func resolveForeground(style renderer.Style, t Theme) renderer.RGB {
+func resolveForeground(style renderer.Style, t TerminalColors) renderer.RGB {
 	if style.HasForegroundRGB {
 		return style.ForegroundRGB
 	}
@@ -517,7 +517,7 @@ func resolveForeground(style renderer.Style, t Theme) renderer.RGB {
 	return t.Foreground
 }
 
-func resolveBackground(style renderer.Style, t Theme) renderer.RGB {
+func resolveBackground(style renderer.Style, t TerminalColors) renderer.RGB {
 	if style.HasBackgroundRGB {
 		return style.BackgroundRGB
 	}
@@ -532,7 +532,7 @@ func resolveBackground(style renderer.Style, t Theme) renderer.RGB {
 // renders rather than the hardcoded classic xterm table. It falls back to
 // the xterm table for the 256-cube, for unreported/unknown slots, and when
 // palette inheritance is disabled.
-func indexedToRGB(t Theme, index int) renderer.RGB {
+func indexedToRGB(t TerminalColors, index int) renderer.RGB {
 	if rgb, ok := t.PaletteColor(index); ok {
 		return rgb
 	}
@@ -589,14 +589,14 @@ func xterm256Color(index int) renderer.RGB {
 	return xterm256Base[index%len(xterm256Base)]
 }
 
-func SelectionStyle(t Theme) renderer.Style {
+func SelectionStyle(t TerminalColors) renderer.Style {
 	if !usable(t) {
 		return inverseStyle()
 	}
 	return AccentStyle(t)
 }
 
-func usable(t Theme) bool {
+func usable(t TerminalColors) bool {
 	return t.Known && t.HasFG && t.HasBG
 }
 
