@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"runtime"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -952,7 +951,7 @@ func TestLogicalPhysicalLossFanout(t *testing.T) {
 // connections leaves no goroutine behind.
 func TestLogicalNoGoroutineLeak(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		before := runtime.NumGoroutine()
+		before := bubbleGoroutines(t)
 
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
@@ -981,7 +980,7 @@ func TestLogicalNoGoroutineLeak(t *testing.T) {
 		require.NoError(t, brokerPump.Close())
 		require.NoError(t, daemonPump.Close())
 
-		requireSettled(t, func() bool { return runtime.NumGoroutine() <= before+3 }, "logical connection goroutines leaked")
+		requireNoBubbleLeak(t, before, "logical connection goroutines leaked")
 	})
 }
 
@@ -990,7 +989,7 @@ func TestLogicalNoGoroutineLeak(t *testing.T) {
 // explicit local Close.
 func TestLogicalPeerCloseReleasesGoroutines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		before := runtime.NumGoroutine()
+		before := bubbleGoroutines(t)
 
 		brokerPump, daemonPump := newPairedPumps(t, DefaultMuxCeilings())
 		connector := mustConnector(t, brokerPump)
@@ -1018,7 +1017,7 @@ func TestLogicalPeerCloseReleasesGoroutines(t *testing.T) {
 		require.NoError(t, brokerPump.Close())
 		require.NoError(t, daemonPump.Close())
 
-		requireSettled(t, func() bool { return runtime.NumGoroutine() <= before+3 }, "peer-closed logical connection goroutines leaked")
+		requireNoBubbleLeak(t, before, "peer-closed logical connection goroutines leaked")
 	})
 }
 

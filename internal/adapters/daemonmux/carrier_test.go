@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -216,7 +215,7 @@ func TestFramedCarrierBridgeReceiveContextCancelReleasesRead(t *testing.T) {
 		bridge, err := NewPreambleCarrier(raw.mock)
 		require.NoError(t, err)
 
-		before := runtime.NumGoroutine()
+		before := bubbleGoroutines(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		recvDone := make(chan error, 1)
 		go func() {
@@ -229,7 +228,7 @@ func TestFramedCarrierBridgeReceiveContextCancelReleasesRead(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		require.Equal(t, int64(1), raw.closes.Load(), "cancellation must release the blocked raw read")
 		require.NoError(t, bridge.Close())
-		requireSettled(t, func() bool { return runtime.NumGoroutine() <= before+1 }, "the bridge must not abandon its receive worker (before=%d now=%d)", before, runtime.NumGoroutine())
+		requireNoBubbleLeak(t, before, "the bridge must not abandon its receive worker")
 	})
 }
 
@@ -242,7 +241,7 @@ func TestFramedCarrierBridgeCloseInterruptsBlockedReceiveAndIsConcurrentSafe(t *
 		bridge, err := NewPreambleCarrier(raw.mock)
 		require.NoError(t, err)
 
-		before := runtime.NumGoroutine()
+		before := bubbleGoroutines(t)
 		recvDone := make(chan error, 1)
 		go func() {
 			_, err := bridge.Receive(context.Background())
@@ -268,7 +267,7 @@ func TestFramedCarrierBridgeCloseInterruptsBlockedReceiveAndIsConcurrentSafe(t *
 
 		err = <-recvDone
 		require.ErrorIs(t, err, ErrCarrierClosed)
-		requireSettled(t, func() bool { return runtime.NumGoroutine() <= before+1 }, "Close must join every bridge worker (before=%d now=%d)", before, runtime.NumGoroutine())
+		requireNoBubbleLeak(t, before, "Close must join every bridge worker")
 	})
 }
 
@@ -276,10 +275,8 @@ func TestFramedCarrierBridgeCloseInterruptsBlockedReceiveAndIsConcurrentSafe(t *
 // framed transport: the shared framing round-trips through the bridge, the
 // preamble bound refuses an oversized frame before its body, and Negotiate
 // raises the bound for a larger negotiated frame.
-// Synctest exception: streamframe globally pools completion channels; using a
-// bubble here leaks bubble-owned channels into subsequent tests and -count runs.
 func TestFramedCarrierBridgeOverIPCFramer(t *testing.T) {
-	t.Run("preamble and negotiated frames round trip", func(t *testing.T) {
+	t.Run("preamble and negotiated frames round trip", inBubble(func(t *testing.T) {
 		left, right := net.Pipe()
 		t.Cleanup(func() {
 			_ = left.Close()
@@ -325,9 +322,9 @@ func TestFramedCarrierBridgeOverIPCFramer(t *testing.T) {
 		result := <-peerResult
 		require.NoError(t, result.err)
 		require.Equal(t, outbound, result.envelope.Payload)
-	})
+	}))
 
-	t.Run("oversized preamble frame is refused before its body", func(t *testing.T) {
+	t.Run("oversized preamble frame is refused before its body", inBubble(func(t *testing.T) {
 		left, right := net.Pipe()
 		t.Cleanup(func() {
 			_ = left.Close()
@@ -344,5 +341,5 @@ func TestFramedCarrierBridgeOverIPCFramer(t *testing.T) {
 		go func() { _, _ = right.Write(binary.BigEndian.AppendUint32(nil, 1<<20)) }()
 		_, err = bridge.Receive(context.Background())
 		require.ErrorIs(t, err, streamframe.ErrTooLarge)
-	})
+	}))
 }

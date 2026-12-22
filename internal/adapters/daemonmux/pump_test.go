@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -706,7 +705,7 @@ func TestPumpCarrierLossFanoutOrdering(t *testing.T) {
 // nil, the carrier is closed, and no pump goroutine survives.
 func TestPumpCancellationNoLeak(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		before := runtime.NumGoroutine()
+		before := bubbleGoroutines(t)
 		pump, carrier := newTestPump(t, DirectionClient)
 		ctx, cancel := context.WithCancel(context.Background())
 		pump.Start(ctx)
@@ -730,7 +729,7 @@ func TestPumpCancellationNoLeak(t *testing.T) {
 		requireSettled(t, func() bool { return channelClosed(pump.readerDone) })
 		requireSettled(t, func() bool { return channelClosed(pump.writerDone) })
 		requireSettled(t, func() bool { return carrier.closeCalls() == 1 })
-		requireSettled(t, func() bool { return runtime.NumGoroutine() <= before+2 }, "pump goroutines leaked after cancellation")
+		requireNoBubbleLeak(t, before, "pump goroutines leaked after cancellation")
 	})
 }
 

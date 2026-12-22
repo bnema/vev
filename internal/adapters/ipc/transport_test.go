@@ -320,86 +320,88 @@ func TestTransportAsyncEgressPreservesWelcomeBeforeOutput(t *testing.T) {
 	}
 }
 
-// real I/O: net.Pipe-backed transport with a pooled-channel framer that cannot run in a synctest bubble.
 func TestTransportSendWaitsForEgressCapacity(t *testing.T) {
-	const timeout = time.Second
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = time.Second
 
-	serverConn, clientConn := net.Pipe()
-	defer func() { _ = serverConn.Close() }()
-	defer func() { _ = clientConn.Close() }()
-	if err := clientConn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		t.Fatalf("SetDeadline client connection: %v", err)
-	}
-
-	server := NewTransport(serverConn)
-	defer closeTransport(t, server)
-	client := NewTransport(clientConn)
-	defer closeTransport(t, client)
-	async, ok := server.(wire.AsyncTransport)
-	if !ok {
-		t.Fatal("IPC transport does not implement AsyncTransport")
-	}
-
-	queued := fillAsyncEgress(t, async, timeout)
-	want := wire.Envelope{Payload: []byte("synchronous")}
-	sent := make(chan error, 1)
-	go func() { sent <- server.Send(want) }()
-	// Send must park behind the full egress queue; wait until it has, then
-	// prove it has not returned.
-	waitSendParked(t, timeout)
-	select {
-	case err := <-sent:
-		t.Fatalf("Send returned before capacity was available: %v", err)
-	default:
-	}
-
-	for _, want := range append(queued, want) {
-		got, err := client.Recv()
-		if err != nil {
-			t.Fatalf("Recv: %v", err)
+		serverConn, clientConn := net.Pipe()
+		defer func() { _ = serverConn.Close() }()
+		defer func() { _ = clientConn.Close() }()
+		if err := clientConn.SetDeadline(time.Now().Add(timeout)); err != nil {
+			t.Fatalf("SetDeadline client connection: %v", err)
 		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("Recv = %#v, want %#v", got, want)
+
+		server := NewTransport(serverConn)
+		defer closeTransport(t, server)
+		client := NewTransport(clientConn)
+		defer closeTransport(t, client)
+		async, ok := server.(wire.AsyncTransport)
+		if !ok {
+			t.Fatal("IPC transport does not implement AsyncTransport")
 		}
-	}
-	select {
-	case err := <-sent:
-		if err != nil {
-			t.Fatalf("Send after draining: %v", err)
+
+		queued := fillAsyncEgress(t, async, timeout)
+		want := wire.Envelope{Payload: []byte("synchronous")}
+		sent := make(chan error, 1)
+		go func() { sent <- server.Send(want) }()
+		// Send must park behind the full egress queue; wait until it has, then
+		// prove it has not returned.
+		synctest.Wait()
+		select {
+		case err := <-sent:
+			t.Fatalf("Send returned before capacity was available: %v", err)
+		default:
 		}
-	case <-time.After(timeout):
-		t.Fatal("Send did not return after draining")
-	}
+
+		for _, want := range append(queued, want) {
+			got, err := client.Recv()
+			if err != nil {
+				t.Fatalf("Recv: %v", err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("Recv = %#v, want %#v", got, want)
+			}
+		}
+		select {
+		case err := <-sent:
+			if err != nil {
+				t.Fatalf("Send after draining: %v", err)
+			}
+		case <-time.After(timeout):
+			t.Fatal("Send did not return after draining")
+		}
+	})
 }
 
-// real I/O: net.Pipe-backed transport with a pooled-channel framer that cannot run in a synctest bubble.
 func TestTransportCloseInterruptsSendWaitingForEgressCapacity(t *testing.T) {
-	const timeout = time.Second
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = time.Second
 
-	serverConn, clientConn := net.Pipe()
-	defer func() { _ = clientConn.Close() }()
+		serverConn, clientConn := net.Pipe()
+		defer func() { _ = clientConn.Close() }()
 
-	server := NewTransport(serverConn)
-	defer closeTransport(t, server)
-	async, ok := server.(wire.AsyncTransport)
-	if !ok {
-		t.Fatal("IPC transport does not implement AsyncTransport")
-	}
-	fillAsyncEgress(t, async, timeout)
-
-	sent := make(chan error, 1)
-	go func() { sent <- server.Send(wire.Envelope{Payload: []byte("synchronous")}) }()
-	waitSendParked(t, timeout)
-
-	closeTransport(t, server)
-	select {
-	case err := <-sent:
-		if !errors.Is(err, errClosed) {
-			t.Fatalf("Send after Close = %v, want errClosed", err)
+		server := NewTransport(serverConn)
+		defer closeTransport(t, server)
+		async, ok := server.(wire.AsyncTransport)
+		if !ok {
+			t.Fatal("IPC transport does not implement AsyncTransport")
 		}
-	case <-time.After(timeout):
-		t.Fatal("Close did not interrupt Send")
-	}
+		fillAsyncEgress(t, async, timeout)
+
+		sent := make(chan error, 1)
+		go func() { sent <- server.Send(wire.Envelope{Payload: []byte("synchronous")}) }()
+		synctest.Wait()
+
+		closeTransport(t, server)
+		select {
+		case err := <-sent:
+			if !errors.Is(err, errClosed) {
+				t.Fatalf("Send after Close = %v, want errClosed", err)
+			}
+		case <-time.After(timeout):
+			t.Fatal("Close did not interrupt Send")
+		}
+	})
 }
 
 // closeTransport uses real I/O; its waits are wall-clock bounded.

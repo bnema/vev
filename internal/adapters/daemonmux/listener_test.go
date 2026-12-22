@@ -3,7 +3,6 @@ package daemonmux
 import (
 	"context"
 	"io"
-	"runtime"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -69,11 +68,14 @@ func newListenerClock(t *testing.T, start time.Time) *listenerClock {
 }
 func (c *listenerClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
 
-// Advance moves time forward and fires every timer that came due.
+// Advance moves time forward and fires every timer that came due. It first lets
+// the bubble settle: a watchdog caught between reading the clock and arming its
+// timer would otherwise arm it from the new time and never fire.
 func (c *listenerClock) Advance(d time.Duration) {
 	if d < 0 {
 		panic("daemonmux test: listenerClock.Advance requires a non-negative duration")
 	}
+	synctest.Wait()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
@@ -852,7 +854,7 @@ func TestListenerPhysicalLossUnblocksAll(t *testing.T) {
 // entry behind.
 func TestListenerCloseUnblocksAcceptAndJoinsGoroutines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		before := runtime.NumGoroutine()
+		before := bubbleGoroutines(t)
 
 		h := newListenerHarness(t, listenerIdleBudget, MaxAcceptQueue)
 		probe := h.acceptAsync()
@@ -882,7 +884,7 @@ func TestListenerCloseUnblocksAcceptAndJoinsGoroutines(t *testing.T) {
 
 		awaitClosed(t, daemonConnection.watchDone, listenerTestDeadline)
 		require.False(t, watchRegistered(h.daemonPump, 1), "listener connection leaked a pump watch entry")
-		requireSettled(t, func() bool { return runtime.NumGoroutine() <= before+3 }, "listener goroutines leaked")
+		requireNoBubbleLeak(t, before, "listener goroutines leaked")
 	})
 }
 
