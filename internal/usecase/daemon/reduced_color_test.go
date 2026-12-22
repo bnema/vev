@@ -75,7 +75,6 @@ func reducedChromeFrame(t *testing.T, color terminalcap.ColorCapabilities) (comp
 		status:         statusSnapshot{session: "work", tabs: []statusTab{{name: "one", paneTitle: "sh"}, {name: "two", paneTitle: "vim", active: true, attention: true}}},
 		attentionFrame: pulseFrameCount / 2,
 		mru:            []recentRouteDisplay{{name: "alp"}, {name: "beta"}},
-		dim:            resolved.Dim,
 	}
 	state.panes[0].title, state.panes[1].title = "left", "right"
 	state.overlays.notices = []domain.Notification{{Code: domain.NoticeUser, Severity: domain.NoticeWarn, Message: "careful", Count: 1}}
@@ -242,5 +241,5 @@ func TestAppliedThemeIsPerAttachment(t *testing.T) {
 	require.False(t, rgb.Resolved.Styles.Reduced)
 	require.False(t, reduced.Resolved.Styles.SurfaceActive.HasBackgroundRGB)
 	require.True(t, rgb.Resolved.Styles.SurfaceActive.HasBackgroundRGB)
-	require.Equal(t, themeui.Resolve(rgb.Terminal, themeui.ChromePolicy{}).Styles, rgb.Resolved.Styles)
+	require.Equal(t, themeui.Resolve(rgb.Resolved.Chrome, themeui.ChromePolicy{}).Styles, rgb.Resolved.Styles)
 }

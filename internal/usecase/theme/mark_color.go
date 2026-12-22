@@ -6,7 +6,8 @@ import (
 )
 
 // withMarkColors resolves every mark color to a foreground-only style: the
-// terminal palette RGB when known, else the indexed slot. fade records whether
+// terminal palette RGB when known and inherited by the policy, else the indexed
+// slot, which the terminal colors itself. fade records whether
 // MRU entry text is faded, which MarkFlag mirrors.
 func withMarkColors(s Styles, t TerminalColors, policy ChromePolicy, fade bool) Styles {
 	for c := domain.MarkColorRed; c < domain.MarkColorCount; c++ {

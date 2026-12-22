@@ -358,7 +358,7 @@ func (d *Daemon) resolveAppliedTheme(raw theme.TerminalColors, color terminalcap
 	if config.barTransparent {
 		resolved.Styles = resolved.Styles.WithTransparentBar()
 	}
-	return appliedTheme{Terminal: raw, Resolved: resolved}
+	return appliedTheme{Resolved: resolved}
 }
 
 func (d *Daemon) reapplyThemeAllSessions() {

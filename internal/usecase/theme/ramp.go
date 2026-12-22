@@ -37,26 +37,26 @@ type Ramp struct {
 
 // BuildRamp derives every RGB surface from the terminal background and one
 // resolved accent. It deliberately never uses indexed colors for backgrounds.
-func BuildRamp(t TerminalColors, policy ChromePolicy, accent Accent) Ramp {
+func BuildRamp(t TerminalColors, accent Accent) Ramp {
 	if !accent.Known || accent.IndexedOnly || !usable(t) {
-		return neutralRamp(t, policy)
+		return neutralRamp(t)
 	}
 
 	bar, ok := surfaceAtOrBelow(t, accent.RGB, 8)
 	if !ok {
-		return neutralRamp(t, policy)
+		return neutralRamp(t)
 	}
 	inactive, ok := surfaceAtOrBelow(t, accent.RGB, 14)
 	if !ok {
-		return neutralRamp(t, policy)
+		return neutralRamp(t)
 	}
 	recent, ok := surfaceAtOrBelow(t, accent.RGB, 22)
 	if !ok {
-		return neutralRamp(t, policy)
+		return neutralRamp(t)
 	}
 	active, ok := surfaceAtOrBelow(t, accent.RGB, 100)
 	if !ok {
-		return neutralRamp(t, policy)
+		return neutralRamp(t)
 	}
 
 	return Ramp{
@@ -168,16 +168,23 @@ func foregroundStyle(color renderer.RGB) renderer.Style {
 	return style
 }
 
-func neutralRamp(t TerminalColors, policy ChromePolicy) Ramp {
-	styles := neutralStyles(t, policy)
+// neutralRamp holds the accent-free surfaces and borders. Sessions and active
+// tabs use the full-strength neutral endpoint.
+func neutralRamp(t TerminalColors) Ramp {
+	bar, active := renderer.DefaultStyle(), inverseStyle()
+	if usable(t) {
+		bar = rgbSurface(t.Foreground, Blend(t.Background, t.Foreground, 0.12))
+		active = rgbSurface(t.Background, t.Foreground)
+	}
+	border := neutralBorder(t)
 	return Ramp{
-		SurfaceBar:      styles.SurfaceBar,
-		SurfaceInactive: styles.SurfaceInactive,
-		SurfaceRecent:   styles.SurfaceRecent,
-		SurfaceActive:   styles.SurfaceActive,
-		BorderMuted:     styles.BorderMuted,
-		BorderActive:    styles.BorderActive,
-		BorderWarn:      styles.BorderWarn,
+		SurfaceBar:      bar,
+		SurfaceInactive: bar,
+		SurfaceRecent:   bar,
+		SurfaceActive:   active,
+		BorderMuted:     border,
+		BorderActive:    border,
+		BorderWarn:      border,
 	}
 }
 

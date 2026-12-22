@@ -172,8 +172,8 @@ type Styles struct {
 	// amber and stays distinct from Error regardless of the accent hue.
 	BorderWarn renderer.Style
 	// NeutralBorder is the non-accent structural border for pane dividers and
-	// unfocused pane title bars. It is resolved with the rest of the immutable
-	// chrome snapshot so composition never derives theme colors.
+	// unfocused pane title bars, already faded into the chrome background. It
+	// is resolved with the rest of the immutable chrome snapshot so composition never derives theme colors.
 	NeutralBorder renderer.Style
 
 	TabInactive      renderer.Style

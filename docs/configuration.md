@@ -293,7 +293,7 @@ If the daemon refuses to start because its session data is broken, do not edit t
 | `theme.accent = rgb:74e7d4` | Use an explicit six-digit sRGB hex accent (hex digits are case-insensitive). |
 | `bar.background = off` | Keep the terminal background behind the top and bottom bars (useful with a transparent terminal). Tabs and recent sessions keep their colors. No effect on 16-color and mono terminals, where bars already use it. |
 
-- vev only colors its own UI (bars, borders, palette). Pane content keeps its colors; inactive panes and the background of a popup fade using your terminal's own colors, whatever the theme settings.
+- vev only colors its own UI (bars, borders, palette). Pane content keeps its colors, but inactive panes and the background of a popup fade. On truecolor and 256-color terminals the fade uses the colors your terminal reports, whatever the theme settings. On 16-color and monochrome terminals the background of a popup turns faint and inactive panes do not fade.
 - Tinted backgrounds need a truecolor or 256-color terminal. On 16-color and monochrome terminals vev uses bold, reverse, and faint instead. See [terminal colors](terminal.md#colors).
 - `terminal.colors` forces the color mode of your terminal (`auto`, `truecolor`, `256`, `16`, `mono`). `VEV_COLORS` overrides it. See [terminal colors](terminal.md#colors).
 - vev follows light/dark switches your terminal reports. It cannot see palette changes the terminal does not report.

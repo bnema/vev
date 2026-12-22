@@ -136,7 +136,6 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 		HasFG: true, HasBG: true, Known: true,
 		Palette: paletteColors, PaletteKnown: 1<<2 | 1<<10,
 	}
-	indexedTheme := accentTheme
 	neutralTheme := accentTheme
 	neutralTheme.PaletteKnown = 0
 	neutralTheme.SchemeKnown = false
@@ -144,6 +143,8 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 	defaults := domain.Defaults()
 	paletteOff := defaults
 	paletteOff.ThemePalette = false
+	slotAccent := defaults
+	slotAccent.ThemeAccent = domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}
 	forcedDark := defaults
 	forcedDark.Theme = domain.ThemeDark
 	forcedLight := defaults
@@ -152,9 +153,11 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 		name   string
 		raw    themeui.TerminalColors
 		config domain.Config
+		mode   terminalcap.ColorMode
 	}{
 		{name: "truecolor accent", raw: accentTheme, config: defaults},
-		{name: "ansi256", raw: indexedTheme, config: defaults},
+		{name: "256 colors", raw: accentTheme, config: defaults, mode: terminalcap.ANSI256},
+		{name: "indexed accent", raw: neutralTheme, config: slotAccent},
 		{name: "palette off", raw: accentTheme, config: paletteOff},
 		{name: "forced dark", raw: accentTheme, config: forcedDark},
 		{name: "forced light", raw: accentTheme, config: forcedLight},
@@ -166,7 +169,7 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 			synctest.Test(t, func(t *testing.T) {
 				d := newTestDaemon(t, nil, newStubClock(t))
 				d.ApplyConfig(tt.config)
-				applied := d.resolveAppliedTheme(tt.raw, terminalcap.ColorCapabilities{})
+				applied := d.resolveAppliedTheme(tt.raw, terminalcap.ColorCapabilities{Mode: tt.mode})
 				model := palette.New(palette.CommandResults([]command.Command{
 					{Code: "ONE", Name: "One", Desc: "first description"},
 					{Code: "TWO", Name: "Two", Desc: "second description"},
@@ -184,7 +187,7 @@ func TestCaptureOverlayLayersPreservesPaletteDescriptionSurfaceAcrossFallbacks(t
 				inactive := state.overlays.palette.inner.At(4, 1).Style
 				require.Equal(t, state.styles.PickerDescription.Canonical().Foreground, inactive.Canonical().Foreground)
 				require.Equal(t, state.styles.PickerDescription.HasForegroundRGB, inactive.HasForegroundRGB)
-				require.Equal(t, state.styles.PickerDescription.ForegroundRGB, inactive.ForegroundRGB)
+				require.Equal(t, state.styles.PickerDescription.Canonical().ForegroundRGB, inactive.Canonical().ForegroundRGB)
 				require.False(t, inactive.HasBackgroundRGB)
 				require.True(t, state.overlays.palette.inner.At(31, 1).Style.Equal(state.styles.PickerBase), "inactive row filler keeps the terminal background")
 

@@ -312,9 +312,6 @@ type barState struct {
 	// glyphs is the attachment's resolved ui.glyphs set; the zero value
 	// draws Nerd Font glyphs.
 	glyphs ui.GlyphSet
-	// dim contains the terminal colors used to blend RGB dimming. Its zero
-	// value is a valid no-report fallback.
-	dim themeui.TerminalColors
 }
 
 type statusSnapshot struct {

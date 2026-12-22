@@ -161,28 +161,39 @@ func TestLayoutFingerprintWeightChangeInvalidatesGeometryCache(t *testing.T) {
 	require.Equal(t, 'r', out.frame.At(41, 1).Rune, "weight-derived pane geometry must be reblitted at its new position")
 }
 
-func TestComposeFrameUsesCachedNeutralStructuralBorder(t *testing.T) {
-	theme := themeui.TerminalColors{Known: true, HasFG: true, HasBG: true, Foreground: renderer.RGB{R: 220, G: 210, B: 200}, Background: renderer.RGB{R: 20, G: 30, B: 40}}
-	neutralBorder := renderer.Style{HasForegroundRGB: true, ForegroundRGB: renderer.RGB{R: 170, G: 80, B: 30}}
-	expected := themeui.NewDimmer(theme).Dim(neutralBorder)
+// TestStructuralChromeFollowsConfiguredTheme pins dividers and unfocused titles
+// to the configured theme when the terminal reports the opposite colors: only
+// faded content blends with the terminal's own.
+func TestStructuralChromeFollowsConfiguredTheme(t *testing.T) {
+	light := themeui.TerminalColors{Known: true, HasFG: true, HasBG: true, Background: renderer.RGB{R: 255, G: 255, B: 255}}
+	dark := themeui.TerminalColors{Known: true, HasFG: true, HasBG: true, Foreground: renderer.RGB{R: 255, G: 255, B: 255}}
+	for _, tt := range []struct {
+		name     string
+		terminal themeui.TerminalColors
+		policy   themeui.ChromePolicy
+		chrome   themeui.TerminalColors
+	}{
+		{name: "auto", terminal: dark, chrome: dark},
+		{name: "palette off", terminal: dark, policy: themeui.ChromePolicy{PaletteOff: true}, chrome: dark},
+		{name: "forced dark on a light terminal", terminal: light, policy: themeui.ChromePolicy{Mode: domain.ThemeDark}, chrome: themeui.BuiltinDark},
+		{name: "forced light on a dark terminal", terminal: dark, policy: themeui.ChromePolicy{Mode: domain.ThemeLight}, chrome: themeui.BuiltinLight},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			resolved := themeui.Resolve(tt.terminal, tt.policy)
+			border := renderer.DefaultStyle()
+			border.HasForegroundRGB = true
+			border.ForegroundRGB = themeui.Blend(tt.chrome.Foreground, tt.chrome.Background, 0.40)
+			want := themeui.NewDimmer(tt.chrome).Dim(border).Canonical()
 
-	t.Run("divider", func(t *testing.T) {
-		state := cachedSplitState("horizontal-left", "left", layout.Horizontal, theme)
-		state.styles.NeutralBorder = neutralBorder
+			split := cachedSplitState("structural", "left", layout.Horizontal, resolved.Dim)
+			split.styles = resolved.Styles
+			require.Equal(t, want, composeFrame(split, composeCacheInput{}).frame.At(20, 1).Style.Canonical(), "divider")
 
-		out := composeFrame(state, composeCacheInput{})
-		require.Equal(t, expected, out.frame.At(20, 1).Style)
-	})
-
-	t.Run("unfocused title", func(t *testing.T) {
-		state := cachedStackTitleState("collapsed", 1, true)
-		state.dim = theme
-		state.styles = themeui.Resolve(theme, themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentAuto}}).Styles
-		state.styles.NeutralBorder = neutralBorder
-
-		out := composeFrame(state, composeCacheInput{})
-		require.Equal(t, expected, out.frame.At(0, 1).Style)
-	})
+			stack := cachedStackTitleState("collapsed", 1, true)
+			stack.dim, stack.styles = resolved.Dim, resolved.Styles
+			require.Equal(t, want, composeFrame(stack, composeCacheInput{}).frame.At(0, 1).Style.Canonical(), "unfocused title")
+		})
+	}
 }
 
 func TestComposeFrameStackDrawsTitleBarsAndDimsCollapsed(t *testing.T) {

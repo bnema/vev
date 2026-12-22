@@ -12,7 +12,7 @@ import (
 func TestBuildRampUsesExactSemanticWeights(t *testing.T) {
 	theme := rampTheme(false)
 	accent := Accent{RGB: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}, Slot: 2, Known: true}
-	ramp := BuildRamp(theme, ChromePolicy{}, accent)
+	ramp := BuildRamp(theme, accent)
 
 	for name, got := range map[string]renderer.Style{
 		"bar":      ramp.SurfaceBar,
@@ -36,7 +36,7 @@ func TestBuildRampAdaptsTextAndBordersForDarkAndLightThemes(t *testing.T) {
 		t.Run(map[bool]string{false: "dark", true: "light"}[light], func(t *testing.T) {
 			theme := rampTheme(light)
 			accent := Accent{RGB: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}, Known: true}
-			ramp := BuildRamp(theme, ChromePolicy{}, accent)
+			ramp := BuildRamp(theme, accent)
 			for name, style := range map[string]renderer.Style{
 				"bar": ramp.SurfaceBar, "inactive": ramp.SurfaceInactive,
 				"recent": ramp.SurfaceRecent, "active": ramp.SurfaceActive,
@@ -57,7 +57,7 @@ func TestBuildRampReducesActiveToHighestSafeWeight(t *testing.T) {
 		HasFG:      true, HasBG: true, Known: true,
 	}
 	accent := Accent{RGB: renderer.RGB{R: 0x7d, G: 0xb5, B: 0xb5}, Known: true}
-	ramp := BuildRamp(theme, ChromePolicy{}, accent)
+	ramp := BuildRamp(theme, accent)
 
 	wantWeight := -1
 	for weight := 100; weight >= 0; weight-- {
@@ -84,7 +84,7 @@ func TestBuildRampWarnBorderIsAmberAndDistinctAcrossAccentHues(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			accent := Accent{RGB: accentRGB, Known: true}
-			ramp := BuildRamp(theme, ChromePolicy{}, accent)
+			ramp := BuildRamp(theme, accent)
 
 			require.True(t, ramp.BorderWarn.HasForegroundRGB)
 			require.False(t, ramp.BorderWarn.HasBackgroundRGB)
@@ -151,7 +151,7 @@ func TestMRUStylePlacesHistoryBetweenActiveAndBar(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ramp := BuildRamp(tt.theme, ChromePolicy{}, Accent{RGB: tt.accent, Known: true})
+			ramp := BuildRamp(tt.theme, Accent{RGB: tt.accent, Known: true})
 			require.True(t, ramp.rgb)
 			bar, active := ramp.SurfaceBar.BackgroundRGB, ramp.SurfaceActive.BackgroundRGB
 			for count := 1; count <= 9; count++ {
@@ -214,7 +214,7 @@ func TestDimTextStopsAtNormalTextContrast(t *testing.T) {
 }
 
 func TestMRUStyleWithoutRGBKeepsRecentSurface(t *testing.T) {
-	ramp := neutralRamp(rampTheme(false), ChromePolicy{})
+	ramp := neutralRamp(rampTheme(false))
 	require.Equal(t, ramp.SurfaceRecent, MRUStyle(ramp, 0, 3))
 }
 
@@ -230,7 +230,7 @@ func TestResolveBuildsCompleteStylesFromOneAccent(t *testing.T) {
 	require.Equal(t, resolved.Ramp.SurfaceActive, resolved.Styles.SurfaceActive)
 	require.Equal(t, resolved.Ramp.BorderActive, resolved.Styles.BorderActive)
 	require.Equal(t, resolved.Ramp.BorderWarn, resolved.Styles.BorderWarn)
-	require.Equal(t, foregroundStyle(Blend(theme.Foreground, theme.Background, 0.40)), resolved.Styles.NeutralBorder)
+	require.Equal(t, NewDimmer(theme).Dim(foregroundStyle(Blend(theme.Foreground, theme.Background, 0.40))), resolved.Styles.NeutralBorder)
 	require.True(t, resolved.Styles.TabActive.Bold)
 	require.Equal(t, resolved.Styles.SurfaceRecent, resolved.Styles.MRURecent)
 	require.Equal(t, renderer.DefaultStyle(), resolved.Styles.PickerBase)

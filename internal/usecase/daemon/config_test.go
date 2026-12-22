@@ -69,20 +69,20 @@ func TestApplyThemeCopiesTerminalPaletteAndHotReloadGatesIt(t *testing.T) {
 		stopOverlayTimersAtCleanup(t, ac)
 
 		clientPalette := [16]renderer.RGB{}
-		clientPalette[1] = renderer.RGB{R: 1, G: 2, B: 3}
-		clientPalette[12] = renderer.RGB{R: 4, G: 5, B: 6}
+		clientPalette[2] = renderer.RGB{R: 125, G: 181, B: 181}
+		clientPalette[10] = clientPalette[2]
 		d.applyTheme(sess, ac, protocol.Theme{
 			HasForeground: true,
 			Foreground:    renderer.RGB{R: 7, G: 8, B: 9},
 			HasBackground: true,
 			Background:    renderer.RGB{R: 10, G: 11, B: 12},
 			Palette:       clientPalette,
-			PaletteKnown:  1<<1 | 1<<12,
+			PaletteKnown:  1<<2 | 1<<10,
 		})
 
 		require.Equal(t, clientPalette, ac.getClientTheme().Palette)
-		require.Equal(t, uint16(1<<1|1<<12), ac.getClientTheme().PaletteKnown)
-		require.Equal(t, clientPalette, ac.getAppliedTheme().Terminal.Palette)
+		require.Equal(t, uint16(1<<2|1<<10), ac.getClientTheme().PaletteKnown)
+		require.Equal(t, clientPalette[2], ac.getAppliedTheme().Resolved.Accent.RGB)
 
 		cfg := domain.Defaults()
 		cfg.ThemePalette = false
@@ -90,10 +90,9 @@ func TestApplyThemeCopiesTerminalPaletteAndHotReloadGatesIt(t *testing.T) {
 
 		// ApplyConfig reuses the live client report and repaints without requiring
 		// a reconnect; only palette inheritance changes.
-		reloaded := ac.getAppliedTheme()
-		require.Equal(t, clientPalette, reloaded.Terminal.Palette)
-		require.Equal(t, uint16(1<<1|1<<12), reloaded.Terminal.PaletteKnown)
-		require.False(t, reloaded.Resolved.Accent.Known)
+		require.Equal(t, clientPalette, ac.getClientTheme().Palette)
+		require.Equal(t, uint16(1<<2|1<<10), ac.getClientTheme().PaletteKnown)
+		require.Zero(t, ac.getAppliedTheme().Resolved.Accent, "neither an RGB nor an indexed accent")
 	})
 }
 
@@ -166,7 +165,6 @@ func TestResolveAppliedThemePolicyGate(t *testing.T) {
 
 				applied := d.resolveAppliedTheme(clientTheme, terminalcap.ColorCapabilities{})
 				require.Equal(t, tt.want, applied.Resolved.Chrome)
-				require.Equal(t, clientTheme, applied.Terminal)
 				wantDim := clientTheme
 				if tt.config.Theme != domain.ThemeAuto {
 					wantDim = tt.want

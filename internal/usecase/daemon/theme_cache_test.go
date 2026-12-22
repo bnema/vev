@@ -2,16 +2,17 @@ package daemon
 
 import (
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
 	renderer "bnema.dev/vev-vt"
+	vt "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"
 	themeui "bnema.dev/vev/internal/usecase/theme"
-	"bnema.dev/vev/internal/usecase/ui"
 )
 
 func cacheTheme() themeui.TerminalColors {
@@ -36,9 +37,9 @@ func TestThemeAccentHotReloadRebuildsAppliedSnapshot(t *testing.T) {
 	d.ApplyConfig(cfg)
 	after := ac.getAppliedTheme()
 
-	require.Equal(t, before.Terminal, after.Terminal, "an accent-only reload retains the definitive client palette")
+	require.Equal(t, before.Resolved.Dim, after.Resolved.Dim, "an accent-only reload retains the definitive client palette")
 	require.Greater(t, after.Generation, before.Generation)
-	require.Equal(t, themeui.Resolve(after.Terminal, themeui.ChromePolicy{Mode: cfg.Theme, PaletteOff: !cfg.ThemePalette, Accent: cfg.ThemeAccent}), after.Resolved)
+	require.Equal(t, themeui.Resolve(ac.getClientTheme(), themeui.ChromePolicy{Mode: cfg.Theme, PaletteOff: !cfg.ThemePalette, Accent: cfg.ThemeAccent}), after.Resolved)
 	require.Equal(t, uint8(2), after.Resolved.Accent.Slot)
 }
 
@@ -115,86 +116,71 @@ func TestAppliedThemeKeepsDimmerOutsideResolvedChrome(t *testing.T) {
 	require.Equal(t, themeui.NewDimmer(raw, themeui.WithForegroundDimming(inactivePaneForegroundDimming)).Dim(cell.Style).Canonical(), out.frame.At(2, 1).Style.Canonical())
 }
 
-func TestConfiguredChromeDimsIndexedPaneWithReportedPalette(t *testing.T) {
+// TestContentFadesWithReportedPalette drives config, terminal report, capture,
+// and composition: whatever the theme settings, an indexed color must fade from
+// what the terminal shows, never from the xterm table.
+func TestContentFadesWithReportedPalette(t *testing.T) {
 	reported := renderer.RGB{R: 0xb3, G: 0xb4, B: 0x98}
 	black := renderer.RGB{}
-	blend := func(a, b renderer.RGB, percent int) renderer.RGB {
+	builtin := themeui.BuiltinDark.Background
+	fade := func(from, to renderer.RGB, percent int) renderer.RGB {
 		channel := func(a, b uint8) uint8 { return uint8((int(a)*(100-percent) + int(b)*percent + 50) / 100) }
-		return renderer.RGB{R: channel(a.R, b.R), G: channel(a.G, b.G), B: channel(a.B, b.B)}
+		return renderer.RGB{R: channel(from.R, to.R), G: channel(from.G, to.G), B: channel(from.B, to.B)}
 	}
-	darkBackground := renderer.RGB{R: 0x18, G: 0x18, B: 0x18}
-	wantBackdrop := blend(reported, black, 35)
-	dimmedDefaultBackground := blend(black, darkBackground, 35)
-	wantBackdropWithoutDefaults := blend(reported, dimmedDefaultBackground, 35)
-	// Inactive content fades 55% from the reported slot toward the dimmed background.
-	wantInactive := blend(reported, black, 55)
-	wantInactiveWithoutDefaults := blend(reported, dimmedDefaultBackground, 55)
-	xtermBlue := renderer.RGB{B: 0xff}
-
 	for _, tt := range []struct {
-		name           string
-		mode           domain.ThemeMode
-		palette        bool
-		noDefaults     bool
-		wantInactive   renderer.RGB
-		wantBackdrop   renderer.RGB
-		wantBackground renderer.RGB
+		name       string
+		mode       domain.ThemeMode
+		paletteOff bool
+		noDefaults bool
+		wantBG     renderer.RGB
 	}{
-		{name: "palette off", palette: false, wantInactive: wantInactive, wantBackdrop: wantBackdrop, wantBackground: black},
-		{name: "forced dark", mode: domain.ThemeDark, palette: true, wantInactive: wantInactive, wantBackdrop: wantBackdrop, wantBackground: black},
-		{name: "forced light", mode: domain.ThemeLight, palette: true, wantInactive: wantInactive, wantBackdrop: wantBackdrop, wantBackground: black},
-		{name: "forced dark without reported defaults", mode: domain.ThemeDark, palette: true, noDefaults: true, wantInactive: wantInactiveWithoutDefaults, wantBackdrop: wantBackdropWithoutDefaults, wantBackground: dimmedDefaultBackground},
+		{name: "auto", wantBG: black},
+		{name: "palette off", paletteOff: true, wantBG: black},
+		{name: "forced dark", mode: domain.ThemeDark, wantBG: black},
+		{name: "forced light", mode: domain.ThemeLight, wantBG: black},
+		{name: "forced dark without reported defaults", mode: domain.ThemeDark, noDefaults: true, wantBG: builtin},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			d, sess, ac, _ := newManualSessionWithPTYs(t)
-			cfg := domain.Defaults()
-			cfg.Theme = tt.mode
-			cfg.ThemePalette = tt.palette
-			d.ApplyConfig(cfg)
+			synctest.Test(t, func(t *testing.T) {
+				pty, release := newBlockingPTY(t)
+				defer release()
+				d, sess, ac, sends := newManualSessionWithPTYs(t, pty)
+				stopOverlayTimersAtCleanup(t, ac)
+				cfg := domain.Defaults()
+				cfg.Theme, cfg.ThemePalette = tt.mode, !tt.paletteOff
+				d.ApplyConfig(cfg)
+				msg := protocol.Theme{PaletteKnown: 1 << 12}
+				msg.Palette[12] = reported
+				if !tt.noDefaults {
+					msg.HasForeground, msg.HasBackground = true, true
+					msg.Foreground = renderer.RGB{R: 0xee, G: 0xee, B: 0xee}
+				}
+				d.applyTheme(sess, ac, msg)
+				sess.tabs[0].focusedPane().screen.Write([]byte("\x1b[2J\x1b[H\x1b[38;5;12mX"))
+				d.paint(sess, ac, true, nil)
+				d.handleInput(sess, ac, []byte("\x1b "))
+				require.True(t, ac.overlays.paletteActive())
 
-			msg := protocol.Theme{PaletteKnown: 1 << 12}
-			msg.Palette[12] = reported
-			if !tt.noDefaults {
-				msg.HasForeground, msg.HasBackground = true, true
-				msg.Foreground = renderer.RGB{R: 0xee, G: 0xee, B: 0xee}
-				msg.Background = black
-			}
-			d.applyTheme(sess, ac, msg)
-			applied := ac.getAppliedTheme()
-			require.Equal(t, reported, applied.Terminal.Palette[12])
-			require.Equal(t, uint16(1<<12), applied.Terminal.PaletteKnown)
-			require.Equal(t, reported, applied.Resolved.Dim.Palette[12])
-			require.Equal(t, uint16(1<<12), applied.Resolved.Dim.PaletteKnown)
-			require.NotEqual(t, xtermBlue, applied.Resolved.Dim.Palette[12])
+				synctest.Wait()
+				client := vt.NewScreen(80, 25)
+				for _, frame := range drainAllFrames(sends) {
+					if envelopeMessageName(t, frame.Payload) == "Output" {
+						mustApplyOutput(t, client, frame)
+					}
+				}
+				backdrop := client.Cell(0, 1)
+				require.Equal(t, 'X', backdrop.Rune)
+				require.Equal(t, tt.wantBG, backdrop.Style.BackgroundRGB)
+				require.Equal(t, fade(reported, tt.wantBG, 35), backdrop.Style.ForegroundRGB)
 
-			state := cachedSplitState("reported-dim-palette", "left", layout.Horizontal, applied.Resolved.Dim)
-			state.styles, state.styleGeneration = applied.Resolved.Styles, applied.Generation
-			cell := renderer.Cell{Rune: 'I', Style: renderer.Style{Foreground: 12}}
-			state.panes[0].frame.Set(0, 0, cell)
-			state.panes[1].frame.Set(0, 0, cell)
-			base := composeFrame(state, composeCacheInput{})
-			inactiveX := state.panes[1].placement.Content.X
-			inactiveY := state.panes[1].placement.Content.Y + 1
-			require.Equal(t, 'I', base.frame.At(inactiveX, inactiveY).Rune)
-			require.Equal(t, tt.wantInactive, base.frame.At(inactiveX, inactiveY).Style.ForegroundRGB)
-			require.NotEqual(t, xtermBlue, base.frame.At(inactiveX, inactiveY).Style.ForegroundRGB)
-
-			state.reset = false
-			state.panes[0].damage, state.panes[1].damage = nil, nil
-			state.overlays.promptActive = true
-			state.overlays.prompt = capturedModal{
-				active: true, focused: true,
-				presentation: ui.Presentation{
-					Bounds: domain.Rect{X: 2, Y: 1, Width: 8, Height: 2},
-					Inner:  domain.Rect{X: 3, Y: 2, Width: 6, Height: 1},
-				},
-				inner: renderer.NewFrame(6, 1),
-			}
-			composed := composeFrame(state, base.cache)
-			backdrop := composed.frame.At(0, inactiveY).Style
-			require.Equal(t, tt.wantBackdrop, backdrop.ForegroundRGB)
-			require.Equal(t, tt.wantBackground, backdrop.BackgroundRGB)
-			require.NotEqual(t, xtermBlue, backdrop.ForegroundRGB)
+				state := cachedSplitState("inactive", "left", layout.Horizontal, ac.getAppliedTheme().Resolved.Dim)
+				style := renderer.DefaultStyle()
+				style.Foreground = 12
+				state.panes[1].frame.Set(0, 0, renderer.Cell{Rune: 'X', Style: style})
+				inactive := composeFrame(state, composeCacheInput{}).frame.At(state.panes[1].placement.Content.X, 1)
+				require.Equal(t, 'X', inactive.Rune)
+				require.Equal(t, fade(reported, tt.wantBG, inactivePaneForegroundDimming), inactive.Style.ForegroundRGB)
+			})
 		})
 	}
 }

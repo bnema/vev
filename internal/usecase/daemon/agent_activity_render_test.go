@@ -177,7 +177,8 @@ func TestDoneFollowsTextWithoutPalette(t *testing.T) {
 					continue
 				}
 				found++
-				text := tt.row[i-1].Style // the entry's own space before the cell
+				text := tt.row[i-2].Style // last letter of the entry's name
+				require.True(t, text.HasForegroundRGB)
 				require.True(t, cell.Style.HasForegroundRGB)
 				require.Equal(t, text.ForegroundRGB, cell.Style.ForegroundRGB)
 				require.Equal(t, text.BackgroundRGB, cell.Style.BackgroundRGB)

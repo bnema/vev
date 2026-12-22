@@ -218,11 +218,12 @@ func TestMRUFade(t *testing.T) {
 func TestThemePaletteColor(t *testing.T) {
 	palette := [16]renderer.RGB{
 		3: {R: 0x11, G: 0x22, B: 0x33},
+		5: {R: 0x44, G: 0x55, B: 0x66}, // stale: not reported
 		7: {R: 0xaa, G: 0xbb, B: 0xcc},
 	}
 	theme := TerminalColors{
 		Palette:      palette,
-		PaletteKnown: 1<<3 | 1<<7,
+		PaletteKnown: 1<<0 | 1<<3 | 1<<7 | 1<<15,
 	}
 
 	tests := []struct {
@@ -232,7 +233,10 @@ func TestThemePaletteColor(t *testing.T) {
 		ok   bool
 	}{
 		{name: "known slot", slot: 3, want: palette[3], ok: true},
+		{name: "first slot reported black", slot: 0, ok: true},
+		{name: "last slot", slot: 15, ok: true},
 		{name: "unknown slot", slot: 4},
+		{name: "stale color of an unknown slot", slot: 5},
 		{name: "negative slot", slot: -1},
 		{name: "slot above palette", slot: 16},
 	}
@@ -244,18 +248,6 @@ func TestThemePaletteColor(t *testing.T) {
 			require.Equal(t, tt.want, got)
 		})
 	}
-}
-
-func TestPaletteColorReportsEveryKnownSlot(t *testing.T) {
-	reported := renderer.RGB{R: 0x11, G: 0x22, B: 0x33}
-	terminal := TerminalColors{PaletteKnown: 1 << 3}
-	terminal.Palette[3] = reported
-
-	got, ok := terminal.PaletteColor(3)
-	require.True(t, ok)
-	require.Equal(t, reported, got)
-	_, ok = terminal.PaletteColor(4)
-	require.False(t, ok)
 }
 
 func TestBuiltinThemesHaveNoReportedPalette(t *testing.T) {

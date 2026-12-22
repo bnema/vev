@@ -92,17 +92,14 @@ type composedRenderFrame struct {
 	reset  bool
 }
 
-// composeFrame is pure with respect to daemon ownership: it consumes only the
-// capture, the last committed cache, and an independent attachment-owned
-// scratch cache. It returns a new cache without mutating committed.
 const inactivePaneForegroundDimming = 55
 
 // frameDimmer selects reduced attribute dimming or RGB dimming once per composed frame.
-func frameDimmer(state capturedRenderState) themeui.Dimmer {
-	if state.styles.Reduced {
+func frameDimmer(reduced bool, colors themeui.TerminalColors) themeui.Dimmer {
+	if reduced {
 		return themeui.NewAttributeDimmer()
 	}
-	return themeui.NewDimmer(state.dim)
+	return themeui.NewDimmer(colors)
 }
 
 // clearOutsideLayout blanks the content cells that the shared layout does not
@@ -120,6 +117,9 @@ func clearOutsideLayout(frame renderer.Frame, content, area domain.Rect) {
 	}
 }
 
+// composeFrame is pure with respect to daemon ownership: it consumes only the
+// capture, the last committed cache, and an independent attachment-owned
+// scratch cache. It returns a new cache without mutating committed.
 func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...composeCacheInput) composedRenderFrame {
 	scratch := composeCacheInput{}
 	if len(scratchIn) > 0 {
@@ -154,8 +154,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 		styles = fallbackChromeStyles
 	}
 	state.styles = styles
-	defaultDimmer := frameDimmer(state)
-	neutralBorder := styles.NeutralBorder
+	backdropDimmer := frameDimmer(styles.Reduced, state.dim)
 	inactivePaneDimmer := themeui.NewDimmer(state.dim, themeui.WithForegroundDimming(inactivePaneForegroundDimming))
 	// The alternate cache owns these rows; the committed cache remains intact
 	// until prepare/send succeeds. Row extraction would allocate on each paint.
@@ -167,7 +166,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 	frame.WriteRow(rows+1, 0, bottomBar)
 	content := domain.Rect{Y: contentY, Width: width, Height: rows}
 	if state.layout.valid {
-		drawDividers(frame, state.layout.dividers, content.Y, defaultDimmer.Dim(neutralBorder))
+		drawDividers(frame, state.layout.dividers, content.Y, styles.NeutralBorder)
 	}
 
 	full := state.reset || !in.valid || in.frame.Width != width || in.frame.Height != frameHeight || in.layoutFingerprint != state.layout.fingerprint || in.dim != state.dim || in.styleGeneration != state.styleGeneration || in.floatingVisible != state.floating.visible
@@ -183,7 +182,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 	for _, pane := range state.panes {
 		pl := offsetPlacement(pane.placement, 0, contentY)
 		if pl.TitleBar.Height > 0 {
-			drawCapturedPaneTitleBar(frame, pl, pane.title, pane.focused, styles, neutralBorder, defaultDimmer)
+			drawCapturedPaneTitleBar(frame, pl, pane.title, pane.focused, styles)
 			if !full && in.titleGenerations[pane.id] != pane.titleGeneration {
 				damage = append(damage, renderer.Damage{Kind: renderer.DamageText, X: pl.TitleBar.X, Y: pl.TitleBar.Y, Width: pl.TitleBar.Width, Height: pl.TitleBar.Height})
 			}
@@ -224,7 +223,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 			baseDamage:   damage,
 			floating:     state.floating,
 			content:      content,
-			dimmer:       defaultDimmer,
+			dimmer:       backdropDimmer,
 			borderMuted:  styles.BorderMuted,
 			borderActive: styles.BorderActive,
 			cache:        in,
@@ -263,7 +262,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 			}
 			frame, damage = composeCapturedCopyMode(state, frame, damage, content)
 		}
-		frame, damage = composeCapturedOverlays(state, frame, damage, defaultDimmer)
+		frame, damage = composeCapturedOverlays(state, frame, damage, backdropDimmer)
 	}
 	// Release pages this composition did not need, so an attachment that stops
 	// showing toasts, popups, or modals does not pin two spare frames forever.
@@ -317,13 +316,13 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 	return composedRenderFrame{frame: frame, damage: damage, cursor: cursor, cache: outCache, reset: state.reset || (overlaysActive && !copyOnly)}
 }
 
-func drawCapturedPaneTitleBar(frame renderer.Frame, pl layout.Placement, title string, focused bool, styles themeui.Styles, neutralBorder renderer.Style, dimmer themeui.Dimmer) {
+func drawCapturedPaneTitleBar(frame renderer.Frame, pl layout.Placement, title string, focused bool, styles themeui.Styles) {
 	if pl.TitleBar.Y < 0 || pl.TitleBar.Y >= frame.Height {
 		return
 	}
 	style := styles.StatusBar
 	if !focused {
-		style = dimmer.Dim(neutralBorder)
+		style = styles.NeutralBorder
 	}
 	for x := max(pl.TitleBar.X, 0); x < min(pl.TitleBar.X+pl.TitleBar.Width, frame.Width); x++ {
 		frame.Set(x, pl.TitleBar.Y, renderer.Cell{Rune: ' ', Style: style})

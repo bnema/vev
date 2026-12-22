@@ -414,9 +414,9 @@ const defaultDimmingPercent = 35
 // it once and reuse it while rendering cells with the same theme and policy.
 type Dimmer struct {
 	theme             TerminalColors
+	byAttribute       bool // placed in theme's padding: Dim copies the receiver per cell
 	backgroundPercent int
 	foregroundPercent int
-	byAttribute       bool
 }
 
 type dimmingTarget uint8
@@ -444,8 +444,8 @@ func WithForegroundDimming(percent int) DimmerOption {
 
 // NewDimmer returns a reusable dimmer with optional per-channel overrides.
 //
-// Keep this function inlinable: it sits on the per-cell render path, and adding
-// fields or work pushes it over the inline budget (80). After changing it,
+// Build it once per composed frame; only Dim runs per cell. Keep this function
+// inlinable: adding work pushes it over the inline budget (80). After changing it,
 // check `go build -gcflags=-m=2 ./internal/usecase/theme 2>&1 | grep NewDimmer`
 // and rerun BenchmarkComposeCapturedFrame in internal/usecase/daemon.
 func NewDimmer(t TerminalColors, opts ...DimmerOption) Dimmer {

@@ -279,6 +279,7 @@ type renderCaptureRequest struct {
 	overlays        capturedOverlayRenderState
 	floatingCfg     domain.FloatingConfig
 	styles          themeui.Styles
+	dim             themeui.TerminalColors // blended by RGB dimming
 	styleGeneration uint64
 	reset           bool
 	lease           *attachmentLease
@@ -389,7 +390,7 @@ func captureLocalRenderState(
 	}
 	*state = capturedRenderState{
 		attachment: ac, sessionID: sessionID, route: route, incarnation: incarnation, lease: lease, view: view, window: window,
-		reset: reset, bars: bars, dim: bars.dim,
+		reset: reset, bars: bars, dim: request.dim,
 		uiFence:       request.uiFence,
 		focusedPaneID: focusedPaneID,
 		styles:        request.styles, styleGeneration: request.styleGeneration,

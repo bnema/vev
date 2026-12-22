@@ -93,11 +93,9 @@ type transportSnapshot struct {
 }
 
 // appliedTheme is the single immutable chrome snapshot consumed by rendering.
-// Terminal retains the client's unmodified report; Resolved separates pane and
-// dimming colors from chrome policy. Generation changes whenever either
-// terminal input or policy changes.
+// Resolved derives from the client's report (attachedClient.clientTheme) and the
+// configured policy. Generation changes whenever either one does.
 type appliedTheme struct {
-	Terminal   themeui.TerminalColors
 	Resolved   themeui.ResolvedTheme
 	Generation uint64
 }
@@ -331,7 +329,7 @@ func (ac *attachedClient) getAppliedTheme() appliedTheme {
 	if applied.Generation == 0 {
 		// An unattached client has no terminal report yet. Reuse the static
 		// neutral cache rather than resolving from a render path.
-		applied.Resolved = themeui.ResolvedTheme{Chrome: applied.Terminal, Dim: applied.Terminal, Styles: fallbackStylesFor(ac.terminalCapabilities.Color)}
+		applied.Resolved = themeui.ResolvedTheme{Styles: fallbackStylesFor(ac.terminalCapabilities.Color)}
 	}
 	return applied
 }

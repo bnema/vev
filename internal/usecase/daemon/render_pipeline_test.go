@@ -608,7 +608,7 @@ func TestComposeCapturedOverlaysMatchesKeyboardPriority(t *testing.T) {
 				setModal(tt.lower, modalAt(1, 'L', lowerStyle))
 				setModal(tt.higher, modalAt(3, 'H', higherStyle))
 
-				frame, damage := composeCapturedOverlays(state, renderer.NewFrame(5, 3), nil, frameDimmer(state))
+				frame, damage := composeCapturedOverlays(state, renderer.NewFrame(5, 3), nil, frameDimmer(state.styles.Reduced, state.dim))
 
 				require.Equal(t, 'L', frame.At(1, 1).Rune)
 				require.Equal(t, themeui.NewDimmer(theme).Dim(lowerStyle).Canonical(), frame.At(1, 1).Style.Canonical(), "the lower-priority modal is part of the higher modal backdrop")

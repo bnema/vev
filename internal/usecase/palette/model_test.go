@@ -510,6 +510,7 @@ func TestPaletteDescriptionKeepsInactiveRowSurfaceAcrossFallbacks(t *testing.T) 
 		Palette: paletteColors, PaletteKnown: 1<<2 | 1<<10,
 	}
 	indexedTheme := accentTheme
+	indexedTheme.PaletteKnown = 0
 	paletteOffTheme := accentTheme
 	neutralTheme := paletteOffTheme
 	neutralTheme.PaletteKnown = 0
@@ -520,7 +521,7 @@ func TestPaletteDescriptionKeepsInactiveRowSurfaceAcrossFallbacks(t *testing.T) 
 		policy themeui.ChromePolicy
 	}{
 		{name: "truecolor accent", theme: accentTheme, policy: themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}}},
-		{name: "ansi256", theme: indexedTheme, policy: themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}}},
+		{name: "indexed accent", theme: indexedTheme, policy: themeui.ChromePolicy{Accent: domain.ThemeAccent{Mode: domain.ThemeAccentSlot, Slot: 2}}},
 		{name: "palette off", theme: paletteOffTheme, policy: themeui.ChromePolicy{PaletteOff: true}},
 		{name: "forced dark", theme: themeui.BuiltinDark, policy: themeui.ChromePolicy{Mode: domain.ThemeDark}},
 		{name: "forced light", theme: themeui.BuiltinLight, policy: themeui.ChromePolicy{Mode: domain.ThemeLight}},

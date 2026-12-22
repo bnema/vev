@@ -442,7 +442,6 @@ func (d *Daemon) paintLocked(entry *session, ac *attachedClient, tb *tab, reset 
 	}
 	bars := d.barStateForAttachmentPaletteHintsFor(entry, ac, statusFeedback, overlays.paletteHints, overlays.paletteRouteSnapshot)
 	applied := ac.getAppliedTheme()
-	bars.dim = applied.Resolved.Dim
 	if local {
 		attentionVisible := pulseVisible(bars.attentionFrame)
 		repaintAttachedClients = sess.ackAttention(tb, ac, attentionVisible)
@@ -482,6 +481,7 @@ func (d *Daemon) paintLocked(entry *session, ac *attachedClient, tb *tab, reset 
 		overlays:        capturedOverlays,
 		floatingCfg:     floatingCfg,
 		styles:          applied.Resolved.Styles,
+		dim:             applied.Resolved.Dim,
 		styleGeneration: applied.Generation,
 		reset:           reset,
 		lease:           lease,

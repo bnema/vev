@@ -371,7 +371,9 @@ func TestSessionEntryDonePulses(t *testing.T) {
 			require.Equal(t, tt.want, got.Rune, rowText(row))
 			require.Equal(t, row[sessionCellIndex-1].Style.Background, got.Style.Background, "the cell keeps the entry background")
 			if tt.want != ' ' {
-				require.Equal(t, styles.AgentDone.Foreground, got.Style.Foreground, "the entry text color without a theme")
+				name := row[sessionCellIndex-2].Style // last letter of the entry's name
+				require.Equal(t, name.Foreground, got.Style.Foreground, "the entry text color without a theme")
+				require.Equal(t, name.HasForegroundRGB, got.Style.HasForegroundRGB)
 				require.True(t, got.Style.Bold)
 			}
 		})
@@ -422,7 +424,9 @@ func TestSessionEntryDoneBeatsWorkingTabs(t *testing.T) {
 			got := row[sessionCellIndex]
 			require.Equal(t, tt.want, got.Rune, rowText(row))
 			if tt.want != ' ' {
-				require.Equal(t, styles.AgentDone.Foreground, got.Style.Foreground, "the entry text color without a theme")
+				name := row[sessionCellIndex-2].Style // last letter of the entry's name
+				require.Equal(t, name.Foreground, got.Style.Foreground, "the entry text color without a theme")
+				require.Equal(t, name.HasForegroundRGB, got.Style.HasForegroundRGB)
 				require.True(t, got.Style.Bold)
 			}
 		})

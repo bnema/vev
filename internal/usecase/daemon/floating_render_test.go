@@ -829,7 +829,6 @@ func benchmarkCapturedRenderState() capturedRenderState {
 			topRight:    "vev",
 			bottomRight: "main",
 			mru:         []recentRouteDisplay{{name: "work"}, {name: "logs"}},
-			dim:         terminalTheme,
 		},
 		dim: terminalTheme,
 	}

@@ -28,7 +28,7 @@ func Resolve(t TerminalColors, policy ChromePolicy) ResolvedTheme {
 		dim.Palette, dim.PaletteKnown = t.Palette, t.PaletteKnown
 	}
 	accent := ResolveAccent(chrome, policy)
-	ramp := BuildRamp(chrome, policy, accent)
+	ramp := BuildRamp(chrome, accent)
 	styles := stylesFromRamp(chrome, policy, accent, ramp)
 	return ResolvedTheme{Chrome: chrome, Dim: dim, Accent: accent, Ramp: ramp, Styles: styles}
 }
@@ -53,7 +53,7 @@ func stylesFromRamp(t TerminalColors, policy ChromePolicy, accent Accent, ramp R
 		BorderMuted:     ramp.BorderMuted,
 		BorderActive:    ramp.BorderActive,
 		BorderWarn:      ramp.BorderWarn,
-		NeutralBorder:   neutralBorder(t),
+		NeutralBorder:   structuralBorder(t),
 
 		TabInactive:      ramp.SurfaceInactive,
 		TabInactiveTitle: inactiveTitle,
@@ -132,17 +132,15 @@ func indexedForeground(style renderer.Style, slot uint8) renderer.Style {
 
 // neutralStyles uses full-strength session surfaces and softer overlay selections.
 // It is used for palette-off, forced themes, incomplete defaults, and RGB-less
-// indexed fallbacks; it never uses a palette slot for chrome (mark colors
-// still read the palette).
+// indexed fallbacks. Surfaces, text, and borders never use a palette slot; only
+// the mark flags and the agent Done cell may, as the policy allows.
 func neutralStyles(t TerminalColors, policy ChromePolicy) Styles {
-	status := renderer.DefaultStyle()
+	ramp := neutralRamp(t)
+	status, border := ramp.SurfaceBar, ramp.BorderMuted
 	accent := inverseStyle()
-	border := renderer.DefaultStyle()
 	overlayDescription := renderer.DefaultStyle()
 	if usable(t) {
-		status = rgbSurface(t.Foreground, Blend(t.Background, t.Foreground, 0.12))
 		accent = rgbSurface(t.Foreground, Blend(t.Background, t.Foreground, neutralAccentBlend))
-		border = neutralBorder(t)
 		overlayDescription = overlaySecondaryText(t)
 	}
 	styles := Styles{
@@ -153,7 +151,7 @@ func neutralStyles(t TerminalColors, policy ChromePolicy) Styles {
 		BorderMuted:     border,
 		BorderActive:    border,
 		BorderWarn:      border,
-		NeutralBorder:   border,
+		NeutralBorder:   structuralBorder(t),
 
 		TabInactive:      EmphasisStyle(status, t),
 		TabInactiveTitle: MutedVariantStyle(status, t),
@@ -179,7 +177,7 @@ func neutralStyles(t TerminalColors, policy ChromePolicy) Styles {
 	if usable(t) {
 		// Sessions share the full-strength neutral endpoint with active tabs;
 		// overlay selections retain their softer neutral surface.
-		styles.SurfaceActive = rgbSurface(t.Background, t.Foreground)
+		styles.SurfaceActive = ramp.SurfaceActive
 		styles.Accent = styles.SurfaceActive
 		styles.TabActive = EmphasisStyle(styles.SurfaceActive, t)
 		styles.TabNameActive = styles.TabActive
@@ -219,6 +217,12 @@ func neutralBorder(t TerminalColors) renderer.Style {
 		return renderer.DefaultStyle()
 	}
 	return foregroundStyle(Blend(t.Foreground, t.Background, 0.40))
+}
+
+// structuralBorder is neutralBorder faded into the chrome background, for the
+// pane dividers and unfocused titles that stay behind the focused pane.
+func structuralBorder(t TerminalColors) renderer.Style {
+	return NewDimmer(t).Dim(neutralBorder(t))
 }
 
 func legacyMutedText(t TerminalColors) renderer.Style {
