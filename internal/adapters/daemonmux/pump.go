@@ -348,6 +348,11 @@ func (p *Pump) SendData(physical PhysicalStreamID, chunk []byte, cancel <-chan s
 		}
 		ok, wake, err := p.engine.reserveSend(physical, len(chunk))
 		if err != nil {
+			// A physical failure settles every stream, and may land after the
+			// check above: report the lost connection, not a settled stream.
+			if p.isTerminal() {
+				return ErrPhysicalClosed
+			}
 			return err
 		}
 		if ok {
