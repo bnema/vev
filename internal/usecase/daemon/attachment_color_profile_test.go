@@ -273,8 +273,8 @@ func TestResumeAdoptsColorOfLatestHello(t *testing.T) {
 			}
 
 			// Chrome styling follows the new mode as well.
-			reduced := tt.to.Mode != terminalcap.TrueColor
-			require.Equal(t, reduced, resumed.getAppliedTheme().Raw.DimByAttribute)
+			reduced := tt.to.Mode == terminalcap.ANSI16 || tt.to.Mode == terminalcap.Monochrome
+			require.Equal(t, reduced, resumed.getAppliedTheme().Resolved.Styles.Reduced)
 		})
 	}
 }

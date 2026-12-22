@@ -128,7 +128,7 @@ type floatingComposeInput struct {
 	baseDamage   []renderer.Damage
 	floating     capturedFloatingRenderState
 	content      domain.Rect
-	theme        themeui.TerminalColors
+	dimmer       themeui.Dimmer
 	borderMuted  renderer.Style
 	borderActive renderer.Style
 	cache        composeCacheInput
@@ -143,14 +143,14 @@ func composeCapturedFloatingFrame(input floatingComposeInput) (renderer.Frame, [
 	baseDamage := input.baseDamage
 	floating := input.floating
 	content := input.content
-	theme := input.theme
+	dimmer := input.dimmer
 	borderMuted := input.borderMuted
 	borderActive := input.borderActive
 	cache := input.cache
 	full := input.full
 
 	frame := copyFrameInto(input.scratch, base)
-	applyOverlayBackdrop(frame, theme)
+	applyOverlayBackdrop(frame, dimmer)
 	geometry := floating.geometry.translate(content.X, content.Y)
 	blitClippedFloatingPane(frame, geometry.Inner, floating.pane.frame)
 	damage := append([]renderer.Damage(nil), baseDamage...)

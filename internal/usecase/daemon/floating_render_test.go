@@ -239,52 +239,64 @@ func TestFloatingAxisGeometryEndpointsAndTinyBorders(t *testing.T) {
 }
 
 func TestComposeCapturedFloatingFrameDoesNotMutateSourceAndDamagesTitle(t *testing.T) {
-	base := renderer.NewFrame(80, 12)
-	base.Set(2, 2, renderer.Cell{Rune: 'B'})
-	content := domain.Rect{Y: 1, Width: 80, Height: 10}
-	geometry := calculateContentFloatingGeometry(domain.Size{Cols: content.Width, Rows: content.Height}, domain.FloatingConfig{Width: 80, Height: 80})
-	paneFrame := renderer.NewFrame(6, 3)
-	paneFrame.Set(0, 0, renderer.Cell{Rune: 'F'})
-	floating := capturedFloatingRenderState{
-		visible:         true,
-		pane:            capturedPaneRenderState{frame: paneFrame, title: "nvim: project/main.go", titleGeneration: 1},
-		geometry:        geometry,
-		title:           "nvim: project/main.go",
-		generation:      1,
-		titleGeneration: 1,
-	}
-	frame, _ := composeCapturedFloatingFrame(floatingComposeInput{
-		baseFrame: base,
-		floating:  floating,
-		content:   content,
-		theme:     themeui.TerminalColors{},
-	})
-	require.Equal(t, 'B', base.At(2, 2).Rune, "backdrop must only touch the composed destination")
-	frameGeometry := geometry.translate(content.X, content.Y)
-	require.Equal(t, '┌', frame.At(frameGeometry.Bounds.X, frameGeometry.Bounds.Y).Rune)
-	require.Equal(t, 'F', frame.At(frameGeometry.Inner.X, frameGeometry.Inner.Y).Rune)
-	var gotTitle strings.Builder
-	for x := frameGeometry.Bounds.X + 2; x < frameGeometry.Bounds.X+frameGeometry.Bounds.Width-2; x++ {
-		gotTitle.WriteRune(frame.At(x, frameGeometry.Bounds.Y).Rune)
-	}
-	require.Equal(t, "nvim: project/main.go", strings.TrimRight(gotTitle.String(), "─"))
+	for _, tt := range []struct {
+		name   string
+		dimmer themeui.Dimmer
+	}{
+		{name: "RGB", dimmer: themeui.NewDimmer(backdropTheme())},
+		{name: "reduced", dimmer: themeui.NewAttributeDimmer()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			base := renderer.NewFrame(80, 12)
+			original := renderer.Cell{Rune: 'B', Style: renderer.DefaultStyle()}
+			base.Set(2, 2, original)
+			content := domain.Rect{Y: 1, Width: 80, Height: 10}
+			geometry := calculateContentFloatingGeometry(domain.Size{Cols: content.Width, Rows: content.Height}, domain.FloatingConfig{Width: 80, Height: 80})
+			paneFrame := renderer.NewFrame(6, 3)
+			paneFrame.Set(0, 0, renderer.Cell{Rune: 'F'})
+			floating := capturedFloatingRenderState{
+				visible:         true,
+				pane:            capturedPaneRenderState{frame: paneFrame, title: "nvim: project/main.go", titleGeneration: 1},
+				geometry:        geometry,
+				title:           "nvim: project/main.go",
+				generation:      1,
+				titleGeneration: 1,
+			}
+			frame, _ := composeCapturedFloatingFrame(floatingComposeInput{
+				baseFrame: base,
+				floating:  floating,
+				content:   content,
+				dimmer:    tt.dimmer,
+			})
+			require.Equal(t, original, base.At(2, 2), "backdrop must only touch the composed destination")
+			require.Equal(t, tt.dimmer.Dim(original.Style).Canonical(), frame.At(2, 2).Style.Canonical())
+			frameGeometry := geometry.translate(content.X, content.Y)
+			require.Equal(t, '┌', frame.At(frameGeometry.Bounds.X, frameGeometry.Bounds.Y).Rune)
+			require.Equal(t, 'F', frame.At(frameGeometry.Inner.X, frameGeometry.Inner.Y).Rune)
+			var gotTitle strings.Builder
+			for x := frameGeometry.Bounds.X + 2; x < frameGeometry.Bounds.X+frameGeometry.Bounds.Width-2; x++ {
+				gotTitle.WriteRune(frame.At(x, frameGeometry.Bounds.Y).Rune)
+			}
+			require.Equal(t, "nvim: project/main.go", strings.TrimRight(gotTitle.String(), "─"))
 
-	floating.titleGeneration++
-	_, damage := composeCapturedFloatingFrame(floatingComposeInput{
-		baseFrame: base,
-		floating:  floating,
-		content:   content,
-		theme:     themeui.TerminalColors{},
-		cache: composeCacheInput{
-			valid:                   true,
-			floatingGeneration:      1,
-			floatingGeometry:        frameGeometry,
-			floatingTitleGeneration: 1,
-		},
-	})
-	require.Len(t, damage, 1)
-	require.Equal(t, frameGeometry.Bounds.Y, damage[0].Y)
-	require.Equal(t, 1, damage[0].Height)
+			floating.titleGeneration++
+			_, damage := composeCapturedFloatingFrame(floatingComposeInput{
+				baseFrame: base,
+				floating:  floating,
+				content:   content,
+				dimmer:    tt.dimmer,
+				cache: composeCacheInput{
+					valid:                   true,
+					floatingGeneration:      1,
+					floatingGeometry:        frameGeometry,
+					floatingTitleGeneration: 1,
+				},
+			})
+			require.Len(t, damage, 1)
+			require.Equal(t, frameGeometry.Bounds.Y, damage[0].Y)
+			require.Equal(t, 1, damage[0].Height)
+		})
+	}
 }
 
 func TestComposeCapturedFloatingFrameClipsRetainedGeometryAfterFailedShrink(t *testing.T) {
@@ -521,7 +533,7 @@ func TestComposeCapturedFloatingFrameGeometryChangesInvalidateCache(t *testing.T
 				baseFrame: base,
 				floating:  capturedFloatingRenderState{visible: true, pane: pane, geometry: initial, generation: 1, titleGeneration: 1},
 				content:   content,
-				theme:     themeui.TerminalColors{},
+				dimmer:    themeui.NewDimmer(themeui.TerminalColors{}),
 			}
 			_, damage := composeCapturedFloatingFrame(initialInput)
 			require.Equal(t, []renderer.Damage{renderer.FullRedraw()}, damage)
@@ -595,7 +607,7 @@ func TestComposeFloatingFrameRendersPaneOwnedCommandFallback(t *testing.T) {
 				visible: true, pane: captured, geometry: geometry, title: captured.title, generation: 1, titleGeneration: captured.titleGeneration,
 			},
 			content: content,
-			theme:   themeui.TerminalColors{},
+			dimmer:  themeui.NewDimmer(themeui.TerminalColors{}),
 		})
 		geometry = geometry.translate(content.X, content.Y)
 		var gotTitle strings.Builder
@@ -883,7 +895,7 @@ func BenchmarkComposeCapturedFloatingFrameCached(b *testing.B) {
 			titleGeneration: 1,
 		},
 		content: content,
-		theme:   themeui.TerminalColors{},
+		dimmer:  themeui.NewDimmer(themeui.TerminalColors{}),
 		cache: composeCacheInput{
 			valid:                   true,
 			floatingGeneration:      1,
@@ -987,7 +999,7 @@ func TestFailedFloatingResizeKeepsCommittedRenderAndInputGeometry(t *testing.T) 
 				titleGeneration: captured.titleGeneration,
 			},
 			content: newContent,
-			theme:   themeui.TerminalColors{},
+			dimmer:  themeui.NewDimmer(themeui.TerminalColors{}),
 			full:    true,
 		})
 		oldFrameGeometry := oldGeometry.translate(newContent.X, newContent.Y)

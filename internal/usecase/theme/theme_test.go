@@ -342,6 +342,18 @@ func TestDimmer(t *testing.T) {
 	})
 }
 
+func TestAttributeDimmerOnlyAddsDimAttribute(t *testing.T) {
+	style := renderer.Style{
+		Bold: true, Foreground: 4, Background: 2,
+		HasForegroundRGB: true, ForegroundRGB: renderer.RGB{R: 100, G: 50, B: 25},
+		HasBackgroundRGB: true, BackgroundRGB: renderer.RGB{R: 20, G: 100, B: 180},
+	}
+	want := style
+	want.Attrs |= renderer.AttrDim
+
+	require.Equal(t, want, NewAttributeDimmer().Dim(style))
+}
+
 func TestDimmerDefaults(t *testing.T) {
 	theme := TerminalColors{Foreground: renderer.RGB{R: 200, G: 200, B: 200}, Background: renderer.RGB{R: 10, G: 20, B: 30}, HasFG: true, HasBG: true, Known: true}
 	tests := []struct {

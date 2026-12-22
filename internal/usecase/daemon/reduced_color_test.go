@@ -164,6 +164,10 @@ func TestReducedColorChromeIsLegible(t *testing.T) {
 			require.Zero(t, border.Attrs&ansirenderer.AttrDim)
 			// The same border, unfocused, is faint: focus is attribute-visible.
 			require.NotZero(t, resolved.Styles.BorderMuted.Attrs&ansirenderer.AttrDim)
+			// The palette backdrop is faint, while its focused border is not.
+			backdrop := frame.At(0, 2).Style
+			require.NotZero(t, backdrop.Attrs&ansirenderer.AttrDim)
+			require.False(t, backdrop.HasForegroundRGB || backdrop.HasBackgroundRGB)
 			// Copy selection is plain reverse.
 			require.True(t, resolved.Styles.Selection.Inverse)
 			require.True(t, resolved.Styles.CopyStatus.Inverse)
@@ -234,8 +238,8 @@ func TestAppliedThemeIsPerAttachment(t *testing.T) {
 	d.reapplyThemeSession(sess) // a config reload must keep each mode
 
 	reduced, rgb := ac16.getAppliedTheme(), acTrue.getAppliedTheme()
-	require.True(t, reduced.Raw.DimByAttribute)
-	require.False(t, rgb.Raw.DimByAttribute)
+	require.True(t, reduced.Resolved.Styles.Reduced)
+	require.False(t, rgb.Resolved.Styles.Reduced)
 	require.False(t, reduced.Resolved.Styles.SurfaceActive.HasBackgroundRGB)
 	require.True(t, rgb.Resolved.Styles.SurfaceActive.HasBackgroundRGB)
 	require.Equal(t, themeui.Resolve(rgb.Raw, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}).Styles, rgb.Resolved.Styles)

@@ -23,10 +23,6 @@ type TerminalColors struct {
 	SchemeKnown  bool
 	Light        bool
 	UsePalette   bool
-	// DimByAttribute makes Dimmer use the faint attribute instead of blending
-	// colors. The daemon sets it per attachment for ANSI16 and monochrome
-	// output, where RGB blends would quantize badly or vanish.
-	DimByAttribute bool
 }
 
 // PaletteColor returns a palette color only when palette inheritance is
@@ -421,6 +417,7 @@ type Dimmer struct {
 	theme             TerminalColors
 	backgroundPercent int
 	foregroundPercent int
+	byAttribute       bool
 }
 
 type dimmingTarget uint8
@@ -471,10 +468,16 @@ func NewDimmer(t TerminalColors, opts ...DimmerOption) Dimmer {
 	return d
 }
 
+// NewAttributeDimmer returns a dimmer that only marks styles with the faint
+// attribute, leaving their colors unchanged.
+func NewAttributeDimmer() Dimmer {
+	return Dimmer{byAttribute: true}
+}
+
 // Dim fades a style's resolved background toward the terminal background,
 // then fades its foreground and custom underline toward that dimmed background.
 func (d Dimmer) Dim(style renderer.Style) renderer.Style {
-	if d.theme.DimByAttribute {
+	if d.byAttribute {
 		style.Attrs |= renderer.AttrDim
 		return style
 	}

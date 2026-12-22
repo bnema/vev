@@ -25,8 +25,9 @@ func TestApplyOverlayBackdropDimsCompleteFrame(t *testing.T) {
 	frame.Set(1, 1, original)
 	frame.Set(2, 1, renderer.Cell{Continuation: true, Style: renderer.DefaultStyle()})
 
-	applyOverlayBackdrop(frame, backdropTheme())
-	dimmed := themeui.NewDimmer(backdropTheme()).Dim(renderer.DefaultStyle())
+	dimmer := themeui.NewDimmer(backdropTheme())
+	applyOverlayBackdrop(frame, dimmer)
+	dimmed := dimmer.Dim(renderer.DefaultStyle())
 	for y := range frame.Height {
 		for x := range frame.Width {
 			require.Equal(t, dimmed.Canonical(), frame.At(x, y).Style.Canonical(), "cell (%d,%d)", x, y)
@@ -40,8 +41,9 @@ func TestApplyOverlayBackdropDimsCompleteFrame(t *testing.T) {
 func TestDimFrameRectClipsToFrame(t *testing.T) {
 	frame := renderer.NewFrame(4, 4)
 	before := frame.Clone()
-	dimFrameRect(frame, domain.Rect{X: 2, Y: 2, Width: 4, Height: 4}, backdropTheme())
-	dimmed := themeui.NewDimmer(backdropTheme()).Dim(renderer.DefaultStyle())
+	dimmer := themeui.NewDimmer(backdropTheme())
+	dimFrameRect(frame, domain.Rect{X: 2, Y: 2, Width: 4, Height: 4}, dimmer)
+	dimmed := dimmer.Dim(renderer.DefaultStyle())
 
 	for _, point := range [][2]int{{2, 2}, {3, 2}, {2, 3}, {3, 3}} {
 		require.Equal(t, dimmed.Canonical(), frame.At(point[0], point[1]).Style.Canonical())

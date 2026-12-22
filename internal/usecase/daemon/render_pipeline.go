@@ -97,6 +97,13 @@ type composedRenderFrame struct {
 // scratch cache. It returns a new cache without mutating committed.
 const inactivePaneForegroundDimming = 55
 
+func frameDimmer(state capturedRenderState) themeui.Dimmer {
+	if state.styles.Reduced {
+		return themeui.NewAttributeDimmer()
+	}
+	return themeui.NewDimmer(state.theme)
+}
+
 // clearOutsideLayout blanks the content cells that the shared layout does not
 // cover. A window larger than the shared session geometry reuses its previous
 // frame, so without this the cells of a wider or taller earlier layout stay on
@@ -146,7 +153,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 		styles = fallbackChromeStyles
 	}
 	state.styles = styles
-	defaultDimmer := themeui.NewDimmer(state.theme)
+	defaultDimmer := frameDimmer(state)
 	neutralBorder := styles.NeutralBorder
 	inactivePaneDimmer := themeui.NewDimmer(state.theme, themeui.WithForegroundDimming(inactivePaneForegroundDimming))
 	// The alternate cache owns these rows; the committed cache remains intact
@@ -184,7 +191,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 		if !pl.Collapsed && pl.Content.Width > 0 && pl.Content.Height > 0 && (full || len(pane.damage) > 0) {
 			// Reduced-color chrome never recolors or fades pane content; focus is
 			// shown by the title bar and dividers.
-			blitPaneFrame(frame, pl.Content, pane.frame, !pane.focused && !state.theme.DimByAttribute, inactivePaneDimmer)
+			blitPaneFrame(frame, pl.Content, pane.frame, !pane.focused && !styles.Reduced, inactivePaneDimmer)
 		}
 		for _, d := range pane.damage {
 			if d.Kind != renderer.DamageFullRedraw {
@@ -216,7 +223,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 			baseDamage:   damage,
 			floating:     state.floating,
 			content:      content,
-			theme:        state.theme,
+			dimmer:       defaultDimmer,
 			borderMuted:  styles.BorderMuted,
 			borderActive: styles.BorderActive,
 			cache:        in,
@@ -255,7 +262,7 @@ func composeFrame(state capturedRenderState, in composeCacheInput, scratchIn ...
 			}
 			frame, damage = composeCapturedCopyMode(state, frame, damage, content)
 		}
-		frame, damage = composeCapturedOverlays(state, frame, damage)
+		frame, damage = composeCapturedOverlays(state, frame, damage, defaultDimmer)
 	}
 	// Release pages this composition did not need, so an attachment that stops
 	// showing toasts, popups, or modals does not pin two spare frames forever.
@@ -462,7 +469,7 @@ func capturedCopyTarget(state capturedRenderState, content domain.Rect) domain.R
 	}
 }
 
-func composeCapturedOverlays(state capturedRenderState, frame renderer.Frame, damage []renderer.Damage) (renderer.Frame, []renderer.Damage) {
+func composeCapturedOverlays(state capturedRenderState, frame renderer.Frame, damage []renderer.Damage, dimmer themeui.Dimmer) (renderer.Frame, []renderer.Damage) {
 	o := state.overlays
 	// Paint in reverse keyboard priority so the same layer that owns input is
 	// visually topmost: prompt > palette > notices > copy search.
@@ -470,7 +477,7 @@ func composeCapturedOverlays(state capturedRenderState, frame renderer.Frame, da
 		if !modal.active {
 			continue
 		}
-		applyOverlayBackdrop(frame, state.theme)
+		applyOverlayBackdrop(frame, dimmer)
 		border := state.styles.BorderMuted
 		if modal.focused {
 			border = state.styles.BorderActive

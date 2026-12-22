@@ -8,6 +8,7 @@ import (
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/layout"
+	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 )
@@ -57,6 +58,42 @@ func TestComposeCacheInvalidatesOnStyleGenerationWithoutPaneRecoloring(t *testin
 
 	require.Equal(t, []renderer.Damage{renderer.FullRedraw()}, out.damage)
 	require.Equal(t, pane.At(0, 0), out.frame.At(0, 1), "captured application cells must not receive chrome styles")
+}
+
+func TestComposeCacheInvalidatesWhenDimPolicyChanges(t *testing.T) {
+	raw := cacheTheme()
+	rgb := themeui.Resolve(raw, domain.ThemeAccent{Mode: domain.ThemeAccentAuto})
+	reduced := themeui.ResolveForColor(raw, domain.ThemeAccent{Mode: domain.ThemeAccentAuto}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16})
+
+	for _, tt := range []struct {
+		name     string
+		from, to themeui.ResolvedTheme
+		wantDim  bool
+	}{
+		{name: "RGB to reduced", from: rgb, to: reduced},
+		{name: "reduced to RGB", from: reduced, to: rgb, wantDim: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			state := cachedSplitState("dim-policy", "left", layout.Horizontal, raw)
+			state.styles, state.styleGeneration = tt.from.Styles, 1
+			committed := composeFrame(state, composeCacheInput{})
+			inactive := state.panes[1].frame.At(0, 0)
+
+			state.reset = false
+			state.styles, state.styleGeneration = tt.to.Styles, 2
+			state.panes[0].damage, state.panes[1].damage = nil, nil
+			out := composeFrame(state, committed.cache)
+
+			x := state.panes[1].placement.Content.X
+			y := state.panes[1].placement.Content.Y
+			want := inactive.Style
+			if tt.wantDim {
+				want = themeui.NewDimmer(raw, themeui.WithForegroundDimming(inactivePaneForegroundDimming)).Dim(want)
+			}
+			require.Equal(t, want.Canonical(), out.frame.At(x, y+1).Style.Canonical())
+			require.Equal(t, []renderer.Damage{renderer.FullRedraw()}, out.damage)
+		})
+	}
 }
 
 func TestAppliedThemeKeepsDimmerOutsideResolvedChrome(t *testing.T) {

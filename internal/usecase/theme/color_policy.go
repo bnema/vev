@@ -15,15 +15,14 @@ func reducedColor(c terminalcap.ColorCapabilities) bool {
 
 // ResolveForColor is Resolve for one attachment's color capability. TrueColor
 // and ANSI256 return exactly what Resolve returns. ANSI16 and Monochrome
-// replace the chrome styles with the reduced-color policy (see reducedStyles)
-// and mark the returned Theme so dimming uses the faint attribute instead of
-// RGB blends. Color is per attachment, so callers resolve once per attachment.
+// replace the chrome styles with the reduced-color policy (see reducedStyles),
+// whose Styles.Reduced flag selects attribute dimming in the daemon. Color is
+// per attachment, so callers resolve once per attachment.
 func ResolveForColor(t TerminalColors, policy domain.ThemeAccent, color terminalcap.ColorCapabilities) ResolvedTheme {
 	if !reducedColor(color) {
 		return Resolve(t, policy)
 	}
-	t.DimByAttribute = true
-	resolved := Resolve(t, policy) // resolved.Theme carries DimByAttribute
+	resolved := Resolve(t, policy)
 	accent := resolved.Accent
 	slot := -1
 	if (accent.Known || accent.IndexedOnly) && accent.Slot < 16 {

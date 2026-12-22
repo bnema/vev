@@ -434,7 +434,7 @@ func TestComposeCapturedOverlaysUsesCachedModalRoles(t *testing.T) {
 					styles:   themeui.Styles{PickerBase: interior, BorderMuted: muted, BorderActive: active},
 					overlays: capturedOverlayRenderState{prompt: capturedModal{active: true, title: modal.Title, presentation: presentation, inner: renderer.NewFrame(1, 1), focused: tt.focused}},
 				}
-				frame, _ := composeCapturedOverlays(state, renderer.NewFrame(10, 8), nil)
+				frame, _ := composeCapturedOverlays(state, renderer.NewFrame(10, 8), nil, themeui.NewDimmer(themeui.TerminalColors{}))
 				bounds := presentation.Bounds
 				require.True(t, frame.At(bounds.X, bounds.Y).Style.Equal(tt.border), "border uses cached focused role")
 				require.True(t, frame.At(bounds.X+2, bounds.Y+2).Style.Equal(interior), "unrendered modal interior uses cached chrome role")
@@ -608,7 +608,7 @@ func TestComposeCapturedOverlaysMatchesKeyboardPriority(t *testing.T) {
 				setModal(tt.lower, modalAt(1, 'L', lowerStyle))
 				setModal(tt.higher, modalAt(3, 'H', higherStyle))
 
-				frame, damage := composeCapturedOverlays(state, renderer.NewFrame(5, 3), nil)
+				frame, damage := composeCapturedOverlays(state, renderer.NewFrame(5, 3), nil, frameDimmer(state))
 
 				require.Equal(t, 'L', frame.At(1, 1).Rune)
 				require.Equal(t, themeui.NewDimmer(theme).Dim(lowerStyle).Canonical(), frame.At(1, 1).Style.Canonical(), "the lower-priority modal is part of the higher modal backdrop")
@@ -678,7 +678,7 @@ func TestComposeCapturedOverlaysKeepsZeroHeightModalActive(t *testing.T) {
 		},
 	}
 
-	_, damage := composeCapturedOverlays(state, renderer.NewFrame(79, 4), nil)
+	_, damage := composeCapturedOverlays(state, renderer.NewFrame(79, 4), nil, themeui.NewDimmer(themeui.TerminalColors{}))
 
 	require.Equal(t, []renderer.Damage{renderer.FullRedraw()}, damage)
 }
