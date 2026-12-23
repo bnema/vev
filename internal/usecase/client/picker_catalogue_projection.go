@@ -225,7 +225,7 @@ func (c *pickerCatalogue) sessionBlockLocked(observation ports.BrokerDaemonObser
 	actions := pickerRowActions(selectable, observation.Local)
 	// Agent activity is live state: only a fresh, reachable, compatible daemon
 	// vouches for it, and only for a running session.
-	live := eligible && session.State == catalogue.RemoteCatalogSessionUp
+	live := !c.unvouched && eligible && session.State == catalogue.RemoteCatalogSessionUp
 	attention, agent := false, domain.AgentActivityNone
 	for _, tab := range session.Tabs {
 		attention = attention || tab.Attention
