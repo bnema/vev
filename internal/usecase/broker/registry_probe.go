@@ -190,6 +190,9 @@ func (r *Registry) settle() {
 type probeAttempt struct {
 	token  uint64
 	cancel context.CancelFunc
+	// pushed records that a watch delivered after this probe was dispatched,
+	// so the published inventory may be newer than the probe's answer.
+	pushed bool
 }
 
 // probeResult is one completed observation bound to the exact attempt token
@@ -364,6 +367,9 @@ func (r *Registry) apply(result probeResult) {
 			r.log.Debug("broker: observation is invalid", "endpoint", result.endpoint, "err", err)
 			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
 		} else {
+			if attempt.pushed {
+				observed = keepPushed(current, observed)
+			}
 			observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(false), result.endpoint, result.attempt))
 			key := watchKey{endpoint: result.endpoint}
 			if watch := r.watches[key]; watch != nil && watch.delivering {

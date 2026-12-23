@@ -192,6 +192,13 @@ func (r *Registry) applyWatchLocked(result probeResult) {
 	}
 	// An explicit probe in flight stays visible until its own result.
 	observed.Checking = current.Checking
+	attempt := r.localAttempt
+	if !key.local {
+		attempt = r.inflight[key.endpoint]
+	}
+	if attempt != nil {
+		attempt.pushed = true
+	}
 	watch.delivering = true
 	watch.silentAt = result.at.Add(watchSilenceLimit)
 	observed.NextDue = watch.silentAt
@@ -201,6 +208,29 @@ func (r *Registry) applyWatchLocked(result probeResult) {
 		r.hosts[key.endpoint] = observed
 	}
 	r.publishLocked(true)
+}
+
+// keepPushed reconciles a successful probe with a watch update that arrived
+// after the probe was dispatched. For the same daemon process the pushed state
+// is the newer one, and the probe only confirms it: current is kept with the
+// probe's success times. Another identity or incarnation is the probe's to
+// decide.
+func keepPushed(current, probed ports.BrokerDaemonObservation) ports.BrokerDaemonObservation {
+	if !sameDaemon(current, probed) {
+		return probed
+	}
+	kept := current
+	kept.Checking = false
+	if probed.LastSuccess.After(kept.LastSuccess) {
+		kept.LastSuccess = probed.LastSuccess
+	}
+	kept.LastAttempt = kept.LastSuccess
+	return kept
+}
+
+// sameDaemon reports whether two observations are of one daemon process.
+func sameDaemon(a, b ports.BrokerDaemonObservation) bool {
+	return a.Identity == b.Identity && a.Incarnation == b.Incarnation
 }
 
 // adoptObservation turns a confirmed reachable result into the publishable

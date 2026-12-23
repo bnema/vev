@@ -167,6 +167,9 @@ func (r *Registry) applyLocal(result probeResult) {
 			r.log.Debug("broker: local observation is invalid", "err", err)
 			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
 		} else {
+			if attempt.pushed {
+				observed = keepPushed(current, observed)
+			}
 			observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(true), localProbeKey, result.attempt))
 			key := watchKey{local: true}
 			if watch := r.watches[key]; watch != nil && watch.delivering {
