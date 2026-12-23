@@ -104,8 +104,9 @@ func (r *Registry) hint() {
 // Run schedules observations until cancellation. Run owns the registry
 // lifecycle and may execute exactly once: a second call is refused so a
 // concurrent or restarted caller can never duplicate scheduling. On return it
-// retires and joins every watch, clears in-flight observation state, publishes the settled projection, and
-// flushes durable persistence before any further write is refused.
+// retires and joins every watch, clears in-flight observation state, publishes
+// the settled projection, and flushes durable persistence before any further
+// write is refused.
 //
 // An observation-disabled registry runs the same lifecycle and drain but never
 // schedules observation: it arms no timer, starts no probe, and drops every

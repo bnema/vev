@@ -1,6 +1,6 @@
 # Architecture
 
-vev uses a hexagonal core with typed session messages at the client and daemon boundary. Binary framing and carriage selection stay outside the use cases. The current strict protocol version is 66.
+vev uses a hexagonal core with typed session messages at the client and daemon boundary. Binary framing and carriage selection stay outside the use cases. The current strict protocol version is 69.
 
 `CommandResult` has a closed explicit outcome contract:
 
@@ -89,9 +89,9 @@ Pane/tab move destination pickers are separate from session navigation. The daem
 
 A terminal resize reaches the client as one coalesced invalidation owned by the attachment geometry collector in `internal/usecase/client`, and the supervisor's serialized waits (connect attempt, established ready loop, retry cadence, and non-retryable picker wait) consume it and repaint. The fence is exactly `PickerPresentation`, which is `PresentPicker`: the composition samples `Terminal.Geometry` at render time, so a repaint always observes the latest size. The pre-attachment `PresentConnecting` transition is deliberately refused, because `Begin` has already admitted the attachment foreground that owns the same terminal writer before `MarkAttached` and the initial publication; painting there would overwrite session output. For the same reason the attachment settlement wait never consumes the invalidation, so it stays coalesced and buffered through connecting and attached and is consumed with a repaint only after the attachment returns to the picker. The invalidation is independent of the attachment's own geometry sequence/wakeup, which still drives the typed resize to the live session.
 
-### Attention and notifications
+### Attention, agent activity, and notifications
 
-Attention remains a daemon fact. The broker publishes it from fresh observations but strips it from durable snapshots. The client's route ledger forwards attention order to the serving daemon for status-bar bells and cross-daemon jump-to-attention; the picker displays session and tab bells. The serving daemon uses that same route snapshot to display remote palette destinations, without monitoring other daemons.
+Attention and agent activity (`domain.AgentActivity`: working, done, blocked) remain daemon facts, exported per tab in the daemon's catalogue. The broker publishes them from fresh observations but strips them from durable snapshots. The client's route ledger forwards attention order and each session's highest activity to the serving daemon for status-bar cells and cross-daemon jump-to-attention; the picker displays both per session and tab. The serving daemon draws its own sessions from its live state and only other daemons' sessions from the route snapshot. Activity of an unreachable host is not shown. Spinners animate where they are drawn, so only state changes cross the wire. The serving daemon uses that same route snapshot to display remote palette destinations, without monitoring other daemons.
 
 ### Terminal focus
 
@@ -138,7 +138,7 @@ Use cases exchange `protocol.ClientMessage` and `protocol.ServerMessage` values.
   `go tool buf generate`, and handle the new variant in `sessionwire`.
   Never edit generated `*.pb.go`; never add manual IDs or dispatch tables.
 - Implement I/O, queues, workers, environment integration, or technology selection in an adapter or `internal/app`.
-- Bump `internal/protocol.Version` for negotiated wire layout changes (currently `66`). The preamble epoch (`wire.ProtocolEpoch`, QUIC ALPN `vev/1`) bumps only for an intentional clean break.
+- Bump `internal/protocol.Version` for negotiated wire layout changes (currently `69`). The preamble epoch (`wire.ProtocolEpoch`, QUIC ALPN `vev/1`) bumps only for an intentional clean break.
 
 ## Broker
 
