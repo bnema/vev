@@ -44,9 +44,11 @@ var watchedDaemonKinds = []struct {
 	new  func(*testing.T, ports.BrokerDaemonObservation) watchedDaemon
 	// interval is the minimum update spacing asked of the daemon.
 	interval time.Duration
+	// cadence is the demand cadence, which a first failure retries on.
+	cadence time.Duration
 }{
-	{name: "local", new: newWatchedLocal, interval: localWatchInterval},
-	{name: "remote", new: newWatchedRemote, interval: remoteWatchInterval},
+	{name: "local", new: newWatchedLocal, interval: localWatchInterval, cadence: defaultDemandFreshForLocal},
+	{name: "remote", new: newWatchedRemote, interval: remoteWatchInterval, cadence: defaultDemandFreshForRemote},
 }
 
 func newWatchedRemote(t *testing.T, first ports.BrokerDaemonObservation) watchedDaemon {
@@ -172,6 +174,9 @@ func TestContradictingProbeRetiresWatch(t *testing.T) {
 					require.Error(t, d.watch.ctx.Err())
 					got := d.observed()
 					require.Equal(t, want, got.Availability)
+					if got.ConsecutiveFailures == 1 {
+						require.InDelta(t, kind.cadence, got.NextDue.Sub(d.clock.Now()), float64(kind.cadence)/10, "a watched daemon is retried on the demand cadence")
+					}
 
 					// The retired watch's late push is dropped.
 					revision := d.registry.Snapshot().Revision

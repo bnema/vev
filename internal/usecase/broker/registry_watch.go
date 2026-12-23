@@ -244,9 +244,10 @@ func (r *Registry) applyWatchLocked(result probeResult) {
 
 // keepPushed reconciles a successful probe with a watch update that arrived
 // after the probe was dispatched. For the same daemon process the pushed state
-// is the newer one, and the probe only confirms it: current is kept with the
-// probe's success times. Another identity or incarnation is the probe's to
-// decide.
+// is kept with the probe's success times. It is normally the newer one; an
+// update held back by the minimum interval may predate the probe, and the
+// daemon's next push then corrects it. Another identity or incarnation is the
+// probe's to decide.
 func keepPushed(current, probed ports.BrokerDaemonObservation) ports.BrokerDaemonObservation {
 	if !sameDaemon(current, probed) {
 		return probed
