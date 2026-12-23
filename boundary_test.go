@@ -75,6 +75,7 @@ var externalDependencyOwners = map[string][]packageLayer{
 	"github.com/quic-go/quic-go":  {layerAdapter, layerApp},
 	// vev's shared terminal building blocks, confined like other technology imports.
 	"bnema.dev/libnefer/mux/frame":   {layerAdapter},
+	"bnema.dev/libnefer/mux/pty":     {layerAdapter},
 	"bnema.dev/libnefer/mux/rawterm": {layerAdapter, layerApp, layerCommand},
 	"bnema.dev/libnefer/mux/safedir": {layerAdapter, layerApp, layerCommand, layerLogging, layerPkg},
 }
