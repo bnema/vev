@@ -113,6 +113,8 @@ func runAttachWithOptions(ctx context.Context, intent uint8, name, remoteTarget 
 	defer mirror.Close()
 	physical = term.NewWithFilesAndObservation(os.Stdin, os.Stdout, mirror)
 	ui := client.NewUI(mirror, clk)
+	// Deferred before the endpoint's Close, so the relay outlives every waiter.
+	defer observeUI(ui)()
 	var endpoint *uidriver.UnixEndpoint
 	if options.observe {
 		server := uidriver.New(ui, clk)

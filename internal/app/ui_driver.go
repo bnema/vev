@@ -257,6 +257,23 @@ func runHeadlessUIDriver(ctx context.Context, options uiDriverOptions) error {
 	}, &stdioStream{reader: os.Stdin, writer: os.Stdout})
 }
 
+// observeUI relays the terminal's changes to ui's waiters until the returned
+// stop, which joins the relay. The changes are one coalesced signal, so each UI
+// has exactly one relay: the composition that serves the UI starts it before it
+// admits requests and stops it once no request is left.
+func observeUI(ui *client.UI) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ui.Observe(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 // runUIDriverClient is the single JSON Lines UI-driver composition shared by the
 // production `--ui-driver` entry point and the sandbox `_broker-client
 // --harness ui-driver` harness. It launches runBrokerClient exactly once, waits
@@ -277,6 +294,7 @@ func runUIDriverClient(ctx context.Context, cfg brokerClientConfig, stream io.Re
 	if stream == nil {
 		return errors.New("UI driver requires a stream")
 	}
+	defer observeUI(cfg.UI)()
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The composition-owned identity and presentation of this run are published

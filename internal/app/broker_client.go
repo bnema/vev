@@ -50,7 +50,9 @@ type brokerClientConfig struct {
 	Terminal  ports.Terminal
 	Clock     ports.Clock
 	Clipboard ports.ClipboardReader
-	UI        *client.UI
+	// UI is relayed (observeUI) by the composition that serves it, not here:
+	// it can admit requests before this client runs.
+	UI *client.UI
 	// InitialNavigation is the one-shot intent decided before the connection.
 	// Its zero value is InitialNavigationPicker, which opens nothing.
 	InitialNavigation client.InitialNavigation
@@ -311,19 +313,6 @@ func (p *brokerClientPresentation) Failure(state client.State, err error) {
 func runBrokerClient(ctx context.Context, cfg brokerClientConfig) error {
 	if cfg.Terminal == nil {
 		return errors.New("broker client requires a terminal")
-	}
-	if cfg.UI != nil {
-		// Waiters wake only through this relay of the terminal's changes.
-		observeCtx, stopObserve := context.WithCancel(ctx)
-		observed := make(chan struct{})
-		go func() {
-			defer close(observed)
-			cfg.UI.Observe(observeCtx)
-		}()
-		defer func() {
-			stopObserve()
-			<-observed
-		}()
 	}
 	clk := cfg.Clock
 	if clk == nil {
