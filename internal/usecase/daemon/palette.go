@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/command"
 	"bnema.dev/vev/internal/usecase/palette"

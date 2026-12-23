@@ -3,8 +3,8 @@ package daemon
 import (
 	"strings"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 // floatingSpare is one pre-started floating shell owned by a session rather

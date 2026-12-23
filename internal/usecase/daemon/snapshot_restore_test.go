@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	renderer "bnema.dev/vev-vt/ansi"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	snapcodec "bnema.dev/vev/internal/snapshotcodec"

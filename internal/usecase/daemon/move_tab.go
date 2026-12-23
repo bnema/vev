@@ -3,8 +3,8 @@ package daemon
 import (
 	"context"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 // moveTabTopology is the private whole-Tab topology Implementation consumed by
@@ -85,7 +85,7 @@ func (p *moveTabTopology) admitLocked(_ *Daemon, source, destination *session) e
 	if moved.tree == nil || moved.tree.Root == nil {
 		return errMovePaneInvalid
 	}
-	if _, ok := layout.Solve(moved.tree.Root, domain.Rect{Width: destinationSize.Cols, Height: destinationSize.Rows}); !ok {
+	if _, ok := layout.Solve(moved.tree.Root, domain.Rect{Width: destinationSize.Cols, Height: destinationSize.Rows}, paneMetrics); !ok {
 		return errMoveTooSmall
 	}
 	panes := make([]*pane, 0, len(moved.panes)+1)

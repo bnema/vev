@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/usecase/keys"
 )
@@ -29,7 +29,7 @@ func TestMutateTargetLayoutPublishesOnlyChangedCandidates(t *testing.T) {
 		{
 			name: "changed candidate publishes once",
 			mutate: func(candidate *layout.Tree, area domain.Rect) (bool, error) {
-				return candidate.ConsumeOrExpelPane("pane-1", layout.Right, area)
+				return candidate.ConsumeOrExpelPane("pane-1", layout.Right, area, paneMetrics)
 			},
 			wantChanged:     true,
 			wantGeneration:  1,
@@ -362,7 +362,7 @@ func newPaneRearrangeHarness(t *testing.T, size domain.Size, tree *layout.Tree) 
 		tb.panes[id] = p
 	}
 	tb.tree = tree.Clone()
-	placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: size.Cols, Height: size.Rows})
+	placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: size.Cols, Height: size.Rows}, paneMetrics)
 	require.True(t, ok, "test fixture layout must solve")
 	for _, placement := range placements {
 		p := tb.panes[placement.ID]

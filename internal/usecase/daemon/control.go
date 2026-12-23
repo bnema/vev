@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/catalogue"

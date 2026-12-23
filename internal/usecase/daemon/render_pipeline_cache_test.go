@@ -6,9 +6,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/protocol"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 	"bnema.dev/vev/internal/usecase/ui"
@@ -128,7 +128,7 @@ func TestLayoutFingerprintWeightChangeInvalidatesGeometryCache(t *testing.T) {
 		{Kind: layout.Leaf, Leaf: "right", Weight: 1},
 	}}
 	stateFor := func(reset bool, damage []renderer.Damage) capturedRenderState {
-		placements, ok := layout.Solve(root, domain.Rect{Width: 61, Height: 5})
+		placements, ok := layout.Solve(root, domain.Rect{Width: 61, Height: 5}, paneMetrics)
 		require.True(t, ok)
 		panes := make([]capturedPaneRenderState, 0, len(placements))
 		for _, placement := range placements {
@@ -267,7 +267,7 @@ func cachedSplitState(fingerprint string, focus layout.PaneID, direction layout.
 	left, right := layout.PaneID("left"), layout.PaneID("right")
 	area := domain.Rect{Width: 41, Height: 5}
 	root := &layout.Node{Kind: layout.Split, Dir: direction, Children: []*layout.Node{layout.NewLeaf(left), layout.NewLeaf(right)}}
-	placements, dividers, ok := layout.SolveWithDividers(root, area)
+	placements, dividers, ok := layout.SolveWithDividers(root, area, paneMetrics)
 	if !ok {
 		panic("cached split fixture has invalid geometry")
 	}

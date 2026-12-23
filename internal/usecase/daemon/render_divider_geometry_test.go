@@ -3,9 +3,9 @@ package daemon
 import (
 	"testing"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,7 +49,7 @@ func TestComposeFrameDividerFollowsWeights(t *testing.T) {
 				{Kind: layout.Leaf, Leaf: "second", Weight: 1},
 			}}
 			stateFor := func() capturedRenderState {
-				placements, dividers, ok := layout.SolveWithDividers(root, tt.area)
+				placements, dividers, ok := layout.SolveWithDividers(root, tt.area, paneMetrics)
 				require.True(t, ok)
 				panes := make([]capturedPaneRenderState, 0, len(placements))
 				for _, placement := range placements {

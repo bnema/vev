@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"math"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/protocol"
 	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
@@ -209,7 +209,7 @@ func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabN
 	if !tbSize.Valid() {
 		return nil, fmt.Errorf("snapshot: invalid tab size")
 	}
-	placements, ok := layout.Solve(tabSnap.Tree.Root, domain.Rect{Width: tbSize.Cols, Height: tbSize.Rows})
+	placements, ok := layout.Solve(tabSnap.Tree.Root, domain.Rect{Width: tbSize.Cols, Height: tbSize.Rows}, paneMetrics)
 	if !ok {
 		return nil, fmt.Errorf("snapshot: unsolvable layout")
 	}
@@ -389,15 +389,15 @@ func restorePTYSize(contentRect domain.Rect, tabSize domain.Size) domain.Size {
 	if cols <= 0 {
 		cols = tabSize.Cols
 	}
-	if cols < layout.MinPaneCols {
-		cols = layout.MinPaneCols
+	if cols < paneMetrics.MinWidth {
+		cols = paneMetrics.MinWidth
 	}
 	rows := contentRect.Height
 	if rows <= 0 {
-		rows = min(max(tabSize.Rows, layout.MinPaneRows), 24)
+		rows = min(max(tabSize.Rows, paneMetrics.MinHeight), 24)
 	}
-	if rows < layout.MinPaneRows {
-		rows = layout.MinPaneRows
+	if rows < paneMetrics.MinHeight {
+		rows = paneMetrics.MinHeight
 	}
 	return domain.Size{Cols: cols, Rows: rows}
 }

@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt/ansi"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 	"bnema.dev/vev/internal/usecase/ui"

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"bnema.dev/vev/internal/domain/layout"
+	"bnema.dev/libnefer/mux/layout"
 )
 
 const paneTitleCacheTTL = time.Second

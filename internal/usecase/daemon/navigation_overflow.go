@@ -3,8 +3,8 @@ package daemon
 import (
 	"sort"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/usecase/picker"
 )
 
@@ -176,7 +176,7 @@ func (d *Daemon) prepareTabOverflowForAttachment(sess *session, ac *attachedClie
 		return tabOverflowCandidate{}, false
 	}
 	area := domain.Rect{Width: target.size.Cols, Height: target.size.Rows}
-	entry, err := target.tree.EntryPane(dir, span, area)
+	entry, err := target.tree.EntryPane(dir, span, area, paneMetrics)
 	entryPane := target.panes[entry]
 	oldFocus := target.tree.Focus
 	valid := err == nil && entryPane != nil && layout.ContainsLeaf(target.tree.Root, entry)
@@ -223,7 +223,7 @@ func (d *Daemon) commitTabOverflowForAttachment(sess *session, ac *attachedClien
 		return false
 	}
 	area := domain.Rect{Width: candidate.target.size.Cols, Height: candidate.target.size.Rows}
-	entry, err := candidate.target.tree.EntryPane(candidate.direction, candidate.span, area)
+	entry, err := candidate.target.tree.EntryPane(candidate.direction, candidate.span, area, paneMetrics)
 	if err != nil || entry != candidate.entry || candidate.target.panes[entry] != candidate.entryPane || !layout.ContainsLeaf(candidate.target.tree.Root, entry) {
 		candidate.target.mu.Unlock()
 		candidate.source.mu.Unlock()
@@ -231,7 +231,7 @@ func (d *Daemon) commitTabOverflowForAttachment(sess *session, ac *attachedClien
 		return false
 	}
 	targetTree := candidate.target.tree.Clone()
-	if err := targetTree.FocusEnter(candidate.direction, candidate.span, area); err != nil {
+	if err := targetTree.FocusEnter(candidate.direction, candidate.span, area, paneMetrics); err != nil {
 		candidate.target.mu.Unlock()
 		candidate.source.mu.Unlock()
 		sess.mu.Unlock()

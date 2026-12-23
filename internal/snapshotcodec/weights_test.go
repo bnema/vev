@@ -7,7 +7,7 @@ import (
 	"math"
 	"testing"
 
-	"bnema.dev/vev/internal/domain/layout"
+	"bnema.dev/libnefer/mux/layout"
 )
 
 func TestManifestWeightRoundTripAndOldCompatibility(t *testing.T) {

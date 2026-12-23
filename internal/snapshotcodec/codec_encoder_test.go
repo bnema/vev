@@ -6,7 +6,7 @@ import (
 	"hash/crc32"
 	"math"
 
-	"bnema.dev/vev/internal/domain/layout"
+	"bnema.dev/libnefer/mux/layout"
 )
 
 // marshalTest is a test-only v4 encoder. Production retains only the decoder

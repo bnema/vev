@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 type paneFocusChange struct {
@@ -29,7 +29,7 @@ func (d *Daemon) splitPane(sess *session, ac *attachedClient, dir layout.Directi
 func (d *Daemon) splitPaneAt(sess *session, tb *tab, target *pane, dir layout.Direction) (paneFocusChange, error) {
 	after := dir == layout.Right || dir == layout.Down
 	return d.spawnPaneOpAt(sess, tb, target, func(tree *layout.Tree, oldFocus, newID layout.PaneID, area domain.Rect) error {
-		return tree.Split(oldFocus, dir, after, newID, area)
+		return tree.Split(oldFocus, dir, after, newID, area, paneMetrics)
 	})
 }
 
@@ -72,7 +72,7 @@ func (d *Daemon) spawnPaneOpAt(
 		return paneFocusChange{}, err
 	}
 	tb.nextPaneID++
-	placements, ok := layout.Solve(candidate.Root, area)
+	placements, ok := layout.Solve(candidate.Root, area, paneMetrics)
 	if !ok {
 		tb.mu.Unlock()
 		return paneFocusChange{}, domain.UserWarn(domain.NoticeLayoutTooSmall, "not enough space to split", layout.ErrTooSmall)
@@ -151,7 +151,7 @@ func (d *Daemon) stackPane(sess *session, ac *attachedClient) error {
 
 func (d *Daemon) stackPaneAt(sess *session, tb *tab, target *pane) (paneFocusChange, error) {
 	return d.spawnPaneOpAt(sess, tb, target, func(tree *layout.Tree, oldFocus, newID layout.PaneID, area domain.Rect) error {
-		return tree.StackNew(oldFocus, newID, area)
+		return tree.StackNew(oldFocus, newID, area, paneMetrics)
 	})
 }
 
@@ -181,7 +181,7 @@ func (d *Daemon) toggleStackAt(sess *session, tb *tab, target *pane) error {
 		return layout.ErrNotFound
 	}
 	candidate := tb.tree.Clone()
-	err := candidate.ToggleStack(target.id, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows})
+	err := candidate.ToggleStack(target.id, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows}, paneMetrics)
 	if err == nil {
 		tb.tree = candidate
 		tb.bumpLayoutGenerationLocked()
@@ -578,8 +578,8 @@ func (d *Daemon) focusDirAt(sess *session, tb *tab, target *pane, dir layout.Dir
 	candidate := tb.tree.Clone()
 	candidate.Focus = target.id
 	area := domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows}
-	change.span, _ = candidate.FocusSpan(area)
-	err := candidate.FocusDir(dir, area)
+	change.span, _ = candidate.FocusSpan(area, paneMetrics)
+	err := candidate.FocusDir(dir, area, paneMetrics)
 	if err == nil {
 		change.focused = tb.panes[candidate.Focus]
 		change.layoutChanged = change.focused != nil && (candidate.Focus != tb.tree.Focus || layoutFingerprint(candidate.Root) != layoutFingerprint(tb.tree.Root))

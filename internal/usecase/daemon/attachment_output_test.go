@@ -6,11 +6,11 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	renderer "bnema.dev/vev-vt/ansi"
 	"bnema.dev/vev-vt/graphics"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"

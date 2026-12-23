@@ -4,9 +4,9 @@ package daemon
 import (
 	"bytes"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt/ansi"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/ports"
 	themeui "bnema.dev/vev/internal/usecase/theme"

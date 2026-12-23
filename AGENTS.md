@@ -38,7 +38,7 @@ The exhaustive production matrix and separate test-import policy are enforced by
 Layer map:
 
 - `main.go` → `internal/app`: CLI parsing, composition, daemon startup, and hidden subcommands.
-- `internal/domain`: pure shared values, the pane layout tree, and terminal capability policy.
+- `internal/domain`: pure shared values and terminal capability policy. The pane layout tree comes from `bnema.dev/libnefer/mux/layout`, solved with the daemon's cell metrics.
 - `internal/snapshotcodec`: durable snapshot format, shared by the daemon and the snapshot adapter.
 - `internal/protocol`: typed session messages; `protocol/catalogue` owns remote JSON schema; `protocol/wire` owns binary encoding and raw carriage contracts.
 - `internal/ports`: typed application connections and infrastructure-facing use-case seams.

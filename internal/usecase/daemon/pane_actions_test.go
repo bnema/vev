@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol/wire"
@@ -233,7 +233,7 @@ func TestDelayedRetryUsesFreshLayoutAfterPaneResize(t *testing.T) {
 		// rectangle would regress the PTY, VT, and published pane geometry.
 		require.NoError(t, d.resizePane(daemonActionTarget{session: sess, tab: tb, pane: first}, layout.Width, resizeStepCols))
 		tb.mu.Lock()
-		placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows})
+		placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows}, paneMetrics)
 		currentFirst := placementContent(placements, first.id)
 		currentSecond := placementContent(placements, second.id)
 		tb.mu.Unlock()
@@ -406,7 +406,7 @@ func TestLayoutApplicationRejectsStaleCloseFocusAndSize(t *testing.T) {
 			require.False(t, p1.resizeApplying, "collapsed pane gate was not cancelled")
 			p1.mu.Unlock()
 			tb.mu.Lock()
-			placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows})
+			placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows}, paneMetrics)
 			tb.mu.Unlock()
 			require.True(t, ok)
 			require.Equal(t, placementContent(placements, p2.id), p2.rect)
@@ -540,7 +540,7 @@ func TestSplitPaneRightFromStackSplitsWholeStack(t *testing.T) {
 
 	tb.mu.Lock()
 	defer tb.mu.Unlock()
-	placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows})
+	placements, ok := layout.Solve(tb.tree.Root, domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows}, paneMetrics)
 	require.True(t, ok)
 	require.Equal(t, layout.PaneID("pane-3"), tb.tree.Focus)
 	require.Len(t, tb.panes, 3)

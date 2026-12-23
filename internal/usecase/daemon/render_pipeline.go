@@ -4,9 +4,9 @@ import (
 	"errors"
 	"slices"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/notices"

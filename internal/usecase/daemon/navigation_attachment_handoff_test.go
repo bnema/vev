@@ -6,8 +6,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/picker"
 	"github.com/stretchr/testify/require"

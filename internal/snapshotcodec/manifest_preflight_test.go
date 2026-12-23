@@ -6,8 +6,8 @@ import (
 	"hash/crc32"
 	"testing"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 func TestManifestGrammarRoundTrip(t *testing.T) {

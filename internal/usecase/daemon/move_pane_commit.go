@@ -1,6 +1,6 @@
 package daemon
 
-import "bnema.dev/vev/internal/domain/layout"
+import "bnema.dev/libnefer/mux/layout"
 
 // movePaneCommit owns pane-private validation and publication. The shared
 // moveTransaction already holds daemon, routing, ordered Session, and resize

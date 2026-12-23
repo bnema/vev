@@ -4,7 +4,7 @@
 // the snapshot repository adapter can consume it.
 package snapshotcodec
 
-import "bnema.dev/vev/internal/domain/layout"
+import "bnema.dev/libnefer/mux/layout"
 
 // Session is the durable transfer representation for a named daemon session.
 type Session struct {

@@ -3,15 +3,15 @@ package daemon
 import (
 	"errors"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 var errDaemonActionNoChange = errors.New("daemon action made no change")
 
 func (d *Daemon) consumeOrExpelPane(target daemonActionTarget, direction layout.Direction) error {
 	changed, err := d.mutateTargetLayoutChanged(target, true, func(candidate *layout.Tree, area domain.Rect) (bool, error) {
-		return candidate.ConsumeOrExpelPane(target.pane.id, direction, area)
+		return candidate.ConsumeOrExpelPane(target.pane.id, direction, area, paneMetrics)
 	})
 	if err != nil {
 		return paneRearrangeUserError(err)

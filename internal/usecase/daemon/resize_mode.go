@@ -3,8 +3,8 @@ package daemon
 import (
 	"errors"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/usecase/keys"
 )
@@ -18,7 +18,7 @@ func (d *Daemon) resizePane(target daemonActionTarget, axis layout.Axis, delta i
 	return d.mutateTargetLayout(target, true, func(candidate *layout.Tree, area domain.Rect) error {
 		originalFocus := candidate.Focus
 		candidate.Focus = target.pane.id
-		if err := candidate.ResizeFocus(axis, delta, area); err != nil {
+		if err := candidate.ResizeFocus(axis, delta, area, paneMetrics); err != nil {
 			return err
 		}
 		candidate.Focus = originalFocus
@@ -28,7 +28,7 @@ func (d *Daemon) resizePane(target daemonActionTarget, axis layout.Axis, delta i
 
 func (d *Daemon) equalizePanes(target daemonActionTarget) error {
 	return d.mutateTargetLayout(target, false, func(candidate *layout.Tree, area domain.Rect) error {
-		return candidate.Equalize(area)
+		return candidate.Equalize(area, paneMetrics)
 	})
 }
 

@@ -3,9 +3,9 @@ package daemon
 import (
 	"testing"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/protocol"
 	"github.com/stretchr/testify/require"
 )

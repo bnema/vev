@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/vev/internal/domain/layout"
+	"bnema.dev/libnefer/mux/layout"
 )
 
 // requireMutexLocked waits until another goroutine holds mu. A goroutine

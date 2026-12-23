@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"math"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 // movePaneCandidate contains only unpublished topology and identity changes.
@@ -60,7 +60,7 @@ func prepareMovePaneCandidate(source, destination *tab, moved *pane) (*movePaneC
 			return nil, errMovePaneInvalid
 		}
 		var ok bool
-		candidate.sourcePlacements, ok = layout.Solve(candidate.sourceTree.Root, tabArea(source))
+		candidate.sourcePlacements, ok = layout.Solve(candidate.sourceTree.Root, tabArea(source), paneMetrics)
 		if !ok || candidate.sourceTree.Focus == "" || !layout.ContainsLeaf(candidate.sourceTree.Root, candidate.sourceTree.Focus) {
 			return nil, errMoveTooSmall
 		}
@@ -73,14 +73,14 @@ func prepareMovePaneCandidate(source, destination *tab, moved *pane) (*movePaneC
 	}
 	candidate.destinationTree = destination.tree.Clone()
 	area := tabArea(destination)
-	if err := candidate.destinationTree.Split(destination.tree.Focus, layout.Right, true, candidate.destinationID, area); err != nil {
+	if err := candidate.destinationTree.Split(destination.tree.Focus, layout.Right, true, candidate.destinationID, area, paneMetrics); err != nil {
 		if errors.Is(err, layout.ErrTooSmall) {
 			return nil, errMoveTooSmall
 		}
 		return nil, errMovePaneInvalid
 	}
 	var ok bool
-	candidate.destinationPlacements, ok = layout.Solve(candidate.destinationTree.Root, area)
+	candidate.destinationPlacements, ok = layout.Solve(candidate.destinationTree.Root, area, paneMetrics)
 	if !ok {
 		return nil, errMoveTooSmall
 	}

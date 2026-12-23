@@ -1,10 +1,10 @@
 package daemon
 
 import (
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt"
 	vevgraphics "bnema.dev/vev-vt/graphics"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/protocol"
 	scopy "bnema.dev/vev/internal/usecase/copy"
 	themeui "bnema.dev/vev/internal/usecase/theme"

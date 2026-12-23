@@ -6,8 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -70,7 +70,7 @@ func TestPTYReaderExitReapsExactlyCurrentOwnerAfterPublication(t *testing.T) {
 		destinationTab := newTab(newQuietPTY(t), domain.Size{Cols: 80, Rows: 23})
 		other := newPane(layout.PaneID("pane-2"), newQuietPTY(t), domain.Size{Cols: 40, Rows: 23})
 		destinationTab.mu.Lock()
-		require.NoError(t, destinationTab.tree.Split(layout.PaneID("pane-1"), layout.Right, true, other.id, domain.Rect{Width: 80, Height: 23}))
+		require.NoError(t, destinationTab.tree.Split(layout.PaneID("pane-1"), layout.Right, true, other.id, domain.Rect{Width: 80, Height: 23}, paneMetrics))
 		destinationTab.panes[other.id] = other
 		destinationTab.mu.Unlock()
 		destination := &session{sessionCore: sessionCore{id: domain.SessionID("destination"), name: "destination"}, tabs: []*tab{destinationTab}}

@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 

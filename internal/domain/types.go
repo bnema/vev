@@ -1,6 +1,10 @@
 package domain
 
-import "strings"
+import (
+	"strings"
+
+	"bnema.dev/libnefer/mux/layout"
+)
 
 // Anchor specifies a position in a 3x3 grid.
 type Anchor uint8
@@ -113,10 +117,8 @@ func (g Geometry) NormalizePixels() Geometry {
 	return g
 }
 
-// Rect is an axis-aligned rectangle in cell coordinates.
-type Rect struct {
-	X, Y, Width, Height int
-}
+// Rect is a rectangle in cell coordinates, shared with the layout solver.
+type Rect = layout.Rect
 
 // SessionID uniquely identifies a session.
 type SessionID string

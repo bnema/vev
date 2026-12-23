@@ -3,9 +3,9 @@ package daemon
 import (
 	"context"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/ports"
 )
 
@@ -71,7 +71,7 @@ func prepareTabLayoutForSizeLocked(sess *session, tb *tab, size domain.Size) pre
 		return plan
 	}
 	area := domain.Rect{Width: size.Cols, Height: size.Rows}
-	placements, ok := layout.Solve(tb.tree.Root, area)
+	placements, ok := layout.Solve(tb.tree.Root, area, paneMetrics)
 	if !ok && tb.tree.Root.Kind == layout.Leaf {
 		placements = []layout.Placement{{ID: tb.tree.Root.Leaf, Content: area}}
 		ok = true

@@ -3,8 +3,8 @@ package daemon
 import (
 	"slices"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 // mutateTargetLayout preserves the publication semantics used by resize and

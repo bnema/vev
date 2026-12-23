@@ -1,6 +1,6 @@
 package daemon
 
-import "bnema.dev/vev/internal/domain/layout"
+import "bnema.dev/libnefer/mux/layout"
 
 // movePaneTopology is the private pane topology Implementation consumed by the
 // shared moveTransaction Module.

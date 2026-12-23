@@ -17,10 +17,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	renderer "bnema.dev/vev-vt/ansi"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
@@ -1273,10 +1273,10 @@ func TestCursorTailUsesFocusedPanePlacement(t *testing.T) {
 		right := newPane("pane-2", nil, domain.Size{Cols: 39, Rows: 23})
 		win.panes[right.id] = right
 		win.tree = layout.NewTree(left.id)
-		require.NoError(t, win.tree.Split(left.id, layout.Right, true, right.id, domain.Rect{Width: 80, Height: 23}))
+		require.NoError(t, win.tree.Split(left.id, layout.Right, true, right.id, domain.Rect{Width: 80, Height: 23}, paneMetrics))
 		win.tree.Focus = right.id
 		right.screen.Write([]byte("\x1b[2;3H"))
-		placements, ok := layout.Solve(win.tree.Root, domain.Rect{Width: 80, Height: 23})
+		placements, ok := layout.Solve(win.tree.Root, domain.Rect{Width: 80, Height: 23}, paneMetrics)
 		require.True(t, ok)
 		rightContent := placementContent(placements, right.id)
 
@@ -1306,7 +1306,7 @@ func TestCursorTailUsesExpandedStackContentPlacement(t *testing.T) {
 			Focus: two.id,
 		}
 		two.screen.Write([]byte("\x1b[2;3H"))
-		placements, ok := layout.Solve(win.tree.Root, domain.Rect{Width: 80, Height: 23})
+		placements, ok := layout.Solve(win.tree.Root, domain.Rect{Width: 80, Height: 23}, paneMetrics)
 		require.True(t, ok)
 		twoContent := placementContent(placements, two.id)
 		require.Greater(t, twoContent.Y, 0, "stack title bars should offset content")

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/vev-vt"
-	"bnema.dev/vev/internal/domain/layout"
 )
 
 func TestPreflightRejectsDanglingTreeAndFocusReferencesBeforeDecode(t *testing.T) {

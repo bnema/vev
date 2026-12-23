@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"bnema.dev/vev/internal/usecase/mouse"
 )
 
@@ -45,7 +45,7 @@ func solveTabLayoutLocked(tb *tab) tabLayoutSnapshot {
 		return tabLayoutSnapshot{}
 	}
 	area := domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows}
-	placements, dividers, ok := layout.SolveWithDividers(tb.tree.Root, area)
+	placements, dividers, ok := layout.SolveWithDividers(tb.tree.Root, area, paneMetrics)
 	return tabLayoutSnapshot{fingerprint: layoutFingerprint(tb.tree.Root), area: area, focus: tb.tree.Focus, placements: placements, dividers: dividers, ok: ok}
 }
 

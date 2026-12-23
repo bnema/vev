@@ -3,10 +3,10 @@ package daemon
 import (
 	"testing"
 
+	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/vev-vt"
 	renderer "bnema.dev/vev-vt/ansi"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/domain/layout"
 	"github.com/stretchr/testify/require"
 )
 

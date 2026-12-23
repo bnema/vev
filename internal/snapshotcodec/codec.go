@@ -7,7 +7,7 @@ import (
 	"hash/crc32"
 	"math"
 
-	"bnema.dev/vev/internal/domain/layout"
+	"bnema.dev/libnefer/mux/layout"
 )
 
 var (
