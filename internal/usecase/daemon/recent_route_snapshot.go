@@ -59,8 +59,8 @@ func historyRouteSnapshot(snapshot protocol.RecentRouteSnapshot, agents bool) pr
 // this client attached to, plus every route that rings and, with agents on,
 // every route whose agent is Done or Blocked. Those are shared by all
 // clients, so a fresh client still sees them on a session it never visited.
-// It depends on the snapshot alone, so the drawn bar and a later jump rank
-// the same list.
+// The list changes with the snapshot and the config, so a jump ranks what was
+// drawn (drawnRouteHistory) or captured with the palette, not a fresh one.
 func historyShowsRoute(entry protocol.RecentRouteEntry, agents bool) bool {
 	return entry.Visited || entry.Attention || agents && entry.Agent >= domain.AgentActivityDone
 }

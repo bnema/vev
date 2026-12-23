@@ -63,11 +63,14 @@ type overlayRuntime struct {
 	paletteMu            sync.Mutex
 	palette              *palette.Model
 	paletteRouteSnapshot protocol.RecentRouteSnapshot
-	paletteGeneration    uint64
-	paletteHints         palette.ContextualHints
-	palettePreview       string
-	paletteFeedback      string
-	palettePending       []byte
+	// paletteHistory is the filtered history captured with it: the one list
+	// the palette's hints, ranked bar, and jump use. It is never mutated.
+	paletteHistory    protocol.RecentRouteSnapshot
+	paletteGeneration uint64
+	paletteHints      palette.ContextualHints
+	palettePreview    string
+	paletteFeedback   string
+	palettePending    []byte
 	// paletteInventory* carries the serving-daemon side of navigation
 	// inventory, guarded by paletteMu alongside the palette model. Open
 	// tracks the current interaction namespace; publication is the latest
@@ -340,11 +343,11 @@ type overlayRenderSnapshot struct {
 	paletteModel  *palette.Model
 	// paletteHints is a copy captured under paletteMu. Rendering must use this
 	// immutable interaction snapshot rather than consult live session state.
-	paletteHints         *palette.ContextualHints
-	palettePreview       string
-	paletteFeedback      string
-	paletteRouteSnapshot protocol.RecentRouteSnapshot
-	paletteLocked        bool
+	paletteHints    *palette.ContextualHints
+	palettePreview  string
+	paletteFeedback string
+	paletteHistory  protocol.RecentRouteSnapshot
+	paletteLocked   bool
 
 	promptActive bool
 	promptModel  *promptui.Model
@@ -407,8 +410,7 @@ func (rt *overlayRuntime) SnapshotForRender() *overlayRenderSnapshot {
 		snap.paletteHints = &hints
 		snap.palettePreview = rt.palettePreview
 		snap.paletteFeedback = rt.paletteFeedback
-		snap.paletteRouteSnapshot = rt.paletteRouteSnapshot
-		snap.paletteRouteSnapshot.Entries = append([]protocol.RecentRouteEntry(nil), rt.paletteRouteSnapshot.Entries...)
+		snap.paletteHistory = rt.paletteHistory
 		snap.paletteLocked = true
 	} else {
 		rt.paletteMu.Unlock()

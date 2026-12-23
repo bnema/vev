@@ -295,6 +295,8 @@ func clearStatusRow(row []renderer.Cell, style renderer.Style) {
 }
 
 type barState struct {
+	// history is the filtered route history this bar ranks.
+	history        protocol.RecentRouteSnapshot
 	status         statusSnapshot
 	topRight       string
 	bottomRight    string
@@ -429,10 +431,15 @@ func rankedRecentForHintsWithSnapshot(hints *palette.ContextualHints, snapshot p
 // formatHistoryRoutes formats the status-bar history of snapshot, or nil
 // before the client published one.
 func formatHistoryRoutes(snapshot protocol.RecentRouteSnapshot, agents bool) []recentRouteDisplay {
-	if snapshot.Generation == 0 {
+	return formatHistory(historyRouteSnapshot(snapshot, agents))
+}
+
+// formatHistory formats an already filtered history.
+func formatHistory(history protocol.RecentRouteSnapshot) []recentRouteDisplay {
+	if history.Generation == 0 {
 		return nil
 	}
-	return formatRecentRouteSnapshot(historyRouteSnapshot(snapshot, agents))
+	return formatRecentRouteSnapshot(history)
 }
 
 func rankedRecentForHints(hints *palette.ContextualHints, formatted []recentRouteDisplay) []rankedRecent {
@@ -487,15 +494,15 @@ func (d *Daemon) barStateForAttachmentPaletteHints(cur *session, statusFeedback 
 	return d.barStateForAttachmentPaletteHintsFor(cur, nil, statusFeedback, hints, protocol.RecentRouteSnapshot{})
 }
 
-func (d *Daemon) barStateForAttachmentPaletteHintsFor(cur *session, ac *attachedClient, statusFeedback string, hints *palette.ContextualHints, capturedRouteSnapshot protocol.RecentRouteSnapshot) barState {
-	routeSnapshot := capturedRouteSnapshot
-	if routeSnapshot.Generation == 0 && ac != nil {
-		routeSnapshot = ac.routeSnapshotCopy()
-	}
-	state := barState{statusFeedback: statusFeedback}
-	d.fillBarAnimation(&state, ac)
+func (d *Daemon) barStateForAttachmentPaletteHintsFor(cur *session, ac *attachedClient, statusFeedback string, hints *palette.ContextualHints, capturedHistory protocol.RecentRouteSnapshot) barState {
 	agents := d == nil || d.currentRuntimeConfig().agents.Activity
-	formatted := formatHistoryRoutes(routeSnapshot, agents)
+	history := capturedHistory
+	if history.Generation == 0 && ac != nil {
+		history = historyRouteSnapshot(ac.routeSnapshotCopy(), agents)
+	}
+	state := barState{statusFeedback: statusFeedback, history: history}
+	d.fillBarAnimation(&state, ac)
+	formatted := formatHistory(history)
 	resolveSessionActivity(formatted, d.routeAgentLookup(), len(state.spinner) > 0)
 	d.resolveSessionMarks(formatted)
 	ranked := rankedRecentForHints(hints, formatted)
@@ -511,7 +518,7 @@ func (d *Daemon) barStateForAttachmentPaletteHintsFor(cur *session, ac *attached
 	}
 	if ranked != nil {
 		state.rankedRecent = ranked
-	} else if routeSnapshot.Generation != 0 {
+	} else if history.Generation != 0 {
 		state.mru = formatted
 		state.showRanks = ac != nil && ac.ctrlHeld.Load()
 	}

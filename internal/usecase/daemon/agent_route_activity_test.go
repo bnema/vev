@@ -127,7 +127,7 @@ func TestHistoryRanksUnvisitedAgentRoutes(t *testing.T) {
 				}
 				require.Equal(t, tt.want, drawn)
 
-				hints := recentRouteHints(snapshot, nil, agents)
+				hints := recentRouteHints(historyRouteSnapshot(snapshot, agents), nil)
 				var ranked []string
 				for _, hint := range hints.Recent {
 					ranked = append(ranked, hint.Name)

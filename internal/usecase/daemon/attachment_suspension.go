@@ -54,6 +54,7 @@ func (d *Daemon) suspendAttachment(token attachmentCapability, request protocol.
 	// A suspended attachment drops modifier reports; its activation starts
 	// from a released Ctrl and the client reports a hold afresh.
 	ac.ctrlHeld.Store(false)
+	ac.clearDrawnHistory()
 	sess.mu.Unlock()
 	d.mu.Unlock()
 	cleanup.finish()
