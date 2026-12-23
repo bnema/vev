@@ -416,6 +416,9 @@ type AttachmentEnvironment struct {
 	// Glyphs is the resolved ui.glyphs set for the client-drawn picker and
 	// notices. The zero value draws Nerd Font glyphs.
 	Glyphs ui.GlyphSet
+	// Agents is the user's agents config for the client-drawn pickers. Nil
+	// keeps the defaults.
+	Agents *domain.AgentsConfig
 }
 
 // AttachmentLifecycleAction is an explicit process/attachment decision.

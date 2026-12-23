@@ -223,9 +223,15 @@ func (c *pickerCatalogue) sessionBlockLocked(observation ports.BrokerDaemonObser
 		name:         session.Name,
 	}
 	actions := pickerRowActions(selectable, observation.Local)
-	attention := false
+	// Agent activity is live state: only a fresh, reachable, compatible daemon
+	// vouches for it, and only for a running session.
+	live := eligible && session.State == catalogue.RemoteCatalogSessionUp
+	attention, agent := false, domain.AgentActivityNone
 	for _, tab := range session.Tabs {
 		attention = attention || tab.Attention
+		if live {
+			agent = domain.MaxAgentActivity(agent, tab.Agent)
+		}
 	}
 	headerKey := pickerSessionRowKey(ref)
 	refs[headerKey] = ref
@@ -238,6 +244,7 @@ func (c *pickerCatalogue) sessionBlockLocked(observation ports.BrokerDaemonObser
 			Status:       pickerSessionStatus(session),
 			StatusDetail: reason,
 			Attention:    attention,
+			Agent:        agent,
 			Stopped:      stopped,
 			// Dim keeps the informational eligibility signal (fresh,
 			// compatible, reachable) and the hard non-committable state.
@@ -273,6 +280,10 @@ func (c *pickerCatalogue) sessionBlockLocked(observation ports.BrokerDaemonObser
 		if label == "" {
 			label = strconv.Itoa(int(tab.Index) + 1)
 		}
+		tabAgent := domain.AgentActivityNone
+		if live {
+			tabAgent = tab.Agent
+		}
 		block.rows = append(block.rows, pickerRow{
 			line: protocol.PickerLine{
 				Key:          key,
@@ -281,6 +292,7 @@ func (c *pickerCatalogue) sessionBlockLocked(observation ports.BrokerDaemonObser
 				Detail:       tab.Detail,
 				StatusDetail: reason,
 				Attention:    tab.Attention,
+				Agent:        tabAgent,
 				Stopped:      stopped,
 				Dim:          header.line.Dim,
 				Focusable:    true,

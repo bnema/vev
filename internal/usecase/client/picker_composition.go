@@ -73,6 +73,14 @@ func (p *Picker) SetGlyphs(glyphs ui.GlyphSet) {
 	p.controller.mu.Unlock()
 }
 
+// SetAgents selects the client's agents config; nil keeps the defaults. Call
+// it before the picker first renders.
+func (p *Picker) SetAgents(agents *domain.AgentsConfig) {
+	p.controller.mu.Lock()
+	p.controller.renderer.agents = agents
+	p.controller.mu.Unlock()
+}
+
 // ApplySnapshot forwards a broker publication to the supervisor-owned picker.
 func (p *Picker) ApplySnapshot(snapshot ports.BrokerSnapshot) {
 	if p == nil || p.controller == nil {

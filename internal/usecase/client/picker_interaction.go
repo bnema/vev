@@ -259,7 +259,11 @@ func clampPreviewDimension(value int, maxValue uint16) uint16 {
 // so its bytes never enter the output ACK window.
 type pickerRenderer struct {
 	// glyphs is the client's resolved ui.glyphs set; zero draws Nerd Font.
-	glyphs       ui.GlyphSet
+	glyphs ui.GlyphSet
+	// agents is the client's agents config; nil keeps the defaults.
+	agents *domain.AgentsConfig
+	// spinnerFrame is the Working spinner frame of the next render.
+	spinnerFrame uint64
 	renderer     *ansirenderer.Renderer
 	profile      ansirenderer.ColorProfile
 	renderStyles []picker.RenderStyles
@@ -320,7 +324,8 @@ func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview pick
 	if len(styles) == 0 && r.profile == ansirenderer.ColorProfileMonochrome {
 		styles = []picker.RenderStyles{picker.DefaultRenderStyles(true)}
 	}
-	loop.model.SetAttentionGlyph(r.glyphs.Attention)
+	loop.model.SetStatusGlyphs(r.glyphs, r.agents)
+	loop.model.SetSpinnerFrame(r.spinnerFrame)
 	inner := loop.model.Render(picker.Size(presentation.Inner), preview, styles...)
 	copyFrameRect(base, presentation.Inner, inner)
 
