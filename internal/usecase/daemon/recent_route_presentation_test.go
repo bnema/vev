@@ -109,7 +109,7 @@ func TestRecentSessionHintsAndRankedRenderingShareCanonicalLabels(t *testing.T) 
 			{Rank: 9, Name: "stale-label"},
 		},
 	}
-	ranked := rankedRecentForHintsWithSnapshot(&hints, snapshot, true)
+	ranked := rankedRecentForHints(&hints, formatHistory(historyRouteSnapshot(snapshot, true)))
 
 	require.Equal(t, []rankedRecent{
 		{rank: 4, name: "logs", kind: recentRouteLocal, attention: true},
