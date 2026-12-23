@@ -41,10 +41,10 @@ tabs.terminal-title = on
 # Agent CLI activity in tab labels (Claude Code, Codex, opencode, zut).
 agents.activity = on
 # Working spinner: circle, jump, minidot, dot, line, hamburger, star, off, or custom frames.
-# Leave it out to use the ui.glyphs spinner.
-# agents.spinner = circle
+# The default is line (| / - \), whatever ui.glyphs is.
+# agents.spinner = line
 
-# Status glyphs (bell, bell-check, mark, spinner): auto, nerd, unicode, or ascii.
+# Status glyphs (bell, bell-check, mark): auto, nerd, unicode, or ascii.
 ui.glyphs = auto
 
 # Remove a numbered (ephemeral) session when its last client exits.
@@ -175,12 +175,12 @@ With `agents.activity = on` (default), vev detects agent CLIs running in a pane 
 | `jump` | `⢄ ⢂ ⢁ ⡁ ⡈ ⡐ ⡠` |
 | `minidot` | `⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏` |
 | `dot` | `⣾ ⣽ ⣻ ⢿ ⡿ ⣟ ⣯ ⣷` |
-| `line` | `\| / - \` |
+| `line` (default) | `\| / - \` |
 | `hamburger` | `☱ ☲ ☴ ☲` |
 | `star` | `✶ ✸ ✹ ✺ ✹ ✷` |
 | `off` | no spinner; the bell and bell-check still show |
 
-Custom frames take 2–32 frames, each one character exactly one cell wide, for example `agents.spinner = ◐ ◓ ◑ ◒`. Without `agents.spinner`, or with an invalid value (which logs a warning), the spinner follows `ui.glyphs`. A set `agents.spinner` always wins. Frames advance every 120 ms.
+Custom frames take 2–32 frames, each one character exactly one cell wide, for example `agents.spinner = ◐ ◓ ◑ ◒`. Without `agents.spinner`, or with an invalid value (which logs a warning), the spinner is `line`, whatever `ui.glyphs` is. Frames advance every 120 ms.
 
 ## Tab marks
 
@@ -194,13 +194,15 @@ Alt+M jumps to the oldest marked tab, then cycles across this daemon's sessions,
 
 ## Status glyphs
 
-`ui.glyphs` selects the glyphs of the attention bell, the Done bell-check, the mark, and the default spinner in the bars and pickers. Every glyph is one cell wide.
+`ui.glyphs` selects the glyphs of the attention bell, the Done bell-check, the mark, and the color swatch in the bars and pickers. Every glyph is one cell wide.
 
-| Value | Bell | Done | Mark | Spinner | Color swatch |
-|---|---|---|---|---|---|
-| `nerd` | Nerd Font bell | Nerd Font bell-check `nf-md-bell_check` (U+F11E5) | Nerd Font flag `nf-md-flag` (U+F023B) | `circle` | `■` `·` |
-| `unicode` | `•` | `✓` | `⚑` | `◐ ◓ ◑ ◒` | `■` `·` |
-| `ascii` | `!` | `*` | `#` | `\| / - \` | `#` `.` |
+| Value | Bell | Done | Mark | Color swatch |
+|---|---|---|---|---|
+| `nerd` | Nerd Font bell | Nerd Font bell-check `nf-md-bell_check` (U+F11E5) | Nerd Font flag `nf-md-flag` (U+F023B) | `■` `·` |
+| `unicode` | `•` | `✓` | `⚑` | `■` `·` |
+| `ascii` | `!` | `*` | `#` | `#` `.` |
+
+The Working spinner does not depend on this value; set it with `agents.spinner`.
 
 - `auto` (default) uses `ascii` on the Linux console and other limited terminals (`TERM` of `linux`, `ansi`, `cons25`, `dumb`, `vt` followed by a digit such as `vt100`, or a monochrome name) and `nerd` everywhere else.
 - Each client resolves its own set from its `TERM`, so a console client and a desktop client attached to the same session each see glyphs their terminal can draw.

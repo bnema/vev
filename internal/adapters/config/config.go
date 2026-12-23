@@ -191,7 +191,7 @@ func parseData(data []byte) (domain.Config, []domain.Warning, error) {
 			warnings = warnDuplicateKey(warnings, seenAgentsKeys, key, lineNo)
 			frames, ok := parseSpinner(value)
 			if !ok {
-				warnings = append(warnings, domain.Warning{Line: lineNo, Msg: fmt.Sprintf("invalid agents.spinner %q; using the ui.glyphs spinner", value)})
+				warnings = append(warnings, domain.Warning{Line: lineNo, Msg: fmt.Sprintf("invalid agents.spinner %q; using the default spinner", value)})
 				cfg.Agents.Spinner, cfg.Agents.SpinnerSet = nil, false
 				continue
 			}

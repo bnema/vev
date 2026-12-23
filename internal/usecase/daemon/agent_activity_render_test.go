@@ -69,7 +69,8 @@ func TestStatusBarActivityCell(t *testing.T) {
 		{name: "spinner off keeps check", tab: statusTab{activity: activityDone}, frame: 1, want: ui.DoneGlyph},
 		{name: "reduced color done", tab: statusTab{activity: activityDone}, frame: 1, reduced: true, want: ui.DoneGlyph},
 		{name: "reduced color spinner", tab: statusTab{activity: activityWorking}, tick: 2, spinner: spinner, reduced: true, want: spinner[2]},
-		{name: "circle slice frame", tab: statusTab{activity: activityWorking}, tick: 3, spinner: domain.DefaultAgentSpinner(), want: '\U000f0aa1'},
+		{name: "circle slice frame", tab: statusTab{activity: activityWorking}, tick: 3, spinner: []rune("\U000f0a9e\U000f0a9f\U000f0aa0\U000f0aa1\U000f0aa2\U000f0aa3\U000f0aa4\U000f0aa5"), want: '\U000f0aa1'},
+		{name: "default line frame", tab: statusTab{activity: activityWorking}, tick: 3, spinner: domain.DefaultAgentSpinner(), want: '\\'},
 		{name: "explicit jump frame", tab: statusTab{activity: activityWorking}, tick: 1, spinner: []rune("⢄⢂⢁⡁⡈⡐⡠"), want: '⢂'},
 	}
 	for _, tt := range tests {
@@ -458,7 +459,7 @@ func TestApplyConfigAgentSpinnerLiveReload(t *testing.T) {
 	}{
 		{name: "preset swap", agents: domain.AgentsConfig{Activity: true, Spinner: []rune(`|/-\`), SpinnerSet: true}, wantCell: '|'},
 		{name: "spinner off", agents: domain.AgentsConfig{Activity: true, Spinner: []rune{}, SpinnerSet: true}, wantCell: ' '},
-		{name: "unset follows the glyph set", agents: domain.AgentsConfig{Activity: true}, wantCell: domain.DefaultAgentSpinner()[0]},
+		{name: "unset uses the default", agents: domain.AgentsConfig{Activity: true}, wantCell: domain.DefaultAgentSpinner()[0]},
 		{name: "activity off hides the spinner", agents: domain.AgentsConfig{Activity: false, Spinner: domain.DefaultAgentSpinner(), SpinnerSet: true}, wantCell: ' '},
 	}
 	for _, tt := range tests {
@@ -544,8 +545,8 @@ func TestStatusBarGlyphSets(t *testing.T) {
 	reduced := themeui.ResolveForColor(themeui.TerminalColors{}, themeui.ChromePolicy{Accent: domain.ThemeAccent{}}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16, Source: terminalcap.SourceDeclared}).Styles
 	sets := []ui.GlyphSet{ui.NerdGlyphs(), ui.UnicodeGlyphs(), ui.ASCIIGlyphs()}
 	want := map[domain.GlyphMode][3]rune{
-		domain.GlyphsNerd:    {ui.AttentionGlyph, ui.DoneGlyph, '\U000f0a9f'},
-		domain.GlyphsUnicode: {'•', '✓', '◓'},
+		domain.GlyphsNerd:    {ui.AttentionGlyph, ui.DoneGlyph, '/'},
+		domain.GlyphsUnicode: {'•', '✓', '/'},
 		domain.GlyphsASCII:   {'!', '*', '/'},
 	}
 	cells := []struct {
@@ -588,8 +589,9 @@ func TestBarGlyphsResolvePerAttachment(t *testing.T) {
 		{name: "auto linux console is ascii", term: "linux", want: domain.GlyphsASCII, wantSpn: []rune(`|/-\`)},
 		{name: "auto vt100 is ascii", term: "vt100", want: domain.GlyphsASCII, wantSpn: []rune(`|/-\`)},
 		{name: "auto xterm-256color is nerd", term: "xterm-256color", want: domain.GlyphsNerd, wantSpn: domain.DefaultAgentSpinner()},
-		{name: "explicit unicode on xterm", mode: domain.GlyphsUnicode, term: "xterm-256color", want: domain.GlyphsUnicode, wantSpn: []rune("◐◓◑◒")},
+		{name: "explicit unicode on xterm", mode: domain.GlyphsUnicode, term: "xterm-256color", want: domain.GlyphsUnicode, wantSpn: domain.DefaultAgentSpinner()},
 		{name: "explicit nerd on the console", mode: domain.GlyphsNerd, term: "linux", want: domain.GlyphsNerd, wantSpn: domain.DefaultAgentSpinner()},
+		{name: "explicit circle wins over the default", term: "xterm-256color", spinner: []rune("\U000f0a9e\U000f0a9f\U000f0aa0\U000f0aa1\U000f0aa2\U000f0aa3\U000f0aa4\U000f0aa5"), want: domain.GlyphsNerd, wantSpn: []rune("\U000f0a9e\U000f0a9f\U000f0aa0\U000f0aa1\U000f0aa2\U000f0aa3\U000f0aa4\U000f0aa5")},
 		{name: "explicit spinner wins over ascii", term: "linux", spinner: []rune("☱☲☴☲"), want: domain.GlyphsASCII, wantSpn: []rune("☱☲☴☲")},
 	}
 	for _, tt := range tests {

@@ -56,14 +56,14 @@ func TestParseAgentsConfig(t *testing.T) {
 		{name: "defaults leave the spinner unset", input: "", want: domain.AgentsConfig{Activity: true}},
 		{name: "activity off", input: "agents.activity = off\n", want: domain.AgentsConfig{Activity: false}},
 		{name: "explicit jump is set", input: "agents.spinner = jump\n", want: domain.AgentsConfig{Activity: true, Spinner: []rune("⢄⢂⢁⡁⡈⡐⡠"), SpinnerSet: true}},
-		{name: "explicit circle is set", input: "agents.spinner = circle\n", want: domain.AgentsConfig{Activity: true, Spinner: domain.DefaultAgentSpinner(), SpinnerSet: true}},
+		{name: "explicit circle is set", input: "agents.spinner = circle\n", want: domain.AgentsConfig{Activity: true, Spinner: []rune("\U000f0a9e\U000f0a9f\U000f0aa0\U000f0aa1\U000f0aa2\U000f0aa3\U000f0aa4\U000f0aa5"), SpinnerSet: true}},
 		{name: "spinner preset", input: "agents.spinner = line\n", want: domain.AgentsConfig{Activity: true, Spinner: []rune(`|/-\`), SpinnerSet: true}},
 		{name: "spinner off", input: "agents.spinner = off\n", want: domain.AgentsConfig{Activity: true, Spinner: []rune{}, SpinnerSet: true}},
 		{
-			name:         "invalid spinner falls back to the glyph set",
+			name:         "invalid spinner falls back to the default",
 			input:        "agents.spinner = 中 文\n",
 			want:         domain.AgentsConfig{Activity: true},
-			wantWarnings: []string{`invalid agents.spinner "中 文"; using the ui.glyphs spinner`},
+			wantWarnings: []string{`invalid agents.spinner "中 文"; using the default spinner`},
 		},
 		{
 			name:         "invalid activity keeps default",
@@ -75,7 +75,7 @@ func TestParseAgentsConfig(t *testing.T) {
 			name:         "invalid spinner after a valid one resets to unset",
 			input:        "agents.spinner = dot\nagents.spinner = 中 文\n",
 			want:         domain.AgentsConfig{Activity: true},
-			wantWarnings: []string{`duplicate key "agents.spinner"`, `invalid agents.spinner "中 文"; using the ui.glyphs spinner`},
+			wantWarnings: []string{`duplicate key "agents.spinner"`, `invalid agents.spinner "中 文"; using the default spinner`},
 		},
 		{
 			name:         "duplicate key warns and last wins",

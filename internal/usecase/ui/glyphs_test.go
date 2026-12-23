@@ -77,9 +77,11 @@ func TestGlyphSetDefaultSpinners(t *testing.T) {
 		set  GlyphSet
 		want []rune
 	}{
-		{name: "nerd uses circle slices", set: NerdGlyphs(), want: []rune("\U000f0a9e\U000f0a9f\U000f0aa0\U000f0aa1\U000f0aa2\U000f0aa3\U000f0aa4\U000f0aa5")},
-		{name: "unicode", set: UnicodeGlyphs(), want: []rune("◐◓◑◒")},
+		{name: "nerd", set: NerdGlyphs(), want: []rune(`|/-\`)},
+		{name: "unicode", set: UnicodeGlyphs(), want: []rune(`|/-\`)},
 		{name: "ascii", set: ASCIIGlyphs(), want: []rune(`|/-\`)},
+		{name: "auto", set: ResolveGlyphs(domain.GlyphsAuto, false), want: []rune(`|/-\`)},
+		{name: "auto console", set: ResolveGlyphs(domain.GlyphsAuto, true), want: []rune(`|/-\`)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

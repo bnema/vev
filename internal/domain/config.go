@@ -97,7 +97,7 @@ type AgentsConfig struct {
 	Activity bool
 	// Spinner holds the Working spinner frames, one terminal cell each, when
 	// SpinnerSet is true. Empty draws no spinner; Blocked and Done glyphs
-	// still show. An unset spinner follows the resolved ui.glyphs set.
+	// still show. An unset spinner uses DefaultAgentSpinner.
 	Spinner    []rune
 	SpinnerSet bool
 }
@@ -123,11 +123,10 @@ type UIConfig struct {
 	Glyphs GlyphMode
 }
 
-// DefaultAgentSpinner returns the frames of the default Nerd Font spinner,
-// the "circle" preset: Material Design circle slices
-// nf-md-circle_slice_1..8 (U+F0A9E..U+F0AA5).
+// DefaultAgentSpinner returns the frames of the default Working spinner, the
+// "line" preset. They are plain ASCII, so every glyph set can draw them.
 func DefaultAgentSpinner() []rune {
-	return []rune("\U000f0a9e\U000f0a9f\U000f0aa0\U000f0aa1\U000f0aa2\U000f0aa3\U000f0aa4\U000f0aa5")
+	return []rune(`|/-\`)
 }
 
 // EphemeralConfig contains numbered-session lifetime settings.
