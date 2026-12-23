@@ -234,6 +234,7 @@ func (d *Daemon) publishAttachmentTransitionPrelocked(publication *attachmentPub
 		return attachmentTransitionResult{published: *publication.req.sourceCapability}
 	}
 	publishAttachmentOwnershipLocked(publication)
+	d.notifyCatalogue()
 	d.applyTargetStateLocked(publication)
 	return buildAttachmentPostcommitPlanLocked(publication)
 }

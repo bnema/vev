@@ -24,7 +24,7 @@ const (
 	RemoteCatalogMaxNameBytes    = 256
 	RemoteCatalogMaxDetailBytes  = 512
 	RemoteCatalogMaxIDBytes      = 128
-	RemoteCatalogMaxCatalogBytes = 1 << 20
+	RemoteCatalogMaxCatalogBytes = protocol.CatalogueUpdateMaxBytes
 )
 
 // RemoteCatalogCacheEntry is one immutable exact-schema host snapshot.

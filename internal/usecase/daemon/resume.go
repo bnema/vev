@@ -339,6 +339,7 @@ func (d *Daemon) abortResumeClaim(ac *attachedClient) bool {
 	if sess != nil {
 		sess.mu.Lock()
 		sess.unregisterAttachmentLocked(ac)
+		d.notifyCatalogue()
 		ac.setSession(nil)
 		ac.invalidateFrozenAttachmentCapability()
 		sess.mu.Unlock()

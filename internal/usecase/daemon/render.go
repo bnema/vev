@@ -445,6 +445,9 @@ func (d *Daemon) paintLocked(entry *session, ac *attachedClient, tb *tab, reset 
 	if local {
 		attentionVisible := pulseVisible(bars.attentionFrame)
 		repaintAttachedClients = sess.ackAttention(tb, ac, attentionVisible)
+		if repaintAttachedClients {
+			d.notifyCatalogue()
+		}
 	}
 
 	// One snapshot keeps palette and floating settings from the same reload.

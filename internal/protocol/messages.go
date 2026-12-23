@@ -23,6 +23,7 @@ func (SelectTab) clientMessage()                      {}
 func (TerminalFocus) clientMessage()                  {}
 func (ModifierState) clientMessage()                  {}
 func (RemotePreviewWatch) clientMessage()             {}
+func (CatalogueWatch) clientMessage()                 {}
 func (RouteAttentionSubscription) clientMessage()     {}
 func (SamePeerSwitchRequest) clientMessage()          {}
 func (RecentRouteSnapshot) clientMessage()            {}
@@ -45,6 +46,7 @@ func (CommandResult) serverMessage()                {}
 func (KillResult) serverMessage()                   {}
 func (AttachTarget) serverMessage()                 {}
 func (RemotePreview) serverMessage()                {}
+func (CatalogueUpdate) serverMessage()              {}
 func (CommittedRouteIdentity) serverMessage()       {}
 func (RouteNavigationAction) serverMessage()        {}
 func (RouteCreateSessionAction) serverMessage()     {}

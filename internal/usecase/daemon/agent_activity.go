@@ -710,6 +710,7 @@ func (s *agentActivityScheduler) republish(tr *agentTabRecord) {
 		tb.agentState.Store(&state)
 	}
 	if before != tb.agentIndicator() {
+		d.notifyCatalogue()
 		d.requestAgentRepaint(tr.sess)
 		s.indexStale = true
 	} else if wasHidden != tb.agentDoneHidden() {

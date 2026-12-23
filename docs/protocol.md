@@ -12,7 +12,7 @@ wrong-direction frame before any mutation (`sessionwire.ErrWrongDirection`
 
 Client → server: `Hello`, `Input`, `Resize`, `Detach`, `Ping`, `List`,
 `Kill`, `Theme`, `Ack`, `ImagePush`, `ClientNotice`, `CommandRequest`,
-`OutputResetRequest`, `SelectTab`, `TerminalFocus`, `ModifierState`, `RemotePreviewWatch`,
+`OutputResetRequest`, `SelectTab`, `TerminalFocus`, `ModifierState`, `RemotePreviewWatch`, `CatalogueWatch`,
 `RouteAttentionSubscription`, `SamePeerSwitchRequest`,
 `RecentRouteSnapshot`, `RouteNavigationFailure`,
 `SessionCreationFailure`, `UIFence`, `NavigationInventoryRequest`,
@@ -20,7 +20,7 @@ Client → server: `Hello`, `Input`, `Resize`, `Detach`, `Ping`, `List`,
 `PickerClose`, `PickerSelection`.
 
 Server → client: `Welcome`, `ErrorMsg`, `Output`, `Detached`, `Pong`,
-`Sessions`, `CommandResult`, `AttachTarget`, `RemotePreview`,
+`Sessions`, `CommandResult`, `AttachTarget`, `RemotePreview`, `CatalogueUpdate`,
 `CommittedRouteIdentity`, `RouteNavigationAction`,
 `RouteCreateSessionAction`, `RouteNavigationFailure`, `RoutePosition`,
 `RouteRetired`, `SamePeerSwitchFailure`, `UIReceipt`, `UIViewUpdate`,
@@ -67,7 +67,8 @@ negotiated ceiling.
 First frame routing (`daemon.go:handleConn`): `Hello` → full attach;
 `List`, `CommandRequest`, `NavigationInventoryRequest`, and `Kill` are
 one-shot control connections answered and closed. `RemotePreviewWatch`
-streams `RemotePreview` frames until the client closes. Anything else, including any
+streams `RemotePreview` frames until the client closes, and `CatalogueWatch`
+streams `CatalogueUpdate` documents the same way. Anything else, including any
 malformed first frame, gets a typed compatibility response and no session
 mutation:
 
@@ -78,6 +79,7 @@ mutation:
 | `DecodeMessageCommand` | `CommandResult{Outcome, Code, Text}` | yes, else silent close |
 | `DecodeMessageKill` | `ErrorMsg{ErrInternal}` | no — a malformed kill has no reliable RequestID to correlate a `KillResult` to |
 | `DecodeMessageRemotePreview` | `RemotePreview{Status: Malformed}` | no |
+| `DecodeMessageCatalogueWatch` | `ErrorMsg{ErrInternal}` | no |
 | `DecodeMessageNavigationInventory` | `NavigationInventoryResponse{Invalid / VersionMismatch}` | yes, else silent close |
 | other / unknown | `ErrorMsg{ErrInternal, "expected hello"}` | no |
 

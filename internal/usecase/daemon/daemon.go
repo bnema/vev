@@ -87,9 +87,11 @@ type Daemon struct {
 	// It only grows: a lifecycle ID is never reused, and a removed session
 	// that a lagging catalogue still lists remains this daemon's.
 	ownedLifecycles sync.Map // domain.SessionLifecycleID -> struct{}
-	mu              sync.Mutex
-	sessions        map[domain.SessionID]*session
-	inactive        map[string]inactiveSession
+	// catalogueWatchers wakes catalogue watches (see notifyCatalogue).
+	catalogueWatchers catalogueWatchers
+	mu                sync.Mutex
+	sessions          map[domain.SessionID]*session
+	inactive          map[string]inactiveSession
 	// creating reserves names while durable creation I/O runs without mu.
 	creating map[string]struct{}
 	nextID   uint64
@@ -1062,6 +1064,7 @@ func (d *Daemon) registerSessionLocked(entry *session) bool {
 	}
 	d.sessions[core.id] = entry
 	d.noteOwnedLifecycle(core.incarnation)
+	d.notifyCatalogue()
 	return true
 }
 
@@ -1076,6 +1079,7 @@ func (d *Daemon) unregisterSessionLocked(entry *session) bool {
 		return false
 	}
 	delete(d.sessions, core.id)
+	d.notifyCatalogue()
 	d.sessionMarks.Delete(core.incarnation)
 	return true
 }
@@ -1120,6 +1124,10 @@ func (d *Daemon) handleConn(tr ports.ServerConnection) {
 		if err := d.handleCommand(tr, message); err != nil {
 			d.log.Warn("command handler failed", "err", err)
 		}
+	case protocol.CatalogueWatch:
+		stopTransport()
+		finishHandshake()
+		d.serveCatalogueWatch(tr, message)
 	case protocol.RemotePreviewWatch:
 		stopTransport()
 		finishHandshake()
@@ -1168,6 +1176,8 @@ func (d *Daemon) handleInitialDecodeFailure(ctx context.Context, tr ports.Server
 		send(protocol.CommandResult{RequestID: failure.RequestID, Outcome: protocol.CommandFailed, Code: code, Text: text})
 	case protocol.DecodeMessageKill:
 		send(serverError(protocol.ErrInternal, "malformed kill request"))
+	case protocol.DecodeMessageCatalogueWatch:
+		send(serverError(protocol.ErrInternal, "malformed catalogue watch"))
 	case protocol.DecodeMessageRemotePreview:
 		send(protocol.RemotePreview{Version: protocol.RemotePreviewSchemaVersion, Status: protocol.RemotePreviewMalformed})
 	case protocol.DecodeMessageNavigationInventory:

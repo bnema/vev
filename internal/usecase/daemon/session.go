@@ -211,6 +211,7 @@ func (d *Daemon) touchMRU(entry *session) {
 			break
 		}
 	}
+	d.notifyCatalogue()
 	entry.mu.Lock()
 	if !entry.ephemeral {
 		d.markCatalogueDirty(entry.persistRecordLocked(max(d.nowUnixNano(), entry.createdAt, int64(1))).MetadataUpdate())
@@ -775,6 +776,7 @@ func (d *Daemon) createTabForAttachment(sess *session, ac *attachedClient, _ dom
 	// Publish ownership before appending the tab to the visible session.
 	publishPaneOwner(p, sess, tb, 0)
 	sess.tabs = append(sess.tabs, tb)
+	d.notifyCatalogue()
 	d.publishSessionMarkLocked(sess)
 	tabIndex := len(sess.tabs) - 1
 	if !sess.ephemeral {
@@ -951,6 +953,7 @@ func (d *Daemon) detachIfCurrentTransport(sess *session, ac *attachedClient, exp
 	}
 	if current {
 		current = detachFrozenAttachmentLocked(sess, ac)
+		d.notifyCatalogue()
 	}
 	sess.mu.Unlock()
 	d.notices.routingMu.Unlock()
@@ -1002,6 +1005,7 @@ func (d *Daemon) detachIfAttachmentCurrentUntil(token attachmentCapability, done
 	current := coordinator != nil && token.currentInSessionAndLeaseLocked(token.sess, token.ac, coordinator)
 	if current {
 		current = detachFrozenAttachmentLocked(token.sess, token.ac)
+		d.notifyCatalogue()
 	}
 	if coordinator != nil {
 		coordinator.mu.Unlock()
@@ -1102,6 +1106,7 @@ func (d *Daemon) renameSession(sess *session, name string) error {
 	}
 	d.publishSessionMarkLocked(sess)
 	sess.ephemeral = false
+	d.notifyCatalogue()
 	sess.snapEligible.Store(name != "")
 	sess.mu.Unlock()
 	d.mu.Unlock()
@@ -1163,6 +1168,7 @@ func (d *Daemon) renameTab(sess *session, tb *tab, name string) error {
 		return errors.New("tab not found")
 	}
 	tb.name = name
+	d.notifyCatalogue()
 	if !sess.ephemeral {
 		d.markCatalogueDirty(sess.persistRecordLocked(max(d.nowUnixNano(), sess.createdAt, int64(1))).MetadataUpdate())
 	}
@@ -1264,6 +1270,7 @@ func (d *Daemon) closeTabLockedWithEffect(sess *session, tb *tab, repaint bool, 
 	ringing := tb.attention
 	sess.prepareAttachmentViewsForRemovedTabLocked(tb, idx)
 	sess.tabs = append(sess.tabs[:idx], sess.tabs[idx+1:]...)
+	d.notifyCatalogue()
 	d.publishSessionMarkLocked(sess)
 	attachments := sess.snapshotAttachmentsLocked()
 	name := sess.name

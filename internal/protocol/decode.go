@@ -22,6 +22,7 @@ const (
 	DecodeMessageKill
 	DecodeMessageRemotePreview
 	DecodeMessageNavigationInventory
+	DecodeMessageCatalogueWatch
 )
 
 // DecodeFailure describes rejected encoded input without retaining payload bytes.

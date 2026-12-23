@@ -184,6 +184,17 @@ func encodeProtoClient(message protocol.ClientMessage) (*wire.ClientEnvelope, er
 			return nil, ErrInvalidMessage
 		}
 		return encodeProtoClient(*m)
+	case protocol.CatalogueWatch:
+		converted, err := catalogueWatchToWire(m)
+		if err != nil {
+			return nil, err
+		}
+		return &wire.ClientEnvelope{Payload: &wire.ClientEnvelope_CatalogueWatch{CatalogueWatch: converted}}, nil
+	case *protocol.CatalogueWatch:
+		if m == nil {
+			return nil, ErrInvalidMessage
+		}
+		return encodeProtoClient(*m)
 	case protocol.RemotePreviewWatch:
 		converted, err := remotePreviewWatchToWire(m)
 		if err != nil {
@@ -394,6 +405,17 @@ func encodeProtoServer(message protocol.ServerMessage) (*wire.ServerEnvelope, er
 			return nil, err
 		}
 		return &wire.ServerEnvelope{Payload: &wire.ServerEnvelope_CommandResult{CommandResult: converted}}, nil
+	case protocol.CatalogueUpdate:
+		converted, err := catalogueUpdateToWire(m)
+		if err != nil {
+			return nil, err
+		}
+		return &wire.ServerEnvelope{Payload: &wire.ServerEnvelope_CatalogueUpdate{CatalogueUpdate: converted}}, nil
+	case *protocol.CatalogueUpdate:
+		if m == nil {
+			return nil, ErrInvalidMessage
+		}
+		return encodeProtoServer(*m)
 	case protocol.KillResult:
 		return &wire.ServerEnvelope{Payload: &wire.ServerEnvelope_KillResult{KillResult: killResultToWire(m)}}, nil
 	case *protocol.KillResult:
@@ -668,6 +690,8 @@ func decodeProtoClient(envelope *wire.ClientEnvelope) (protocol.ClientMessage, e
 			return nil, errProtoConvertRange
 		}
 		return protocol.ModifierState{Ctrl: payload.ModifierState.GetCtrl()}, nil
+	case *wire.ClientEnvelope_CatalogueWatch:
+		return catalogueWatchFromWire(payload.CatalogueWatch)
 	case *wire.ClientEnvelope_RemotePreviewWatch:
 		return remotePreviewWatchFromWire(payload.RemotePreviewWatch)
 	case *wire.ClientEnvelope_RouteAttentionSubscription:
@@ -720,6 +744,8 @@ func decodeProtoServer(envelope *wire.ServerEnvelope) (protocol.ServerMessage, e
 		return sessionsFromWire(payload.Sessions)
 	case *wire.ServerEnvelope_CommandResult:
 		return commandResultFromWire(payload.CommandResult)
+	case *wire.ServerEnvelope_CatalogueUpdate:
+		return catalogueUpdateFromWire(payload.CatalogueUpdate)
 	case *wire.ServerEnvelope_KillResult:
 		return killResultFromWire(payload.KillResult)
 	case *wire.ServerEnvelope_AttachTarget:

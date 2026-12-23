@@ -101,6 +101,7 @@ message ClientEnvelope {
     RemotePreviewWatch remote_preview_watch = 32;
     TerminalFocus terminal_focus = 33;
     ModifierState modifier_state = 34;
+    CatalogueWatch catalogue_watch = 35;
   }
 }
 
@@ -141,5 +142,6 @@ message ServerEnvelope {
     AttachmentSuspended attachment_suspended = 31;
     AttachmentActivated attachment_activated = 32;
     KillResult kill_result = 33;
+    CatalogueUpdate catalogue_update = 34;
   }
 }

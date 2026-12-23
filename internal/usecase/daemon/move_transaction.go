@@ -334,6 +334,8 @@ func (t *moveTransaction) publishLocked() error {
 		d.purgeSuspendedForSessionLocked(t.source)
 		t.retiredParked = d.purgeParkedForSessionLocked(t.source)
 	}
+	// Tabs or panes changed session.
+	d.notifyCatalogue()
 	t.sourceName = t.source.name
 	t.destinationName = t.destination.name
 	if !t.source.ephemeral {

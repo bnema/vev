@@ -329,8 +329,8 @@ func decodeClientEnvelopeWithin(payload []byte, envelopeLimit uint64) (protocol.
 
 // clientVariantKind recovers the envelope variant from the leading tag of
 // a payload that failed strict scanning. Only the kinds with typed
-// first-frame refusals (Hello/Command/Kill/RemotePreview/Navigation
-// Inventory) are reported; anything else stays Unknown so the daemon
+// first-frame refusals (Hello/Command/Kill/RemotePreview/CatalogueWatch/
+// Navigation Inventory) are reported; anything else stays Unknown so the daemon
 // answers with its generic hello error.
 // ClientVariantKindForTest exposes scan-failure kind recovery to
 // integration probes. Production uses it through decodeClientEnvelope.
@@ -357,6 +357,8 @@ func clientVariantKind(payload []byte) protocol.DecodeMessageKind {
 		return protocol.DecodeMessageCommand
 	case 32:
 		return protocol.DecodeMessageRemotePreview
+	case 35:
+		return protocol.DecodeMessageCatalogueWatch
 	case 21:
 		return protocol.DecodeMessageNavigationInventory
 	default:
@@ -388,6 +390,8 @@ func clientFailureFor(envelope *wire.ClientEnvelope, err error) *protocol.Decode
 		}
 	case *wire.ClientEnvelope_Kill:
 		failure.Kind = protocol.DecodeMessageKill
+	case *wire.ClientEnvelope_CatalogueWatch:
+		failure.Kind = protocol.DecodeMessageCatalogueWatch
 	case *wire.ClientEnvelope_RemotePreviewWatch:
 		failure.Kind = protocol.DecodeMessageRemotePreview
 	case *wire.ClientEnvelope_NavigationInventoryRequest:

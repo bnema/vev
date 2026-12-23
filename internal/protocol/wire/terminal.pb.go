@@ -1103,6 +1103,99 @@ func (x *RemotePreviewWatch) GetMinIntervalMs() uint32 {
 	return 0
 }
 
+// CatalogueWatch is a client first message: the server answers with a stream
+// of CatalogueUpdate messages, at most one per min_interval_ms, until the
+// client closes the connection.
+type CatalogueWatch struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whole milliseconds inside [50, 5000].
+	MinIntervalMs uint32 `protobuf:"varint,1,opt,name=min_interval_ms,json=minIntervalMs,proto3" json:"min_interval_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CatalogueWatch) Reset() {
+	*x = CatalogueWatch{}
+	mi := &file_terminal_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CatalogueWatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CatalogueWatch) ProtoMessage() {}
+
+func (x *CatalogueWatch) ProtoReflect() protoreflect.Message {
+	mi := &file_terminal_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CatalogueWatch.ProtoReflect.Descriptor instead.
+func (*CatalogueWatch) Descriptor() ([]byte, []int) {
+	return file_terminal_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *CatalogueWatch) GetMinIntervalMs() uint32 {
+	if x != nil {
+		return x.MinIntervalMs
+	}
+	return 0
+}
+
+// CatalogueUpdate is one complete catalogue: the remote-catalog JSON document.
+type CatalogueUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Catalog       []byte                 `protobuf:"bytes,1,opt,name=catalog,proto3" json:"catalog,omitempty"` // 1 byte to 1 MiB
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CatalogueUpdate) Reset() {
+	*x = CatalogueUpdate{}
+	mi := &file_terminal_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CatalogueUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CatalogueUpdate) ProtoMessage() {}
+
+func (x *CatalogueUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_terminal_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CatalogueUpdate.ProtoReflect.Descriptor instead.
+func (*CatalogueUpdate) Descriptor() ([]byte, []int) {
+	return file_terminal_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *CatalogueUpdate) GetCatalog() []byte {
+	if x != nil {
+		return x.Catalog
+	}
+	return nil
+}
+
 // RemotePreview is a bounded row-major styled-cell viewport.
 type RemotePreview struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
@@ -1128,7 +1221,7 @@ type RemotePreview struct {
 
 func (x *RemotePreview) Reset() {
 	*x = RemotePreview{}
-	mi := &file_terminal_proto_msgTypes[17]
+	mi := &file_terminal_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1140,7 +1233,7 @@ func (x *RemotePreview) String() string {
 func (*RemotePreview) ProtoMessage() {}
 
 func (x *RemotePreview) ProtoReflect() protoreflect.Message {
-	mi := &file_terminal_proto_msgTypes[17]
+	mi := &file_terminal_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1153,7 +1246,7 @@ func (x *RemotePreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemotePreview.ProtoReflect.Descriptor instead.
 func (*RemotePreview) Descriptor() ([]byte, []int) {
-	return file_terminal_proto_rawDescGZIP(), []int{17}
+	return file_terminal_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RemotePreview) GetVersion() uint32 {
@@ -1309,7 +1402,11 @@ const file_terminal_proto_rawDesc = "" +
 	"\x06height\x18\x04 \x01(\rR\x06height\"y\n" +
 	"\x12RemotePreviewWatch\x12;\n" +
 	"\arequest\x18\x01 \x01(\v2!.vev.wire.v1.RemotePreviewRequestR\arequest\x12&\n" +
-	"\x0fmin_interval_ms\x18\x02 \x01(\rR\rminIntervalMs\"\xcf\x02\n" +
+	"\x0fmin_interval_ms\x18\x02 \x01(\rR\rminIntervalMs\"8\n" +
+	"\x0eCatalogueWatch\x12&\n" +
+	"\x0fmin_interval_ms\x18\x01 \x01(\rR\rminIntervalMs\"+\n" +
+	"\x0fCatalogueUpdate\x12\x18\n" +
+	"\acatalog\x18\x01 \x01(\fR\acatalog\"\xcf\x02\n" +
 	"\rRemotePreview\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\rR\x06status\x12;\n" +
@@ -1335,7 +1432,7 @@ func file_terminal_proto_rawDescGZIP() []byte {
 	return file_terminal_proto_rawDescData
 }
 
-var file_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_terminal_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_terminal_proto_goTypes = []any{
 	(*ViewContext)(nil),            // 0: vev.wire.v1.ViewContext
 	(*Output)(nil),                 // 1: vev.wire.v1.Output
@@ -1354,24 +1451,26 @@ var file_terminal_proto_goTypes = []any{
 	(*UIViewUpdate)(nil),           // 14: vev.wire.v1.UIViewUpdate
 	(*RemotePreviewRequest)(nil),   // 15: vev.wire.v1.RemotePreviewRequest
 	(*RemotePreviewWatch)(nil),     // 16: vev.wire.v1.RemotePreviewWatch
-	(*RemotePreview)(nil),          // 17: vev.wire.v1.RemotePreview
-	(*CommittedRouteIdentity)(nil), // 18: vev.wire.v1.CommittedRouteIdentity
-	(*RGB)(nil),                    // 19: vev.wire.v1.RGB
-	(*RemoteTarget)(nil),           // 20: vev.wire.v1.RemoteTarget
-	(*LifecycleID)(nil),            // 21: vev.wire.v1.LifecycleID
-	(*CellStyle)(nil),              // 22: vev.wire.v1.CellStyle
+	(*CatalogueWatch)(nil),         // 17: vev.wire.v1.CatalogueWatch
+	(*CatalogueUpdate)(nil),        // 18: vev.wire.v1.CatalogueUpdate
+	(*RemotePreview)(nil),          // 19: vev.wire.v1.RemotePreview
+	(*CommittedRouteIdentity)(nil), // 20: vev.wire.v1.CommittedRouteIdentity
+	(*RGB)(nil),                    // 21: vev.wire.v1.RGB
+	(*RemoteTarget)(nil),           // 22: vev.wire.v1.RemoteTarget
+	(*LifecycleID)(nil),            // 23: vev.wire.v1.LifecycleID
+	(*CellStyle)(nil),              // 24: vev.wire.v1.CellStyle
 }
 var file_terminal_proto_depIdxs = []int32{
-	18, // 0: vev.wire.v1.ViewContext.route:type_name -> vev.wire.v1.CommittedRouteIdentity
+	20, // 0: vev.wire.v1.ViewContext.route:type_name -> vev.wire.v1.CommittedRouteIdentity
 	0,  // 1: vev.wire.v1.Output.context:type_name -> vev.wire.v1.ViewContext
-	19, // 2: vev.wire.v1.Theme.foreground:type_name -> vev.wire.v1.RGB
-	19, // 3: vev.wire.v1.Theme.background:type_name -> vev.wire.v1.RGB
-	19, // 4: vev.wire.v1.Theme.palette:type_name -> vev.wire.v1.RGB
+	21, // 2: vev.wire.v1.Theme.foreground:type_name -> vev.wire.v1.RGB
+	21, // 3: vev.wire.v1.Theme.background:type_name -> vev.wire.v1.RGB
+	21, // 4: vev.wire.v1.Theme.palette:type_name -> vev.wire.v1.RGB
 	0,  // 5: vev.wire.v1.UIViewUpdate.context:type_name -> vev.wire.v1.ViewContext
-	20, // 6: vev.wire.v1.RemotePreviewRequest.target:type_name -> vev.wire.v1.RemoteTarget
+	22, // 6: vev.wire.v1.RemotePreviewRequest.target:type_name -> vev.wire.v1.RemoteTarget
 	15, // 7: vev.wire.v1.RemotePreviewWatch.request:type_name -> vev.wire.v1.RemotePreviewRequest
-	21, // 8: vev.wire.v1.RemotePreview.lifecycle_id:type_name -> vev.wire.v1.LifecycleID
-	22, // 9: vev.wire.v1.RemotePreview.styles:type_name -> vev.wire.v1.CellStyle
+	23, // 8: vev.wire.v1.RemotePreview.lifecycle_id:type_name -> vev.wire.v1.LifecycleID
+	24, // 9: vev.wire.v1.RemotePreview.styles:type_name -> vev.wire.v1.CellStyle
 	10, // [10:10] is the sub-list for method output_type
 	10, // [10:10] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name
@@ -1392,7 +1491,7 @@ func file_terminal_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_terminal_proto_rawDesc), len(file_terminal_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

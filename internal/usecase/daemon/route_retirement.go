@@ -78,6 +78,9 @@ func (d *Daemon) reconcileRouteHistory(ac *attachedClient, admitted ...*attachme
 }
 
 func (d *Daemon) reconcileAllRouteHistories() {
+	// Its callers removed a session, or suspended or reactivated an
+	// attachment: all visible in the catalogue.
+	d.notifyCatalogue()
 	d.mu.Lock()
 	sessions := d.sessionsSnapshotLocked()
 	d.mu.Unlock()

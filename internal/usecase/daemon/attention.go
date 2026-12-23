@@ -26,6 +26,7 @@ func (d *Daemon) noteAttention(sess *session, tb *tab) {
 	sess.mu.Lock()
 	if !tb.attention {
 		tb.attentionAt = now
+		d.notifyCatalogue()
 	}
 	tb.attention = true
 	for _, attachment := range sess.snapshotAttachmentsLocked() {

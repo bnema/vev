@@ -8,8 +8,8 @@ package sessionwire
 // message. Envelope ceilings are category-aware:
 //
 //   - ordinary control envelopes never exceed wire.ControlEnvelopeLimit;
-//   - payload-bearing Input, Output, ImagePush, PickerSnapshot, and
-//     NavigationInventoryResponse variants may use the full negotiated
+//   - payload-bearing Input, Output, ImagePush, PickerSnapshot,
+//     NavigationInventoryResponse, and CatalogueUpdate variants may use the full negotiated
 //     envelope ceiling, which
 //     the preamble already bounds by wire.AbsoluteEnvelopeLimit.
 //
@@ -57,6 +57,7 @@ const (
 	serverOutputField              = 3
 	serverNavigationInventoryField = 19
 	serverPickerSnapshotField      = 23
+	serverCatalogueUpdateField     = 34
 )
 
 // envelopeLimitFor returns the serialized-size ceiling for one categorized
@@ -98,14 +99,14 @@ func clientEnvelopeCategory(payload []byte) envelopeCategory {
 }
 
 // serverEnvelopeCategory classifies one serialized server envelope before
-// decode. Output and the semantically 4 MiB-bounded inventory/picker snapshots
-// are exempt from wire.ControlEnvelopeLimit; every other variant, including
+// decode. Output, the semantically 4 MiB-bounded inventory/picker snapshots,
+// and the 1 MiB catalogue document plus its framing are exempt from wire.ControlEnvelopeLimit; every other variant, including
 // unknown and malformed payloads, stays control.
 func serverEnvelopeCategory(payload []byte) envelopeCategory {
 	switch leadingField(payload) {
 	case serverOutputField:
 		return categoryOutput
-	case serverNavigationInventoryField, serverPickerSnapshotField:
+	case serverNavigationInventoryField, serverPickerSnapshotField, serverCatalogueUpdateField:
 		return categoryBulk
 	}
 	return categoryControl

@@ -819,15 +819,21 @@ func (e controlExec) RemoteCatalog(asJSON bool) (string, error) {
 	if !asJSON {
 		return "", command.ErrInvalidArguments
 	}
+	return e.d.remoteCatalogDocument()
+}
+
+// remoteCatalogDocument is the validated catalogue of this daemon as the JSON
+// document the remote-catalog command and catalogue watches carry.
+func (d *Daemon) remoteCatalogDocument() (string, error) {
 	// The catalogue export is a local-only projection: it
 	// reads the remote-free capture and never the remote directory, so a
 	// serving daemon's own catalogue is independent of remote monitoring.
-	inv := e.d.captureLocalSessionInventory(viewOptions{tabDetails: true, focusedTitles: true}, true)
+	inv := d.captureLocalSessionInventory(viewOptions{tabDetails: true, focusedTitles: true}, true)
 	stopped := inv.visibleStopped()
 
 	// The scheduler clears published indicators asynchronously after
 	// agents.activity is turned off, so the export checks the setting itself.
-	agents := e.d.currentRuntimeConfig().agents.Activity
+	agents := d.currentRuntimeConfig().agents.Activity
 	rows := make([]catalogue.RemoteCatalogSession, 0, len(inv.live)+len(stopped))
 	liveNames := make(map[string]struct{}, len(inv.live))
 	for _, item := range inv.live {

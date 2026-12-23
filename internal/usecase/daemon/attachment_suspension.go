@@ -342,6 +342,7 @@ func (d *Daemon) expireSuspendedAttachment(record *suspendedAttachmentRetention)
 		ac.lifecycle.mu.Unlock()
 		if current {
 			detached = detachFrozenAttachmentLocked(sess, ac)
+			d.notifyCatalogue()
 		}
 		sess.mu.Unlock()
 		if detached {
