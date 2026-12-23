@@ -144,6 +144,7 @@ func (r *Registry) applyLocal(result probeResult) {
 	current := r.localHost
 	current.Checking = false
 	current.LastAttempt = result.at
+	key := watchKey{local: true}
 
 	// An explicit unknown result with no error means the local daemon has not
 	// published its identity yet, so observing it was not even attempted. That
@@ -152,6 +153,7 @@ func (r *Registry) applyLocal(result probeResult) {
 	// retry cadence so the first identity is observed promptly instead of
 	// waiting out a healthy refresh interval.
 	if result.err == nil && result.snapshot.Availability == domain.RemoteAvailabilityUnknown {
+		r.stopWatchLocked(key)
 		current.Availability = domain.RemoteAvailabilityUnknown
 		current.LastFailure = domain.RemoteFailure{}
 		current.NextDue = result.at.Add(r.jitter(r.retryDelay(1), localProbeKey, result.attempt))
@@ -167,17 +169,26 @@ func (r *Registry) applyLocal(result probeResult) {
 			r.log.Debug("broker: local observation is invalid", "err", err)
 			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
 		} else {
+			if attempt.pushed {
+				observed = keepPushed(current, observed)
+			}
 			observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(true), localProbeKey, result.attempt))
-			key := watchKey{local: true}
+			reachable := observed.Availability == domain.RemoteAvailabilityReachable
+			if !reachable || !sameDaemon(current, observed) {
+				r.stopWatchLocked(key)
+			}
 			if watch := r.watches[key]; watch != nil && watch.delivering {
 				observed.NextDue = watch.silentAt
 			}
 			r.localHost = observed
-			r.wantWatchLocked(key)
+			if reachable {
+				r.wantWatchLocked(key)
+			}
 			r.publishLocked(true)
 			return
 		}
 	}
+	r.stopWatchLocked(key)
 	// Every non-reachable outcome is a typed failure on the capped retry
 	// cadence: the observed identity, last-known inventory, and failure episode
 	// counter stay authoritative.

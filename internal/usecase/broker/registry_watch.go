@@ -20,7 +20,9 @@ import (
 // demand still probes. When it ends, for whatever reason, no failure is
 // recorded: a probe is scheduled one demand cadence after the last success,
 // and its result restarts the watch. A stream that keeps closing therefore
-// costs one probe and one watch per cadence.
+// costs one probe and one watch per cadence. A probe that contradicts a watch,
+// by not reaching the daemon or by finding another identity or incarnation,
+// retires it.
 
 // watchSilenceLimit ends a watch that stopped delivering: the daemon resends
 // its catalogue every keepalive.
@@ -88,6 +90,10 @@ func (r *Registry) startWatchesLocked(ctx context.Context, now time.Time, result
 		token := r.attempts
 		watchCtx, cancel := context.WithCancel(ctx)
 		r.watches[key] = &daemonWatch{token: token, cancel: cancel, silentAt: now.Add(max(r.probeTimeout, watchSilenceLimit))}
+		interval := remoteWatchInterval
+		if key.local {
+			interval = localWatchInterval
+		}
 		r.watching.Add(1)
 		go func() {
 			defer r.watching.Done()
@@ -99,14 +105,40 @@ func (r *Registry) startWatchesLocked(ctx context.Context, now time.Time, result
 				case <-watchCtx.Done():
 				}
 			}
+			// next is when the following update may be delivered. A watcher
+			// publishes sequentially.
+			var next time.Time
 			err := run(watchCtx, func(observation ports.BrokerDaemonObservation) {
+				if !r.waitUntil(watchCtx, next) {
+					return
+				}
 				send(probeResult{snapshot: observation})
+				next = r.clock.Now().Add(interval)
 			})
 			if err == nil {
 				err = errors.New("broker: catalogue watch ended")
 			}
 			send(probeResult{err: err})
 		}()
+	}
+}
+
+// waitUntil blocks until at on the registry clock and reports false when ctx
+// ends first. A watch update waits here for the minimum interval the daemon was
+// asked to keep, so a peer that ignores it is held back by its own unread
+// stream. Callers must not hold r.mu.
+func (r *Registry) waitUntil(ctx context.Context, at time.Time) bool {
+	delay := at.Sub(r.clock.Now())
+	if delay <= 0 {
+		return true
+	}
+	timer := r.clock.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C():
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -192,6 +224,13 @@ func (r *Registry) applyWatchLocked(result probeResult) {
 	}
 	// An explicit probe in flight stays visible until its own result.
 	observed.Checking = current.Checking
+	attempt := r.localAttempt
+	if !key.local {
+		attempt = r.inflight[key.endpoint]
+	}
+	if attempt != nil {
+		attempt.pushed = true
+	}
 	watch.delivering = true
 	watch.silentAt = result.at.Add(watchSilenceLimit)
 	observed.NextDue = watch.silentAt
@@ -201,6 +240,29 @@ func (r *Registry) applyWatchLocked(result probeResult) {
 		r.hosts[key.endpoint] = observed
 	}
 	r.publishLocked(true)
+}
+
+// keepPushed reconciles a successful probe with a watch update that arrived
+// after the probe was dispatched. For the same daemon process the pushed state
+// is the newer one, and the probe only confirms it: current is kept with the
+// probe's success times. Another identity or incarnation is the probe's to
+// decide.
+func keepPushed(current, probed ports.BrokerDaemonObservation) ports.BrokerDaemonObservation {
+	if !sameDaemon(current, probed) {
+		return probed
+	}
+	kept := current
+	kept.Checking = false
+	if probed.LastSuccess.After(kept.LastSuccess) {
+		kept.LastSuccess = probed.LastSuccess
+	}
+	kept.LastAttempt = kept.LastSuccess
+	return kept
+}
+
+// sameDaemon reports whether two observations are of one daemon process.
+func sameDaemon(a, b ports.BrokerDaemonObservation) bool {
+	return a.Identity == b.Identity && a.Incarnation == b.Incarnation
 }
 
 // adoptObservation turns a confirmed reachable result into the publishable

@@ -16,12 +16,15 @@ import (
 
 // TestBrokerServePushesDaemonBellToSubscriber proves a bell on a real daemon
 // reaches a subscribed broker client through the catalogue watch. The broker's
-// clock never advances, so no scheduled probe can have delivered it.
+// clock advances only over the minimum interval between two pushes and stays
+// short of the probe cadence, so no scheduled probe can have delivered it.
 // real I/O: real unix-socket broker/daemon stack, a real PTY.
 func TestBrokerServePushesDaemonBellToSubscriber(t *testing.T) {
+	// The local push spacing, and the 1 s local probe cadence less its jitter.
+	const watchSpacing, shortestProbeCadence = 100 * time.Millisecond, 900 * time.Millisecond
 	fixture := startRealLocalDaemon(t, `read line; printf '\a'; while :; do read line || exit; done`)
 
-	clock, _ := newSandboxClockMock(t)
+	clock, clockState := newSandboxClockMock(t)
 	deps, ready := testBrokerServeDeps(clock)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -68,6 +71,8 @@ func TestBrokerServePushesDaemonBellToSubscriber(t *testing.T) {
 				}
 			}
 			select {
+			case <-clockState.armed:
+				clockState.advanceToTimerWithin(watchSpacing)
 			case <-subscription.Changed():
 			case <-deadline:
 				t.Fatalf("timed out waiting for %s", what)
@@ -87,5 +92,6 @@ func TestBrokerServePushesDaemonBellToSubscriber(t *testing.T) {
 	await("the detach", func(s catalogue.RemoteCatalogSession) bool { return !s.Attached })
 	t.Logf("daemon detach reached the subscriber after %s", time.Since(start))
 
+	require.Less(t, clockState.elapsed(), shortestProbeCadence, "a scheduled probe may have run")
 	awaitSandboxCancel(t, cancel, done)
 }

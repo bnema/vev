@@ -190,6 +190,9 @@ func (r *Registry) settle() {
 type probeAttempt struct {
 	token  uint64
 	cancel context.CancelFunc
+	// pushed records that a watch delivered after this probe was dispatched,
+	// so the published inventory may be newer than the probe's answer.
+	pushed bool
 }
 
 // probeResult is one completed observation bound to the exact attempt token
@@ -340,7 +343,9 @@ func (r *Registry) apply(result probeResult) {
 	current.LastAttempt = result.at
 
 	kind, availability, failed := observationOutcome(result)
+	key := watchKey{endpoint: result.endpoint}
 	if !failed && availability == domain.RemoteAvailabilityNoDaemon {
+		r.stopWatchLocked(key)
 		current.Availability = availability
 		current.LastSuccess = result.at
 		// An absent daemon is stable: demand does not require a fresh SSH
@@ -364,8 +369,13 @@ func (r *Registry) apply(result probeResult) {
 			r.log.Debug("broker: observation is invalid", "endpoint", result.endpoint, "err", err)
 			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
 		} else {
+			if attempt.pushed {
+				observed = keepPushed(current, observed)
+			}
 			observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(false), result.endpoint, result.attempt))
-			key := watchKey{endpoint: result.endpoint}
+			if !sameDaemon(current, observed) {
+				r.stopWatchLocked(key)
+			}
 			if watch := r.watches[key]; watch != nil && watch.delivering {
 				observed.NextDue = watch.silentAt
 			}
@@ -375,6 +385,7 @@ func (r *Registry) apply(result probeResult) {
 			return
 		}
 	}
+	r.stopWatchLocked(key)
 	// Every non-reachable outcome is a typed failure on the capped retry
 	// cadence: the last success, last-known inventory, and failure episode
 	// counter stay authoritative.
@@ -497,8 +508,15 @@ func (r *Registry) nextDelay(now time.Time) time.Duration {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.demand == 0 {
-		if r.localPending || len(r.pending) > 0 {
+		// Only explicit requests dispatch. One behind an observation in flight
+		// waits for that result, which wakes the run loop.
+		if r.localPending && r.localAttempt == nil {
 			return 0
+		}
+		for endpoint := range r.pending {
+			if _, inflight := r.inflight[endpoint]; !inflight {
+				return 0
+			}
 		}
 		return time.Hour
 	}

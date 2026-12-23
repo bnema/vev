@@ -61,6 +61,29 @@ func newSandboxClockMock(t *testing.T, opts ...func(*portsmocks.MockClock, *sand
 	return clk, state
 }
 
+// advanceToTimerWithin advances to the earliest armed timer due within d, or
+// not at all when there is none.
+func (c *sandboxClockState) advanceToTimerWithin(d time.Duration) {
+	c.mu.Lock()
+	wait, found := d, false
+	for timer := range c.timers {
+		if left := timer.when.Sub(c.now); left <= wait {
+			wait, found = max(left, 0), true
+		}
+	}
+	c.mu.Unlock()
+	if found {
+		c.Advance(wait)
+	}
+}
+
+// elapsed is how far the clock was advanced.
+func (c *sandboxClockState) elapsed() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now.Sub(time.Unix(0, 0))
+}
+
 // Advance moves time forward and fires every timer that came due.
 func (c *sandboxClockState) Advance(d time.Duration) {
 	if d < 0 {
