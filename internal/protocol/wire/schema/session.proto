@@ -178,6 +178,10 @@ message RecentRouteEntry {
   // True once this client attached to the route; the status-bar history
   // shows visited routes plus ringing ones.
   bool visited = 11;
+  // Highest-priority agent activity of the session's tabs.
+  // Closed agent activity taxonomy: 0 = none, 1 = working, 2 = done,
+  // 3 = blocked.
+  uint32 agent = 12;
 }
 
 // RouteHost is one creation destination other than the serving daemon.

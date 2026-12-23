@@ -1,6 +1,10 @@
 package protocol
 
-import "fmt"
+import (
+	"fmt"
+
+	"bnema.dev/vev/internal/domain"
+)
 
 // PickerServingSourceID names the source the serving daemon owns: every
 // attachment publishes its own rows under this one source identity.
@@ -112,6 +116,8 @@ type PickerLine struct {
 	Focusable bool
 	Actions   PickerLineActions
 	Ephemeral bool
+	// Agent is the agent activity of the row's session or tab.
+	Agent domain.AgentActivity
 }
 
 // Selectable reports whether the row admits at least one action.
@@ -372,6 +378,9 @@ func validatePickerProjection(name string, projection PickerProjection) (map[str
 	for i, line := range projection.Lines {
 		if !validPickerLineKind(line.Kind) || !validPickerLineStatus(line.Status) || !validPickerLineActions(line.Actions) {
 			return nil, fmt.Errorf("%w: %s line %d kind/status/actions", ErrInvalidNavigation, name, i)
+		}
+		if !line.Agent.Valid() {
+			return nil, fmt.Errorf("%w: %s line %d agent activity", ErrInvalidNavigation, name, i)
 		}
 		if !validPickerDisplay(line.Label) || !validPickerDisplay(line.Detail) || !validPickerDisplay(line.StatusDetail) {
 			return nil, fmt.Errorf("%w: %s line %d display", ErrInvalidNavigation, name, i)

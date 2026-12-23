@@ -3168,12 +3168,15 @@ func (x *BrokerCatalogSession) GetReason() string {
 
 // BrokerCatalogTab mirrors catalogue.RemoteCatalogTab exactly.
 type BrokerCatalogTab struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Index         uint32                 `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"`
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Detail        string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
-	Attention     bool                   `protobuf:"varint,5,opt,name=attention,proto3" json:"attention,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Index     uint32                 `protobuf:"varint,2,opt,name=index,proto3" json:"index,omitempty"`
+	Name      string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Detail    string                 `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	Attention bool                   `protobuf:"varint,5,opt,name=attention,proto3" json:"attention,omitempty"`
+	// Closed agent activity taxonomy: 0 = none, 1 = working, 2 = done,
+	// 3 = blocked.
+	Agent         uint32 `protobuf:"varint,6,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3241,6 +3244,13 @@ func (x *BrokerCatalogTab) GetAttention() bool {
 		return x.Attention
 	}
 	return false
+}
+
+func (x *BrokerCatalogTab) GetAgent() uint32 {
+	if x != nil {
+		return x.Agent
+	}
+	return 0
 }
 
 var File_broker_proto protoreflect.FileDescriptor
@@ -3482,13 +3492,14 @@ const file_broker_proto_rawDesc = "" +
 	"\battached\x18\x06 \x01(\bR\battached\x12\"\n" +
 	"\rlast_used_seq\x18\a \x01(\x04R\vlastUsedSeq\x12\"\n" +
 	"\ractive_tab_id\x18\b \x01(\tR\vactiveTabId\x12\x16\n" +
-	"\x06reason\x18\t \x01(\tR\x06reason\"\x82\x01\n" +
+	"\x06reason\x18\t \x01(\tR\x06reason\"\x98\x01\n" +
 	"\x10BrokerCatalogTab\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05index\x18\x02 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x1c\n" +
-	"\tattention\x18\x05 \x01(\bR\tattentionB&Z$bnema.dev/vev/internal/protocol/wireb\x06proto3"
+	"\tattention\x18\x05 \x01(\bR\tattention\x12\x14\n" +
+	"\x05agent\x18\x06 \x01(\rR\x05agentB&Z$bnema.dev/vev/internal/protocol/wireb\x06proto3"
 
 var (
 	file_broker_proto_rawDescOnce sync.Once

@@ -73,6 +73,7 @@ func recentRouteEntryToWire(entry protocol.RecentRouteEntry) (*wire.RecentRouteE
 		Reachability: uint32(entry.Reachability),
 		AttentionSeq: entry.AttentionSeq,
 		Visited:      entry.Visited,
+		Agent:        uint32(entry.Agent),
 	}, nil
 }
 
@@ -117,6 +118,10 @@ func recentRouteEntryFromWire(message *wire.RecentRouteEntry) (protocol.RecentRo
 	}
 	entry.AttentionSeq = message.GetAttentionSeq()
 	entry.Visited = message.GetVisited()
+	entry.Agent, err = enum8[domain.AgentActivity](message.GetAgent())
+	if err != nil {
+		return protocol.RecentRouteEntry{}, err
+	}
 	return entry, nil
 }
 
@@ -256,6 +261,7 @@ func pickerLineToWire(line protocol.PickerLine) *wire.PickerLine {
 		Focusable:    line.Focusable,
 		Actions:      uint32(line.Actions),
 		Ephemeral:    line.Ephemeral,
+		Agent:        uint32(line.Agent),
 	}
 }
 
@@ -288,6 +294,10 @@ func pickerLineFromWire(message *wire.PickerLine) (protocol.PickerLine, error) {
 	}
 	line.Actions = actions
 	line.Ephemeral = message.GetEphemeral()
+	line.Agent, err = enum8[domain.AgentActivity](message.GetAgent())
+	if err != nil {
+		return protocol.PickerLine{}, protocol.ErrInvalidNavigation
+	}
 	return line, nil
 }
 

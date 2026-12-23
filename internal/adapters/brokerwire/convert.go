@@ -231,6 +231,7 @@ func catalogTabToWire(tab catalogue.RemoteCatalogTab) *wire.BrokerCatalogTab {
 		Name:      tab.Name,
 		Detail:    tab.Detail,
 		Attention: tab.Attention,
+		Agent:     uint32(tab.Agent),
 	}
 }
 
@@ -248,12 +249,17 @@ func catalogTabFromWire(message *wire.BrokerCatalogTab) (catalogue.RemoteCatalog
 	if index >= catalogue.RemoteCatalogMaxTabsPerSess {
 		return catalogue.RemoteCatalogTab{}, errConvertRange
 	}
+	agent := message.GetAgent()
+	if agent > uint32(domain.AgentActivityBlocked) {
+		return catalogue.RemoteCatalogTab{}, errConvertRange
+	}
 	tab = catalogue.RemoteCatalogTab{
 		ID:        message.GetId(),
 		Index:     uint16(index),
 		Name:      message.GetName(),
 		Detail:    message.GetDetail(),
 		Attention: message.GetAttention(),
+		Agent:     domain.AgentActivity(agent),
 	}
 	return tab, nil
 }

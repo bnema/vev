@@ -23,7 +23,7 @@ func TestBrokerSnapshotDurableProjection(t *testing.T) {
 				LastFailure: domain.RemoteFailure{Kind: domain.RemoteFailureTimeout, Err: errors.New("live cause")},
 				Policy:      BrokerPolicy{Transport: "ssh"},
 				Sessions: []catalogue.RemoteCatalogSession{{Name: "work", Tabs: []catalogue.RemoteCatalogTab{
-					{ID: "t1", Attention: true},
+					{ID: "t1", Attention: true, Agent: domain.AgentActivityBlocked},
 				}}},
 			},
 		},
@@ -48,12 +48,14 @@ func TestBrokerSnapshotDurableProjection(t *testing.T) {
 			require.Equal(t, domain.RemoteFailureTimeout, remote.LastFailure.Kind, "the failure kind is durable")
 			require.Equal(t, BrokerPolicy{}, remote.Policy)
 			require.False(t, remote.Sessions[0].Tabs[0].Attention)
+			require.Equal(t, domain.AgentActivityNone, remote.Sessions[0].Tabs[0].Agent)
 			require.Equal(t, tt.wantLocal, out.Daemons[0].Local)
 
 			// The published snapshot is never mutated.
 			require.Len(t, published.Removed, 1)
 			require.True(t, published.Daemons[1].Checking)
 			require.True(t, published.Daemons[1].Sessions[0].Tabs[0].Attention)
+			require.Equal(t, domain.AgentActivityBlocked, published.Daemons[1].Sessions[0].Tabs[0].Agent)
 		})
 	}
 }

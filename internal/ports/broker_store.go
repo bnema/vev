@@ -291,7 +291,8 @@ func ValidateDurableObservation(daemon BrokerDaemonObservation) error {
 //   - Policy is membership authority, not observation: the loader re-stamps it
 //     from the matching BrokerHostRecord, so persisting it would create a
 //     second, stale authority.
-//   - Tab Attention is a transient bell that must not resurrect on reload.
+//   - Tab Attention is a transient bell, and tab Agent is live agent activity;
+//     neither may resurrect on reload.
 //
 // Local observations are kept so ValidateDurableSnapshot still refuses them;
 // a producer that may hold one drops it first (see WithoutLocal).
@@ -306,6 +307,7 @@ func (s BrokerSnapshot) DurableProjection() BrokerSnapshot {
 		for j := range daemon.Sessions {
 			for k := range daemon.Sessions[j].Tabs {
 				daemon.Sessions[j].Tabs[k].Attention = false
+				daemon.Sessions[j].Tabs[k].Agent = domain.AgentActivityNone
 			}
 		}
 	}

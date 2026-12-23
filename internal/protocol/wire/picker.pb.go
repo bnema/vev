@@ -33,14 +33,17 @@ type PickerLine struct {
 	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	// Closed status taxonomy: 0 = none, 1 = up, 2 = stopped, 3 = down,
 	// 4 = stale, 5 = version, 6 = error.
-	Status        uint32 `protobuf:"varint,5,opt,name=status,proto3" json:"status,omitempty"`
-	StatusDetail  string `protobuf:"bytes,6,opt,name=status_detail,json=statusDetail,proto3" json:"status_detail,omitempty"`
-	Attention     bool   `protobuf:"varint,7,opt,name=attention,proto3" json:"attention,omitempty"`
-	Stopped       bool   `protobuf:"varint,8,opt,name=stopped,proto3" json:"stopped,omitempty"`
-	Dim           bool   `protobuf:"varint,9,opt,name=dim,proto3" json:"dim,omitempty"`
-	Focusable     bool   `protobuf:"varint,10,opt,name=focusable,proto3" json:"focusable,omitempty"`
-	Actions       uint32 `protobuf:"varint,11,opt,name=actions,proto3" json:"actions,omitempty"` // bitmask: 1 = navigate, 2 = move, 4 = kill
-	Ephemeral     bool   `protobuf:"varint,12,opt,name=ephemeral,proto3" json:"ephemeral,omitempty"`
+	Status       uint32 `protobuf:"varint,5,opt,name=status,proto3" json:"status,omitempty"`
+	StatusDetail string `protobuf:"bytes,6,opt,name=status_detail,json=statusDetail,proto3" json:"status_detail,omitempty"`
+	Attention    bool   `protobuf:"varint,7,opt,name=attention,proto3" json:"attention,omitempty"`
+	Stopped      bool   `protobuf:"varint,8,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	Dim          bool   `protobuf:"varint,9,opt,name=dim,proto3" json:"dim,omitempty"`
+	Focusable    bool   `protobuf:"varint,10,opt,name=focusable,proto3" json:"focusable,omitempty"`
+	Actions      uint32 `protobuf:"varint,11,opt,name=actions,proto3" json:"actions,omitempty"` // bitmask: 1 = navigate, 2 = move, 4 = kill
+	Ephemeral    bool   `protobuf:"varint,12,opt,name=ephemeral,proto3" json:"ephemeral,omitempty"`
+	// Closed agent activity taxonomy: 0 = none, 1 = working, 2 = done,
+	// 3 = blocked.
+	Agent         uint32 `protobuf:"varint,13,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,6 +160,13 @@ func (x *PickerLine) GetEphemeral() bool {
 		return x.Ephemeral
 	}
 	return false
+}
+
+func (x *PickerLine) GetAgent() uint32 {
+	if x != nil {
+		return x.Agent
+	}
+	return 0
 }
 
 // PickerCursor restores the selected row by opaque key.
@@ -854,7 +864,7 @@ var File_picker_proto protoreflect.FileDescriptor
 
 const file_picker_proto_rawDesc = "" +
 	"\n" +
-	"\fpicker.proto\x12\vvev.wire.v1\"\xbd\x02\n" +
+	"\fpicker.proto\x12\vvev.wire.v1\"\xd3\x02\n" +
 	"\n" +
 	"PickerLine\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
@@ -869,7 +879,8 @@ const file_picker_proto_rawDesc = "" +
 	"\tfocusable\x18\n" +
 	" \x01(\bR\tfocusable\x12\x18\n" +
 	"\aactions\x18\v \x01(\rR\aactions\x12\x1c\n" +
-	"\tephemeral\x18\f \x01(\bR\tephemeral\"6\n" +
+	"\tephemeral\x18\f \x01(\bR\tephemeral\x12\x14\n" +
+	"\x05agent\x18\r \x01(\rR\x05agent\"6\n" +
 	"\fPickerCursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05index\x18\x02 \x01(\x03R\x05index\"t\n" +

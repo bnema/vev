@@ -321,6 +321,8 @@ type RecentRouteEntry struct {
 	// Visited reports that this client attached to the route. The status-bar
 	// history and jump-recent ranks show visited routes plus ringing ones.
 	Visited bool
+	// Agent is the highest-priority agent activity of the session's tabs.
+	Agent domain.AgentActivity
 }
 
 // RouteHost is one daemon the client can create a session on, other than
@@ -371,6 +373,9 @@ func validateRecentRouteEntry(entry RecentRouteEntry) error {
 	}
 	if entry.Reachability.Validate() != nil {
 		return fmt.Errorf("%w: invalid route reachability", ErrInvalidRouteWire)
+	}
+	if !entry.Agent.Valid() {
+		return fmt.Errorf("%w: invalid route agent activity", ErrInvalidRouteWire)
 	}
 	if entry.AttentionSeq != 0 && !entry.Attention {
 		return fmt.Errorf("%w: attention order without attention", ErrInvalidRouteWire)

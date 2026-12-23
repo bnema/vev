@@ -1275,7 +1275,11 @@ type RecentRouteEntry struct {
 	AttentionSeq uint64 `protobuf:"varint,10,opt,name=attention_seq,json=attentionSeq,proto3" json:"attention_seq,omitempty"`
 	// True once this client attached to the route; the status-bar history
 	// shows visited routes plus ringing ones.
-	Visited       bool `protobuf:"varint,11,opt,name=visited,proto3" json:"visited,omitempty"`
+	Visited bool `protobuf:"varint,11,opt,name=visited,proto3" json:"visited,omitempty"`
+	// Highest-priority agent activity of the session's tabs.
+	// Closed agent activity taxonomy: 0 = none, 1 = working, 2 = done,
+	// 3 = blocked.
+	Agent         uint32 `protobuf:"varint,12,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1385,6 +1389,13 @@ func (x *RecentRouteEntry) GetVisited() bool {
 		return x.Visited
 	}
 	return false
+}
+
+func (x *RecentRouteEntry) GetAgent() uint32 {
+	if x != nil {
+		return x.Agent
+	}
+	return 0
 }
 
 // RouteHost is one creation destination other than the serving daemon.
@@ -2410,7 +2421,7 @@ const file_session_proto_rawDesc = "" +
 	"\n" +
 	"source_key\x18\x03 \x01(\tR\tsourceKey\"Y\n" +
 	"\x1aRouteAttentionSubscription\x12;\n" +
-	"\atargets\x18\x01 \x03(\v2!.vev.wire.v1.RouteAttentionTargetR\atargets\"\xdc\x02\n" +
+	"\atargets\x18\x01 \x03(\v2!.vev.wire.v1.RouteAttentionTargetR\atargets\"\xf2\x02\n" +
 	"\x10RecentRouteEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x04R\x03key\x12\x1e\n" +
 	"\n" +
@@ -2426,7 +2437,8 @@ const file_session_proto_rawDesc = "" +
 	"\freachability\x18\t \x01(\rR\freachability\x12#\n" +
 	"\rattention_seq\x18\n" +
 	" \x01(\x04R\fattentionSeq\x12\x18\n" +
-	"\avisited\x18\v \x01(\bR\avisited\"g\n" +
+	"\avisited\x18\v \x01(\bR\avisited\x12\x14\n" +
+	"\x05agent\x18\f \x01(\rR\x05agent\"g\n" +
 	"\tRouteHost\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\x04R\x03key\x12\x1e\n" +
 	"\n" +

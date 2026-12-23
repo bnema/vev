@@ -447,4 +447,7 @@ message BrokerCatalogTab {
   string name = 3;
   string detail = 4;
   bool attention = 5;
+  // Closed agent activity taxonomy: 0 = none, 1 = working, 2 = done,
+  // 3 = blocked.
+  uint32 agent = 6;
 }
