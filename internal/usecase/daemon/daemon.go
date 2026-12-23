@@ -81,9 +81,15 @@ var defaultSize = domain.Size{Cols: 80, Rows: 24}
 type Daemon struct {
 	// sessionMarks publishes local mark aggregates for lock-free bar composition.
 	sessionMarks sync.Map // domain.SessionLifecycleID -> domain.MarkColor (presence = marked)
-	mu           sync.Mutex
-	sessions     map[domain.SessionID]*session
-	inactive     map[string]inactiveSession
+	// ownedLifecycles holds every lifecycle this daemon has held, live or
+	// stopped, so bar composition can tell its own sessions from another
+	// daemon's without d.mu (held across PTY spawns and catalogue writes).
+	// It only grows: a lifecycle ID is never reused, and a removed session
+	// that a lagging catalogue still lists remains this daemon's.
+	ownedLifecycles sync.Map // domain.SessionLifecycleID -> struct{}
+	mu              sync.Mutex
+	sessions        map[domain.SessionID]*session
+	inactive        map[string]inactiveSession
 	// creating reserves names while durable creation I/O runs without mu.
 	creating map[string]struct{}
 	nextID   uint64
@@ -736,6 +742,7 @@ func New(ptys ports.PTYFactory, clock ports.Clock, log *slog.Logger, opts ...Opt
 	var maxCreatedAt int64
 	hasCreatedAt := false
 	for _, r := range records {
+		d.noteOwnedLifecycle(r.IncarnationID)
 		if d.catalogueRecordsProvided {
 			state, done := initialSessionState(r)
 			d.inactive[r.Name] = inactiveSessionFromRecord(r, state, done)
@@ -1054,6 +1061,7 @@ func (d *Daemon) registerSessionLocked(entry *session) bool {
 		return false
 	}
 	d.sessions[core.id] = entry
+	d.noteOwnedLifecycle(core.incarnation)
 	return true
 }
 

@@ -25,6 +25,8 @@ type recentRoutePresentation struct {
 	// lifecycle is the route's session lifecycle, used only to look up the
 	// session's agent activity.
 	lifecycle domain.SessionLifecycleID
+	// agent is the activity the route entry reported for the session.
+	agent domain.AgentActivity
 }
 
 // recentRouteDisplay is a formatted, render-ready copy of a presentation. The
@@ -37,6 +39,7 @@ type recentRouteDisplay struct {
 	ephemeral bool
 	attention bool
 	lifecycle domain.SessionLifecycleID
+	agent     domain.AgentActivity
 	// activity is the session's agent cell, resolved at bar composition.
 	activity statusActivity
 }
@@ -56,6 +59,7 @@ func formatRecentRoutePresentations(entries []recentRoutePresentation) []recentR
 			ephemeral: entry.ephemeral,
 			attention: entry.attention,
 			lifecycle: entry.lifecycle,
+			agent:     entry.agent,
 		}
 	}
 	return out

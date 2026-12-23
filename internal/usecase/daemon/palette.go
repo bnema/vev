@@ -282,8 +282,8 @@ func (d *Daemon) refreshPalette(ac *attachedClient) {
 	model.ReplaceResults(results)
 }
 
-func recentRouteHints(snapshot protocol.RecentRouteSnapshot, args []string) palette.ContextualHints {
-	snapshot = historyRouteSnapshot(snapshot)
+func recentRouteHints(snapshot protocol.RecentRouteSnapshot, args []string, agents bool) palette.ContextualHints {
+	snapshot = historyRouteSnapshot(snapshot, agents)
 	formatted := formatRecentRouteSnapshot(snapshot)
 	names := make([]string, len(formatted))
 	for i, entry := range formatted {
@@ -395,7 +395,7 @@ type paletteDecision struct {
 
 // decidePaletteInput takes paletteMu, applies data to the attachment's palette,
 // and returns the action to run after unlocking.
-func decidePaletteInput(ac *attachedClient, data []byte) paletteDecision {
+func decidePaletteInput(ac *attachedClient, data []byte, agents bool) paletteDecision {
 	// decision holds the executed selection; execute reports one was made.
 	var decision paletteDecision
 	changed, cancel, execute, chooseDestination := false, false, false, false
@@ -496,7 +496,7 @@ func decidePaletteInput(ac *attachedClient, data []byte) paletteDecision {
 		if ok && active.Slug == "jump-recent-session" {
 			args := paletteArgs(ac.overlays.palette.Query(), active)
 			if ac.overlays.paletteRouteSnapshot.Generation != 0 {
-				ac.overlays.paletteHints = recentRouteHints(ac.overlays.paletteRouteSnapshot, args)
+				ac.overlays.paletteHints = recentRouteHints(ac.overlays.paletteRouteSnapshot, args, agents)
 			} else {
 				ac.overlays.paletteHints = palette.ContextualHints{}
 			}
@@ -532,7 +532,7 @@ func (d *Daemon) handlePaletteInput(ac *attachedClient, data []byte, effects ...
 	if len(effects) != 0 {
 		effect = effects[0]
 	}
-	d.executePaletteDecision(ac, entry, effect, decidePaletteInput(ac, data))
+	d.executePaletteDecision(ac, entry, effect, decidePaletteInput(ac, data, d.currentRuntimeConfig().agents.Activity))
 }
 
 // executePaletteDecision runs the outcome of decidePaletteInput with no palette
@@ -1206,7 +1206,7 @@ func (e paletteExec) YankLastNotification() error {
 }
 
 func (e paletteExec) JumpRecentSession(rank int) error {
-	history := historyRouteSnapshot(e.routeSnapshot)
+	history := historyRouteSnapshot(e.routeSnapshot, e.d.currentRuntimeConfig().agents.Activity)
 	if history.Generation == 0 || rank < 1 || rank > len(history.Entries) {
 		return command.ErrInvalidArguments
 	}

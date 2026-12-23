@@ -52,8 +52,8 @@ func (d *Daemon) noteAttention(sess *session, tb *tab) {
 // oldest bell among the client's routes on any other daemon, which the client
 // navigates to. Without any bell it switches to the agent tab that finished
 // first and is still unseen: in the attached session first, then in another
-// session of this daemon. Done never crosses the wire, so finished agents on
-// other daemons are not reached. Returning nil never implies a switch happened —
+// session of this daemon. Only this daemon's own completions are targets:
+// finished agents on other daemons show in the bar but are not reached. Returning nil never implies a switch happened —
 // it also covers "no target exists", which is routine and not an error. Only
 // a failure to reach a target that does exist is a genuine error.
 func (d *Daemon) jumpAttention(sess *session, ac *attachedClient) error {
@@ -363,6 +363,28 @@ func raisesRouteBell(old, next protocol.RecentRouteSnapshot) bool {
 	return false
 }
 
+// raisesRouteAgent reports whether next shows another daemon's session newly
+// Done or Blocked, which restarts the pulse like a local publication does.
+func (d *Daemon) raisesRouteAgent(old, next protocol.RecentRouteSnapshot) bool {
+	if !d.currentRuntimeConfig().agents.Activity {
+		return false
+	}
+	for _, e := range next.Entries {
+		if e.Agent < domain.AgentActivityDone {
+			continue
+		}
+		if _, owned := d.ownedLifecycles.Load(e.Target.LifecycleID); owned {
+			continue
+		}
+		if !slices.ContainsFunc(old.Entries, func(prev protocol.RecentRouteEntry) bool {
+			return prev.Target.LifecycleID == e.Target.LifecycleID && prev.Agent == e.Agent
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *Daemon) pokeAttentionTicker() {
 	if d == nil || d.animWake == nil {
 		return
@@ -443,57 +465,48 @@ func (d *Daemon) agentAnimatingSessions(settled bool) []*session {
 	d.mu.Lock()
 	sessions := sessionsSnapshot(d.sessions)
 	d.mu.Unlock()
-	animating := d.agentAnimatingLifecycles(spinner, settled)
+	lookup := d.routeAgentLookup()
 	out := make([]*session, 0, len(sessions))
 	for _, sess := range sessions {
-		if sess.agentAnimating(spinner, settled) || sessionViewsLifecycle(sess, animating, settled) {
+		if sess.agentAnimating(spinner, settled) || sessionViewsAgent(sess, lookup, spinner, settled) {
 			out = append(out, sess)
 		}
 	}
 	return out
 }
 
-// agentAnimatingLifecycles returns the lifecycles whose session entry
-// animates: a Blocked bell, a Done check, or a Working spinner when spinner
-// is set.
-func (d *Daemon) agentAnimatingLifecycles(spinner, settled bool) map[domain.SessionLifecycleID]struct{} {
-	if d.agents == nil {
-		return nil
-	}
-	p := d.agents.sessions.Load()
-	if p == nil {
-		return nil
-	}
-	var out map[domain.SessionLifecycleID]struct{}
-	for lifecycle, indicator := range *p {
-		if (!settled && (indicator == agentactivity.IndicatorBlocked || indicator == agentactivity.IndicatorDone)) ||
-			(spinner && indicator == agentactivity.IndicatorWorking) {
-			if out == nil {
-				out = make(map[domain.SessionLifecycleID]struct{})
-			}
-			out[lifecycle] = struct{}{}
-		}
-	}
-	return out
-}
-
-// sessionViewsLifecycle reports whether an attachment of sess lists one of
-// lifecycles in its bar.
-func sessionViewsLifecycle(sess *session, lifecycles map[domain.SessionLifecycleID]struct{}, settled bool) bool {
-	if len(lifecycles) == 0 {
+// sessionViewsAgent reports whether the bar of an attachment of sess lists an
+// entry whose agent cell animates: a Blocked bell or a Done check until the
+// pulse settles, or a Working spinner when spinner is set.
+func sessionViewsAgent(sess *session, lookup func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator, spinner, settled bool) bool {
+	if lookup == nil {
 		return false
 	}
 	for _, ac := range sess.snapshotAttachments() {
-		if settled {
-			for _, e := range ac.routeSnapshotCopy().Entries {
-				if _, ok := lifecycles[e.Target.LifecycleID]; ok && e.Visited && !e.Attention {
-					return true
-				}
-			}
+		if routeAnimatesAgent(ac, lookup, spinner, settled) {
+			return true
+		}
+	}
+	return false
+}
+
+// routeAnimatesAgent is sessionViewsAgent for one attachment. lookup takes no
+// lock, so it runs under routeMu.
+func routeAnimatesAgent(ac *attachedClient, lookup func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator, spinner, settled bool) bool {
+	ac.routeMu.RLock()
+	defer ac.routeMu.RUnlock()
+	for _, entry := range ac.routeSnapshot.Entries {
+		// A settled plain bell covers the agent cell and stands still.
+		if !historyShowsRoute(entry, true) || settled && entry.Attention {
 			continue
 		}
-		if routeShowsLifecycle(ac, lifecycles) {
+		switch sessionEntryActivity(lookup(entry.Target.LifecycleID, entry.Agent), spinner) {
+		case activityWorking:
 			return true
+		case activityBell, activityDone:
+			if !settled {
+				return true
+			}
 		}
 	}
 	return false

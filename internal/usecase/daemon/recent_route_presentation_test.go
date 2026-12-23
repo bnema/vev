@@ -95,7 +95,7 @@ func TestRecentSessionHintsAndRankedRenderingShareCanonicalLabels(t *testing.T) 
 		},
 	}
 
-	hints := recentRouteHints(snapshot, nil)
+	hints := recentRouteHints(snapshot, nil, true)
 	require.Equal(t, []palette.RecentSessionHint{
 		{Rank: 1, Name: "logs", SnapshotGeneration: 1, Key: 1, Generation: 1},
 		{Rank: 2, Name: "logs", SnapshotGeneration: 1, Key: 2, Generation: 1},
@@ -109,7 +109,7 @@ func TestRecentSessionHintsAndRankedRenderingShareCanonicalLabels(t *testing.T) 
 			{Rank: 9, Name: "stale-label"},
 		},
 	}
-	ranked := rankedRecentForHintsWithSnapshot(&hints, snapshot)
+	ranked := rankedRecentForHintsWithSnapshot(&hints, snapshot, true)
 
 	require.Equal(t, []rankedRecent{
 		{rank: 4, name: "logs", kind: recentRouteLocal, attention: true},

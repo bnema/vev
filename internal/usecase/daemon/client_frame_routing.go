@@ -191,7 +191,8 @@ func (d *Daemon) handleActiveAttachmentClientMessage(capability attachmentCapabi
 	case protocol.ModifierState:
 		d.applyModifierStateForAttachment(effect, message)
 	case protocol.RecentRouteSnapshot:
-		if raisesRouteBell(effect.ac.routeSnapshotCopy(), message) {
+		previous := effect.ac.routeSnapshotCopy()
+		if raisesRouteBell(previous, message) || d.raisesRouteAgent(previous, message) {
 			d.pulseRestart.Store(true)
 		}
 		replayIdentity := effect.ac.setRouteSnapshot(message)

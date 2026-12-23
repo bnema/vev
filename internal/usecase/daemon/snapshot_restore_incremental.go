@@ -151,6 +151,7 @@ func (d *Daemon) ensureCatalogueRegistryEntry(record domain.CatalogueRecord, epo
 		return entry.restoreDone, true
 	}
 	state, done := initialSessionState(record)
+	d.noteOwnedLifecycle(record.IncarnationID)
 	d.inactive[record.Name] = inactiveSessionFromRecord(record, state, done)
 	return done, true
 }
@@ -175,6 +176,7 @@ func (d *Daemon) setStoppedRecovery(record domain.CatalogueRecord, state protoco
 	if !ok {
 		return
 	}
+	d.noteOwnedLifecycle(record.IncarnationID)
 	d.inactive[record.Name] = inactiveSessionFromRecord(record, state, entry.restoreDone)
 }
 
@@ -201,6 +203,7 @@ func (d *Daemon) finishRecordRestore(record domain.CatalogueRecord, restoreErr e
 
 	d.mu.Lock()
 	if entry, ok := d.inactive[record.Name]; ok && degraded {
+		d.noteOwnedLifecycle(record.IncarnationID)
 		d.inactive[record.Name] = inactiveSessionFromRecord(record, protocol.SessionBroken, entry.restoreDone)
 	}
 	closeRuntimeRestoreDoneLocked(done)
@@ -302,6 +305,7 @@ func (d *Daemon) resetIncompatibleCheckpoint(ctx context.Context, record domain.
 
 	d.mu.Lock()
 	if entry, ok := d.inactive[record.Name]; ok {
+		d.noteOwnedLifecycle(fresh.IncarnationID)
 		d.inactive[record.Name] = inactiveSessionFromRecord(fresh, protocol.SessionDown, entry.restoreDone)
 	}
 	d.mu.Unlock()

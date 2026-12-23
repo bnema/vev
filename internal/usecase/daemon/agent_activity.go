@@ -120,6 +120,20 @@ func agentActivityFor(indicator agentactivity.Indicator) domain.AgentActivity {
 	}
 }
 
+// agentIndicatorOf is the indicator of an activity another daemon reported.
+func agentIndicatorOf(activity domain.AgentActivity) agentactivity.Indicator {
+	switch activity {
+	case domain.AgentActivityWorking:
+		return agentactivity.IndicatorWorking
+	case domain.AgentActivityDone:
+		return agentactivity.IndicatorDone
+	case domain.AgentActivityBlocked:
+		return agentactivity.IndicatorBlocked
+	default:
+		return agentactivity.IndicatorNone
+	}
+}
+
 // agentDoneHidden reports whether one of the tab's unseen completions is on
 // a pane the tab does not draw.
 func (tb *tab) agentDoneHidden() bool {
@@ -799,7 +813,7 @@ func (s *agentActivityScheduler) sessionIndicator(lifecycle domain.SessionLifecy
 	return agentactivity.IndicatorNone
 }
 
-// agentSessionLookup returns the session aggregate reader the bars use, or
+// agentSessionLookup returns the session aggregate reader the picker uses, or
 // nil when agent activity is off or nothing is published.
 func (d *Daemon) agentSessionLookup() func(domain.SessionLifecycleID) agentactivity.Indicator {
 	if d == nil || d.agents == nil || !d.currentRuntimeConfig().agents.Activity {
@@ -811,6 +825,38 @@ func (d *Daemon) agentSessionLookup() func(domain.SessionLifecycleID) agentactiv
 	}
 	index := *p
 	return func(lifecycle domain.SessionLifecycleID) agentactivity.Indicator { return index[lifecycle] }
+}
+
+// noteOwnedLifecycle records a lifecycle this daemon holds (see
+// Daemon.ownedLifecycles).
+func (d *Daemon) noteOwnedLifecycle(lifecycle domain.SessionLifecycleID) {
+	if lifecycle != (domain.SessionLifecycleID{}) {
+		d.ownedLifecycles.Store(lifecycle, struct{}{})
+	}
+}
+
+// routeAgentLookup returns the reader of the indicator a route entry shows,
+// or nil when agent activity is off. A session of this daemon shows its
+// published aggregate, never the reported activity, which lags behind; any
+// other session shows the activity its route entry reported. It takes no
+// lock.
+func (d *Daemon) routeAgentLookup() func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator {
+	if d == nil || d.agents == nil || !d.currentRuntimeConfig().agents.Activity {
+		return nil
+	}
+	var index agentSessionIndex
+	if p := d.agents.sessions.Load(); p != nil {
+		index = *p
+	}
+	return func(lifecycle domain.SessionLifecycleID, reported domain.AgentActivity) agentactivity.Indicator {
+		if indicator, ok := index[lifecycle]; ok {
+			return indicator
+		}
+		if _, owned := d.ownedLifecycles.Load(lifecycle); owned {
+			return agentactivity.IndicatorNone
+		}
+		return agentIndicatorOf(reported)
+	}
 }
 
 // routeShowsLifecycle reports whether ac's route snapshot lists one of

@@ -124,7 +124,7 @@ func TestPaletteJumpRecentSessionTargetsHistoryRank(t *testing.T) {
 				}
 				require.True(t, found)
 				require.Equal(t, protocol.RouteNavigationAction{SnapshotGeneration: 4, Key: tt.wantKey, Generation: tt.wantGen}, action)
-				hints := recentRouteHints(tt.snapshot, nil)
+				hints := recentRouteHints(tt.snapshot, nil, true)
 				require.Equal(t, action.Key, hints.Recent[tt.rank-1].Key, "hint and jump share the rank mapping")
 			})
 		})
@@ -139,7 +139,7 @@ func TestRecentRouteHintsRetainSnapshotSelectionIdentity(t *testing.T) {
 		}},
 	}
 
-	hints := recentRouteHints(snapshot, nil)
+	hints := recentRouteHints(snapshot, nil, true)
 
 	require.Len(t, hints.Recent, 1)
 	require.Equal(t, "logs@edge", hints.Recent[0].Name)
@@ -181,7 +181,7 @@ func TestStatusHistoryShowsVisitedAndRingingRoutes(t *testing.T) {
 					}
 				}
 				require.Equal(t, tt.want, names)
-				require.Equal(t, len(tt.want), len(recentRouteHints(ac.routeSnapshotCopy(), nil).Recent))
+				require.Equal(t, len(tt.want), len(recentRouteHints(ac.routeSnapshotCopy(), nil, true).Recent))
 			})
 		})
 	}

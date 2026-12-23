@@ -1096,6 +1096,7 @@ func (d *Daemon) renameSession(sess *session, name string) error {
 	sess.name = name
 	sess.createdAt = createdAt
 	sess.incarnation = record.IncarnationID
+	d.noteOwnedLifecycle(sess.incarnation)
 	if priorIncarnation != sess.incarnation {
 		d.sessionMarks.Delete(priorIncarnation)
 	}

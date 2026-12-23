@@ -127,7 +127,7 @@ func TestRankedSessionEntryShowsAgent(t *testing.T) {
 	viewOtherSession(ac, other, false)
 	seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
 
-	hints := recentRouteHints(ac.routeSnapshotCopy(), nil)
+	hints := recentRouteHints(ac.routeSnapshotCopy(), nil, true)
 	d.setAttentionFrame(1) // a visible pulse beat
 	bars := d.barStateForAttachmentPaletteHintsFor(sess, ac, "", &hints, ac.routeSnapshotCopy())
 	require.Len(t, bars.rankedRecent, 1)

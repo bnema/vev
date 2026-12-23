@@ -422,17 +422,17 @@ func tabDisplayName(tb *tab, index int) string {
 	return strconv.Itoa(index + 1)
 }
 
-func rankedRecentForHintsWithSnapshot(hints *palette.ContextualHints, snapshot protocol.RecentRouteSnapshot) []rankedRecent {
-	return rankedRecentForHints(hints, formatHistoryRoutes(snapshot))
+func rankedRecentForHintsWithSnapshot(hints *palette.ContextualHints, snapshot protocol.RecentRouteSnapshot, agents bool) []rankedRecent {
+	return rankedRecentForHints(hints, formatHistoryRoutes(snapshot, agents))
 }
 
 // formatHistoryRoutes formats the status-bar history of snapshot, or nil
 // before the client published one.
-func formatHistoryRoutes(snapshot protocol.RecentRouteSnapshot) []recentRouteDisplay {
+func formatHistoryRoutes(snapshot protocol.RecentRouteSnapshot, agents bool) []recentRouteDisplay {
 	if snapshot.Generation == 0 {
 		return nil
 	}
-	return formatRecentRouteSnapshot(historyRouteSnapshot(snapshot))
+	return formatRecentRouteSnapshot(historyRouteSnapshot(snapshot, agents))
 }
 
 func rankedRecentForHints(hints *palette.ContextualHints, formatted []recentRouteDisplay) []rankedRecent {
@@ -463,14 +463,14 @@ func rankedRecentForHints(hints *palette.ContextualHints, formatted []recentRout
 	return entries
 }
 
-// resolveSessionActivity fills each entry's agent cell from the published
-// per-session aggregate. A nil lookup leaves every entry without one.
-func resolveSessionActivity(entries []recentRouteDisplay, lookup func(domain.SessionLifecycleID) agentactivity.Indicator, spinner bool) {
+// resolveSessionActivity fills each entry's agent cell (see
+// routeAgentLookup). A nil lookup leaves every entry without one.
+func resolveSessionActivity(entries []recentRouteDisplay, lookup func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator, spinner bool) {
 	if lookup == nil {
 		return
 	}
 	for i := range entries {
-		entries[i].activity = sessionEntryActivity(lookup(entries[i].lifecycle), spinner)
+		entries[i].activity = sessionEntryActivity(lookup(entries[i].lifecycle, entries[i].agent), spinner)
 	}
 }
 
@@ -494,8 +494,9 @@ func (d *Daemon) barStateForAttachmentPaletteHintsFor(cur *session, ac *attached
 	}
 	state := barState{statusFeedback: statusFeedback}
 	d.fillBarAnimation(&state, ac)
-	formatted := formatHistoryRoutes(routeSnapshot)
-	resolveSessionActivity(formatted, d.agentSessionLookup(), len(state.spinner) > 0)
+	agents := d == nil || d.currentRuntimeConfig().agents.Activity
+	formatted := formatHistoryRoutes(routeSnapshot, agents)
+	resolveSessionActivity(formatted, d.routeAgentLookup(), len(state.spinner) > 0)
 	d.resolveSessionMarks(formatted)
 	ranked := rankedRecentForHints(hints, formatted)
 	if cur != nil {
