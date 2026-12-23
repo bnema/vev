@@ -337,6 +337,58 @@ func TestRouteLedgerVisitedPrefixPrecedesRingingRoutes(t *testing.T) {
 	}
 }
 
+func TestRouteLedgerCapKeepsShownRoutes(t *testing.T) {
+	const total = protocol.RouteSnapshotMaxEntries + 8
+	// Recency orders the sessions from s00 down, so the routes that matter sit
+	// past the bound.
+	tests := []struct {
+		name    string
+		agent   domain.AgentActivity
+		bell    bool
+		visited bool
+		kept    bool
+	}{
+		{name: "ringing", bell: true, kept: true},
+		{name: "blocked", agent: domain.AgentActivityBlocked, kept: true},
+		{name: "done", agent: domain.AgentActivityDone, kept: true},
+		{name: "visited", visited: true, kept: true},
+		{name: "working", agent: domain.AgentActivityWorking},
+		{name: "quiet"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sessions := make([]catalogue.RemoteCatalogSession, 0, total)
+			for i := range total {
+				sessions = append(sessions, routeTestLive(fmt.Sprintf("s%02d", i), byte(i+10), uint64(total-i), false))
+			}
+			last := &sessions[total-1]
+			last.Tabs[0].Agent, last.Tabs[0].Attention = tt.agent, tt.bell
+			ledger := newRouteLedger()
+			snapshot := routeTestSnapshot(routeTestLocal(sessions...))
+			if tt.visited {
+				ledger.build(snapshot, routeTestActive(true, last.Name, byte(total-1+10)))
+			}
+			published, _ := ledger.build(snapshot, routeActive{})
+			require.NoError(t, published.Validate())
+
+			var names, want []string
+			for _, entry := range published.Entries {
+				names = append(names, entry.Target.SessionName)
+			}
+			for i := range protocol.RouteSnapshotMaxEntries {
+				want = append(want, sessions[i].Name)
+			}
+			switch {
+			case tt.visited:
+				want = append([]string{last.Name}, want[:len(want)-1]...)
+			case tt.kept:
+				want[len(want)-1] = last.Name
+			}
+			require.Equal(t, want, names)
+		})
+	}
+}
+
 func TestRouteLedgerBounds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sessions := make([]catalogue.RemoteCatalogSession, 0, protocol.RouteSnapshotMaxEntries+5)

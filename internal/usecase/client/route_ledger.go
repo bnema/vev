@@ -127,6 +127,38 @@ const (
 	routeTierStopped
 )
 
+// capRoutes bounds the ordered candidates to one snapshot's entries. Over the
+// bound, unvisited quiet routes make room first, so the history keeps every
+// route it shows: visited, ringing, Blocked or Done. The order is unchanged.
+func (l *routeLedger) capRoutes(candidates []routeCandidate) []routeCandidate {
+	if len(candidates) <= protocol.RouteSnapshotMaxEntries {
+		return candidates
+	}
+	shown := func(c routeCandidate) bool {
+		return l.attached[c.id].seq != 0 || c.entry.Attention ||
+			c.entry.Agent == domain.AgentActivityBlocked || c.entry.Agent == domain.AgentActivityDone
+	}
+	spare := protocol.RouteSnapshotMaxEntries
+	for _, c := range candidates {
+		if shown(c) {
+			spare--
+		}
+	}
+	kept := make([]routeCandidate, 0, protocol.RouteSnapshotMaxEntries)
+	for _, c := range candidates {
+		if !shown(c) {
+			if spare <= 0 {
+				continue
+			}
+			spare--
+		}
+		if kept = append(kept, c); len(kept) == protocol.RouteSnapshotMaxEntries {
+			break
+		}
+	}
+	return kept
+}
+
 // build folds one broker publication and the attachment's committed target
 // into the next snapshot. It reports false when nothing visible changed, in
 // which case the previously published snapshot is returned unchanged.
@@ -226,13 +258,10 @@ func (l *routeLedger) build(snapshot ports.BrokerSnapshot, active routeActive) (
 			}
 		}
 	}
-	for _, candidate := range candidates {
-		if candidate.id == activeID && active.known {
-			continue
-		}
-		if len(next.Entries) == protocol.RouteSnapshotMaxEntries {
-			break
-		}
+	if active.known {
+		candidates = slices.DeleteFunc(candidates, func(c routeCandidate) bool { return c.id == activeID })
+	}
+	for _, candidate := range l.capRoutes(candidates) {
 		entry := candidate.entry
 		entry.Key, entry.Generation = l.keyFor(candidate.id), 1
 		entry.AttentionSeq = l.attention[candidate.id]
