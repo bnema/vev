@@ -424,17 +424,8 @@ func tabDisplayName(tb *tab, index int) string {
 	return strconv.Itoa(index + 1)
 }
 
-func rankedRecentForHintsWithSnapshot(hints *palette.ContextualHints, snapshot protocol.RecentRouteSnapshot, agents bool) []rankedRecent {
-	return rankedRecentForHints(hints, formatHistoryRoutes(snapshot, agents))
-}
-
-// formatHistoryRoutes formats the status-bar history of snapshot, or nil
+// formatHistory formats an already filtered status-bar history, or returns nil
 // before the client published one.
-func formatHistoryRoutes(snapshot protocol.RecentRouteSnapshot, agents bool) []recentRouteDisplay {
-	return formatHistory(historyRouteSnapshot(snapshot, agents))
-}
-
-// formatHistory formats an already filtered history.
 func formatHistory(history protocol.RecentRouteSnapshot) []recentRouteDisplay {
 	if history.Generation == 0 {
 		return nil

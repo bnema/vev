@@ -198,7 +198,11 @@ func (r *Registry) applyLocal(result probeResult) {
 	}
 	current.ConsecutiveFailures++
 	current.LastFailure = domain.RemoteFailure{Kind: kind, Err: result.err}
-	current.NextDue = result.at.Add(r.jitter(r.retryDelay(current.ConsecutiveFailures), localProbeKey, result.attempt))
+	delay := r.retryDelay(current.ConsecutiveFailures)
+	if r.demand > 0 {
+		delay = demandRetryDelay(r.demandFreshForLocal, current.ConsecutiveFailures)
+	}
+	current.NextDue = result.at.Add(r.jitter(delay, localProbeKey, result.attempt))
 	r.localHost = current
 	r.publishLocked(true)
 }
