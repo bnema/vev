@@ -825,11 +825,14 @@ func (e controlExec) RemoteCatalog(asJSON bool) (string, error) {
 	inv := e.d.captureLocalSessionInventory(viewOptions{tabDetails: true, focusedTitles: true}, true)
 	stopped := inv.visibleStopped()
 
+	// The scheduler clears published indicators asynchronously after
+	// agents.activity is turned off, so the export checks the setting itself.
+	agents := e.d.currentRuntimeConfig().agents.Activity
 	rows := make([]catalogue.RemoteCatalogSession, 0, len(inv.live)+len(stopped))
 	liveNames := make(map[string]struct{}, len(inv.live))
 	for _, item := range inv.live {
 		snap := item.view
-		tabs, err := remoteCatalogTabs(snap)
+		tabs, err := remoteCatalogTabs(snap, agents)
 		if err != nil {
 			return "", err
 		}
@@ -908,18 +911,23 @@ func (e controlExec) SearchContent(query string) (string, error) {
 	return marshalListing(result)
 }
 
-func remoteCatalogTabs(view sessionView) ([]catalogue.RemoteCatalogTab, error) {
+func remoteCatalogTabs(view sessionView, agents bool) ([]catalogue.RemoteCatalogTab, error) {
 	if len(view.tabs) > catalogue.RemoteCatalogMaxTabsPerSess {
 		return nil, fmt.Errorf("remote catalog: session %q has too many tabs", view.name)
 	}
 	tabs := make([]catalogue.RemoteCatalogTab, 0, len(view.tabs))
 	for i, tab := range view.tabs {
+		activity := domain.AgentActivityNone
+		if agents {
+			activity = tab.agent
+		}
 		tabs = append(tabs, catalogue.RemoteCatalogTab{
 			ID:        string(tab.id),
 			Index:     uint16(i),
 			Name:      tab.name,
 			Detail:    tabTitleDetail(tab.name, tab.focusedTitle),
 			Attention: tab.attention,
+			Agent:     activity,
 		})
 	}
 	return tabs, nil

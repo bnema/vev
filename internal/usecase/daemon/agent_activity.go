@@ -105,6 +105,21 @@ func (tb *tab) agentIndicator() agentactivity.Indicator {
 	return agentactivity.IndicatorNone
 }
 
+// agentActivityFor maps a tab indicator to the shared activity. An idle
+// agent has nothing to show.
+func agentActivityFor(indicator agentactivity.Indicator) domain.AgentActivity {
+	switch indicator {
+	case agentactivity.IndicatorWorking:
+		return domain.AgentActivityWorking
+	case agentactivity.IndicatorDone:
+		return domain.AgentActivityDone
+	case agentactivity.IndicatorBlocked:
+		return domain.AgentActivityBlocked
+	default:
+		return domain.AgentActivityNone
+	}
+}
+
 // agentDoneHidden reports whether one of the tab's unseen completions is on
 // a pane the tab does not draw.
 func (tb *tab) agentDoneHidden() bool {

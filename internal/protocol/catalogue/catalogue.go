@@ -16,7 +16,7 @@ import (
 
 const (
 	// RemoteCatalogSchemaVersion is independent from the binary session protocol.
-	RemoteCatalogSchemaVersion uint16 = 3
+	RemoteCatalogSchemaVersion uint16 = 4
 
 	RemoteCatalogMaxHosts        = 64
 	RemoteCatalogMaxSessions     = 256
@@ -44,6 +44,8 @@ type RemoteCatalogTab struct {
 	Name      string `json:"name"`
 	Detail    string `json:"detail,omitempty"`
 	Attention bool   `json:"attention,omitempty"`
+	// Agent is the agent activity of a live tab.
+	Agent domain.AgentActivity `json:"agent,omitempty"`
 }
 
 // RemoteCatalogSessionState is the JSON catalogue lifecycle contract.
@@ -183,6 +185,9 @@ func ValidateRemoteCatalog(c RemoteCatalog) error {
 				}
 				if len(tab.ID) > RemoteCatalogMaxIDBytes || len(tab.Name) > RemoteCatalogMaxNameBytes || len(tab.Detail) > RemoteCatalogMaxDetailBytes {
 					return fmt.Errorf("%w: tab text too long", ErrRemoteCatalogTooLarge)
+				}
+				if !tab.Agent.Valid() {
+					return fmt.Errorf("%w: invalid tab agent activity", ErrInvalidRemoteCatalog)
 				}
 				if tab.Index != uint16(i) {
 					return fmt.Errorf("%w: tab indexes are not ordered", ErrInvalidRemoteCatalog)

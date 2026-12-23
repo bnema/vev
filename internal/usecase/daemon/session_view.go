@@ -25,6 +25,8 @@ type tabView struct {
 	markColor    domain.MarkColor
 	attention    bool
 	attentionAt  time.Time
+	// agent is the published agent activity, not gated on agents.activity.
+	agent domain.AgentActivity
 }
 
 // sessionView is an immutable, value-only description of a session. It
@@ -111,6 +113,7 @@ func (s *session) snapshotView(opts viewOptions) sessionView {
 			markColor:   tb.markColor,
 			attention:   tb.attention,
 			attentionAt: tb.attentionAt,
+			agent:       agentActivityFor(tb.agentIndicator()),
 		}
 		if opts.focusedTitles {
 			entry.focusedTitle = tb.focusedPaneTitle(opts.terminalTitle)

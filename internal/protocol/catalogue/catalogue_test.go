@@ -7,12 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRemoteCatalogStateContract(t *testing.T) {
-	require.Equal(t, uint16(3), RemoteCatalogSchemaVersion)
+	require.Equal(t, uint16(4), RemoteCatalogSchemaVersion)
 
 	for _, state := range []RemoteCatalogSessionState{RemoteCatalogSessionUp, RemoteCatalogSessionDown, RemoteCatalogSessionBroken} {
 		t.Run(string(state), func(t *testing.T) {
@@ -112,4 +113,48 @@ func TestValidateRemoteCatalogRejectsDuplicateSessionNames(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrInvalidRemoteCatalog)
 	require.ErrorContains(t, err, "duplicate session name")
+}
+
+func TestRemoteCatalogTabAgent(t *testing.T) {
+	tests := []struct {
+		name    string
+		agent   domain.AgentActivity
+		json    string
+		wantErr error
+	}{
+		{name: "none is omitted", agent: domain.AgentActivityNone, json: `{"id":"tab-1","index":0,"name":""}`},
+		{name: "working", agent: domain.AgentActivityWorking, json: `{"id":"tab-1","index":0,"name":"","agent":"working"}`},
+		{name: "done", agent: domain.AgentActivityDone, json: `{"id":"tab-1","index":0,"name":"","agent":"done"}`},
+		{name: "blocked", agent: domain.AgentActivityBlocked, json: `{"id":"tab-1","index":0,"name":"","agent":"blocked"}`},
+		{name: "invalid", agent: domain.AgentActivityBlocked + 1, wantErr: ErrInvalidRemoteCatalog},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tab := RemoteCatalogTab{ID: "tab-1", Agent: tt.agent}
+			err := ValidateRemoteCatalog(RemoteCatalog{
+				ProtocolVersion: protocol.Version,
+				SchemaVersion:   RemoteCatalogSchemaVersion,
+				Sessions: []RemoteCatalogSession{{
+					LifecycleID: [16]byte{1}, Name: "work", State: RemoteCatalogSessionUp,
+					Tabs: []RemoteCatalogTab{tab},
+				}},
+			})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			encoded, err := json.Marshal(tab)
+			require.NoError(t, err)
+			require.JSONEq(t, tt.json, string(encoded))
+			var decoded RemoteCatalogTab
+			require.NoError(t, json.Unmarshal(encoded, &decoded))
+			require.Equal(t, tab, decoded)
+		})
+	}
+}
+
+func TestRemoteCatalogTabRejectsUnknownAgentText(t *testing.T) {
+	var tab RemoteCatalogTab
+	require.Error(t, json.Unmarshal([]byte(`{"agent":"idle"}`), &tab))
 }

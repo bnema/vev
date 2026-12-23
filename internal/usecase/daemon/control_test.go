@@ -24,6 +24,7 @@ import (
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/catalogue"
 	"bnema.dev/vev/internal/protocol/wire"
+	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/command"
 )
 
@@ -916,6 +917,56 @@ func TestRemoteCatalogJSONOutput(t *testing.T) {
 		require.Contains(t, listAfter.Output, "work\tnamed\t2\ttrue\t")
 		require.NotContains(t, listAfter.Output, "old")
 	})
+}
+
+func TestRemoteCatalogExportsAgentActivity(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  *agentPaneStatus
+		off     bool
+		stopped bool
+		want    domain.AgentActivity
+	}{
+		{name: "working", status: &agentPaneStatus{state: agentactivity.Working}, want: domain.AgentActivityWorking},
+		{name: "done", status: &agentPaneStatus{state: agentactivity.Idle, done: true}, want: domain.AgentActivityDone},
+		{name: "blocked", status: &agentPaneStatus{state: agentactivity.Blocked}, want: domain.AgentActivityBlocked},
+		{name: "idle", status: &agentPaneStatus{state: agentactivity.Idle}, want: domain.AgentActivityNone},
+		{name: "no agent", want: domain.AgentActivityNone},
+		// The scheduler has not run yet, so the indicator is still published.
+		{name: "activity off", status: &agentPaneStatus{state: agentactivity.Working}, off: true, want: domain.AgentActivityNone},
+		{name: "stopped session", stopped: true, want: domain.AgentActivityNone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := newTestDaemon(t, nil, newStubClock(t))
+				if tt.stopped {
+					d.mu.Lock()
+					d.inactive["work"] = inactiveSession{name: "work", cwd: "/tmp/work", createdAt: 1, incarnation: domain.IncarnationID{1}, state: protocol.SessionDown, tabNames: []string{"shell"}}
+					d.mu.Unlock()
+				} else {
+					sess := addControlSession(t, d, "work", "t_work", "p_work")
+					sess.incarnation[0] = 1
+					if tt.status != nil {
+						seedAgentStatus(d, sess, sess.tabs[0], sess.tabs[0].focusedPane(), *tt.status)
+					}
+				}
+				if tt.off {
+					cfg := domain.Defaults()
+					cfg.Agents.Activity = false
+					d.ApplyConfig(cfg)
+				}
+
+				result := sendCommand(t, d, protocol.CommandRequest{Slug: "remote-catalog", JSON: true})
+				require.True(t, result.Outcome == protocol.CommandSucceeded, result.Text)
+				var catalog catalogue.RemoteCatalog
+				require.NoError(t, json.Unmarshal([]byte(result.Output), &catalog))
+				require.Len(t, catalog.Sessions, 1)
+				require.Len(t, catalog.Sessions[0].Tabs, 1)
+				require.Equal(t, tt.want, catalog.Sessions[0].Tabs[0].Agent)
+			})
+		})
+	}
 }
 
 func TestRemoteCatalogRefreshesFocusedTabTitle(t *testing.T) {
