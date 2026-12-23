@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -120,7 +121,9 @@ func startCatalogueWatch(t *testing.T, interval time.Duration) (*Daemon, *sessio
 }
 
 func TestCatalogueWatchPushes(t *testing.T) {
-	const interval = time.Second
+	// Spacing plus revalidation stays below the keepalive, so a revalidated
+	// change cannot be mistaken for one.
+	const interval = 500 * time.Millisecond
 	setAgent := func(d *Daemon, sess *session, state agentactivity.State) {
 		seedAgentStatus(d, sess, sess.tabs[0], sess.tabs[0].focusedPane(), agentPaneStatus{state: state})
 	}
@@ -174,7 +177,8 @@ func TestCatalogueWatchPushes(t *testing.T) {
 				update := conn.next(t)
 				require.Equal(t, tt.after, time.Since(start))
 				tt.check(t, update.Sessions[0].Tabs[0])
-				conn.requireQuiet(t, 2*interval+catalogueRevalidate)
+				// The keepalive is the next frame due.
+				conn.requireQuiet(t, protocol.CatalogueWatchKeepalive-time.Millisecond)
 			})
 		})
 	}
@@ -337,6 +341,65 @@ func TestCatalogueWakeHooks(t *testing.T) {
 				for _, wake := range wakes {
 					require.Len(t, wake, 1)
 				}
+			})
+		})
+	}
+}
+
+// TestCatalogueWatchDoesNotDelayShutdown proves a permanent watch holds up
+// neither a session purge nor daemon shutdown: Serve returns without any timer
+// having to fire.
+func TestCatalogueWatchDoesNotDelayShutdown(t *testing.T) {
+	tests := []struct {
+		name string
+		stop func(*Daemon, context.CancelFunc)
+	}{
+		{name: "stop request", stop: func(d *Daemon, _ context.CancelFunc) { d.shutdownAll(protocol.ReasonServerShutdown) }},
+		{name: "process cancellation", stop: func(_ *Daemon, cancel context.CancelFunc) { cancel() }},
+		{name: "kill all, then stop", stop: func(d *Daemon, _ context.CancelFunc) {
+			d.purgeAllSessions(protocol.ReasonSessionKilled)
+			d.shutdownAll(protocol.ReasonServerShutdown)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := newTestDaemon(t, nil, newBubbleClock(t))
+				newPreviewSession(t, d, "tab-1")
+				conn := newCatalogueConn(t, nil)
+				conn.tr.EXPECT().ReceiveClient().Unset()
+				first := true
+				conn.tr.EXPECT().ReceiveClient().RunAndReturn(func() (protocol.ClientMessage, error) {
+					if first {
+						first = false
+						return protocol.CatalogueWatch{MinInterval: time.Second}, nil
+					}
+					<-conn.closed
+					return nil, io.EOF
+				})
+				listener := portsmocks.NewMockServerListener(t)
+				listening := make(chan struct{})
+				var once sync.Once
+				listener.EXPECT().Accept().Return(conn.tr, nil).Once()
+				listener.EXPECT().Accept().RunAndReturn(func() (ports.ServerConnection, error) {
+					<-listening
+					return nil, io.EOF
+				}).Once()
+				listener.EXPECT().Close().RunAndReturn(func() error {
+					once.Do(func() { close(listening) })
+					return nil
+				})
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				served := make(chan error, 1)
+				go func() { served <- d.Serve(ctx, listener) }()
+				conn.next(t)
+
+				start := time.Now()
+				tt.stop(d, cancel)
+				require.NoError(t, <-served)
+				require.Zero(t, time.Since(start))
+				<-conn.closed
 			})
 		})
 	}

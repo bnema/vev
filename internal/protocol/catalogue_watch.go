@@ -24,8 +24,9 @@ const (
 	CatalogueWatchMaxInterval = 5 * time.Second
 	// CatalogueWatchKeepalive is the longest a live watch stays silent: the
 	// daemon then resends the current document, so a reader can detect a dead
-	// link.
-	CatalogueWatchKeepalive = 15 * time.Second
+	// link. Readers also judge a host's freshness by its last update, so it
+	// stays below their freshness windows.
+	CatalogueWatchKeepalive = 3 * time.Second
 	// CatalogueUpdateMaxBytes bounds one catalogue document.
 	CatalogueUpdateMaxBytes = 1 << 20
 )

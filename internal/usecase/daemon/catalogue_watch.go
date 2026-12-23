@@ -129,8 +129,8 @@ func (d *Daemon) serveCatalogueWatch(tr ports.ServerConnection, watch protocol.C
 			keepalive = d.clock.NewTimer(protocol.CatalogueWatchKeepalive)
 		}
 
-		// A keepalive due during the spacing ends it: the last send is then
-		// far older than any MinInterval.
+		// A keepalive due during the spacing ends it: liveness wins over a
+		// MinInterval longer than the keepalive.
 		spacing := d.clock.NewTimer(watch.MinInterval)
 		select {
 		case <-ctx.Done():
