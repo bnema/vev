@@ -2,12 +2,21 @@
 # Disposable navigation acceptance with the real client, daemons and UI driver.
 set -euo pipefail
 case "${1:-}" in
-  -h|--help) printf 'Usage: scripts/remote-picker-harness/run.sh\nRequires Docker, Python 3 and ssh-keygen.\nSet VEV_ACCEPTANCE_ARTIFACTS_DIR to keep logs elsewhere than /tmp.\nSet VEV_ACCEPTANCE_SCENARIOS to a space-separated subset, e.g.\n  VEV_ACCEPTANCE_SCENARIOS="warm-reuse@quic warm-reuse@stdio"\nNames: navigation-repro local-palette-cycle direct-remote-named@quic|@stdio\n  warm-reuse@quic|@stdio hybrid-exact-return@quic|@stdio\n  client-picker-navigate-local@quic client-picker-navigate-direct@quic|@stdio\n'; exit 0 ;;
+  -h|--help) printf 'Usage: scripts/remote-picker-harness/run.sh\nRequires Docker, Python 3 and ssh-keygen.\nSet VEV_ACCEPTANCE_ARTIFACTS_DIR to keep logs elsewhere than /tmp.\nSet VEV_ACCEPTANCE_SCENARIOS to a space-separated subset, e.g.\n  VEV_ACCEPTANCE_SCENARIOS="warm-reuse@quic warm-reuse@stdio"\nSet VEV_ACCEPTANCE_LOCAL_BIN or VEV_ACCEPTANCE_REMOTE_BIN to run another vev\nbinary than build/vev on that side.\nNames: navigation-repro local-palette-cycle direct-remote-named@quic|@stdio\n  warm-reuse@quic|@stdio hybrid-exact-return@quic|@stdio\n  client-picker-navigate-local@quic client-picker-navigate-direct@quic|@stdio\n'; exit 0 ;;
   '') ;;
   *) exit 2 ;;
 esac
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for tool in docker python3 ssh-keygen; do command -v "$tool" >/dev/null; done
+# Optional vev binary of each side; empty keeps the one built into the image.
+local_bin="${VEV_ACCEPTANCE_LOCAL_BIN:-}"
+remote_bin="${VEV_ACCEPTANCE_REMOTE_BIN:-}"
+for bin in "$local_bin" "$remote_bin"; do
+  if [ -n "$bin" ] && { [ ! -f "$bin" ] || [ ! -x "$bin" ]; }; then
+    printf 'not an executable file: %s\n' "$bin" >&2
+    exit 2
+  fi
+done
 docker info >/dev/null
 run_id="$(date +%s)-$$"
 image="vev-acceptance:${run_id}"
@@ -66,6 +75,18 @@ for role in local remote; do
   docker run -d --name "${network}-${role}" --network "$network" \
     --network-alias "$role" -e VEV_LOG=debug \
     --entrypoint sleep "$image" infinity >/dev/null
+done
+install_vev() { # container binary
+  [ -n "$2" ] || return 0
+  docker exec -i --user root "$1" sh -c \
+    'cat > /tmp/vev && install -o root -g root -m 0755 /tmp/vev /usr/local/bin/vev && rm /tmp/vev' < "$2"
+}
+install_vev "$local_container" "$local_bin"
+install_vev "$remote_container" "$remote_bin"
+for role in local remote; do
+  sha="$(docker exec "${network}-${role}" sha256sum /usr/local/bin/vev)"
+  version="$(docker exec "${network}-${role}" vev --version)"
+  printf '%s vev: sha256 %s, %s\n' "$role" "${sha%% *}" "$version"
 done
 
 # Only generated fixture credentials enter these containers; no host HOME or

@@ -8,6 +8,11 @@ keys authenticate SSH with host-key pinning. No host credentials, state or
 sockets are mounted. Containers, image, network and temporary keys are removed
 on success, failure or interruption.
 
+Both sides run `build/vev` from the image. To test two versions together, set
+`VEV_ACCEPTANCE_LOCAL_BIN` or `VEV_ACCEPTANCE_REMOTE_BIN` to another executable
+built with `CGO_ENABLED=0`; it replaces `/usr/local/bin/vev` in that container
+before any `vev` command. The runner prints the SHA-256 and version of each side.
+
 `navigation_repro.py CLIENT_CONTAINER REMOTE_CONTAINER` runs the original
 hybrid transport regression: local A → local B → remote → local A with qualified
 palette labels, exactly one imported local destination, the original session
