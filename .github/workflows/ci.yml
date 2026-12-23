@@ -44,6 +44,10 @@ jobs:
           $SUDO apt-get install -y fish
       - name: Test
         run: make test
+      # libnefer has no macOS runner of its own.
+      - name: Test libnefer/mux
+        if: matrix.os == 'macos-14'
+        run: go test bnema.dev/libnefer/mux/...
       - name: Test installer
         if: matrix.os == 'ubuntu-latest'
         run: make test-installer
@@ -54,10 +58,10 @@ jobs:
           GOARCH: arm64
           GOOS: linux
         run: go build ./...
-      - name: Cross-compile darwin/arm64
+      - name: Vet darwin/arm64
         if: matrix.os == 'ubuntu-latest'
         env:
           CGO_ENABLED: 0
           GOARCH: arm64
           GOOS: darwin
-        run: go build ./...
+        run: go vet ./...
