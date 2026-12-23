@@ -34,6 +34,7 @@ import (
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
+	"bnema.dev/vev/internal/protocol/catalogue"
 )
 
 const (
@@ -50,7 +51,7 @@ var readyTestIncarnate = ports.BrokerDaemonIncarnation{1, 2, 3, 4, 5, 6, 7, 8, 9
 func readyTestPolicy() ports.BrokerPolicy {
 	return ports.BrokerPolicy{
 		ProtocolVersion:      protocol.Version,
-		CatalogSchemaVersion: 3,
+		CatalogSchemaVersion: catalogue.RemoteCatalogSchemaVersion,
 		EnvironmentPolicy:    protocol.EnvironmentPolicyDaemonOwned,
 		Transport:            "unix-mux",
 		Trust:                "same-user",

@@ -26,6 +26,7 @@ import (
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
+	"bnema.dev/vev/internal/protocol/catalogue"
 )
 
 const (
@@ -42,7 +43,7 @@ const (
 func brokerTestPolicy() ports.BrokerPolicy {
 	return ports.BrokerPolicy{
 		ProtocolVersion:      protocol.Version,
-		CatalogSchemaVersion: 3,
+		CatalogSchemaVersion: catalogue.RemoteCatalogSchemaVersion,
 		EnvironmentPolicy:    protocol.EnvironmentPolicyClientOwned,
 		Transport:            "unix-mux",
 		Trust:                "offline-trust",
