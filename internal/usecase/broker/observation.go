@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
+	"time"
 
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
@@ -20,6 +21,9 @@ import (
 // RemoteProbe and LocalDaemonProbe observe one daemon over the broker-owned
 // multiplexed carriage. Both open an observation stream, never an attachment,
 // and ask the daemon for its own catalogue through the typed command protocol.
+// Both also watch: WatchHost and WatchLocal hold one observation stream open and
+// receive the daemon's pushed catalogues (see registry_watch.go).
+//
 // Authenticated identity and incarnation come from the physical handshake,
 // never from a configured hostname. Both share observeDaemonCatalogue, so the
 // two producers cannot drift apart, and both borrow the pool's transport
@@ -74,7 +78,10 @@ type RemoteProbe struct {
 	shared pooledPhysicals
 }
 
-var _ ports.BrokerHostProbe = (*RemoteProbe)(nil)
+var (
+	_ ports.BrokerHostProbe   = (*RemoteProbe)(nil)
+	_ ports.BrokerHostWatcher = (*RemoteProbe)(nil)
+)
 
 // SharePool lets later probes borrow the pool's attached or warm transports.
 func (p *RemoteProbe) SharePool(pool *Pool) { p.shared.pool.Store(pool) }
@@ -150,6 +157,101 @@ func (p *RemoteProbe) request(ctx context.Context, registration domain.RemoteReg
 	return request, nil
 }
 
+// Watch spacing asked of the daemon: changes arriving faster are coalesced.
+const (
+	localWatchInterval  = 100 * time.Millisecond
+	remoteWatchInterval = 250 * time.Millisecond
+)
+
+// WatchHost follows one bound remote daemon (see ports.BrokerHostWatcher).
+func (p *RemoteProbe) WatchHost(ctx context.Context, registration domain.RemoteRegistration, publish func(ports.BrokerDaemonObservation)) error {
+	if p == nil || p.Epoch == 0 || p.Routes == nil || p.Connector == nil || p.Codec == nil {
+		return errors.New("incomplete broker remote watch")
+	}
+	request, err := p.request(ctx, registration)
+	if err != nil {
+		return err
+	}
+	endpoint, err := p.Routes.ResolveDialTarget(ctx, request)
+	if err != nil {
+		return err
+	}
+	// Only a probe binds identity: an unbound daemon is not watched.
+	if !endpoint.ExpectedIdentity.Bound {
+		return errors.New("broker remote watch requires a bound identity")
+	}
+	return p.shared.watch(ctx, p.Connector, endpoint, request, p.Codec, remoteWatchInterval, publish)
+}
+
+// watch streams endpoint's catalogue over the pooled transport when there is
+// one, and otherwise over a transport of its own that it closes. Borrowing
+// reserves nothing: a pool retirement ends the watch.
+func (s *pooledPhysicals) watch(ctx context.Context, connector ports.BrokerEndpointConnector, endpoint ports.BrokerDialTarget, request ports.BrokerOpenStreamRequest, codec ports.SessionCodec, interval time.Duration, publish func(ports.BrokerDaemonObservation)) error {
+	identity := endpoint.ExpectedIdentity.Identity
+	if pool := s.pool.Load(); pool != nil {
+		if physical, ok := pool.SharedPhysical(identity, endpoint.Policy); ok {
+			return watchDaemonCatalogue(ctx, physical, request, codec, interval, publish)
+		}
+	}
+	physical, err := connector.Connect(ctx, endpoint)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = physical.Close() }()
+	if physical.Identity() != identity || !physical.Policy().Compatible(endpoint.Policy) {
+		return errors.New("broker watch authenticated binding mismatch")
+	}
+	return watchDaemonCatalogue(ctx, physical, request, codec, interval, publish)
+}
+
+// watchDaemonCatalogue opens one observation stream, asks the daemon to push
+// its catalogue, and publishes every document until the stream fails, a
+// document is invalid, or ctx is cancelled.
+func watchDaemonCatalogue(ctx context.Context, physical ports.BrokerPhysicalConnection, request ports.BrokerOpenStreamRequest, codec ports.SessionCodec, interval time.Duration, publish func(ports.BrokerDaemonObservation)) error {
+	logical, err := physical.OpenStream(ctx, request)
+	if err != nil {
+		return err
+	}
+	if logical == nil {
+		return errors.New("daemon watch opened no logical stream")
+	}
+	// Closing the stream unblocks the pending send or receive on cancellation.
+	closed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(closed)
+		_ = logical.Close()
+	})
+	defer func() {
+		if !stop() {
+			<-closed
+			return
+		}
+		_ = logical.Close()
+	}()
+	typed := codec.Client(logical)
+	if err := typed.SendClient(protocol.CatalogueWatch{MinInterval: interval}); err != nil {
+		return err
+	}
+	for {
+		message, err := typed.ReceiveServer()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			return err
+		}
+		update, ok := message.(protocol.CatalogueUpdate)
+		if !ok {
+			return errors.New("invalid daemon watch update")
+		}
+		observation, err := observationFromCatalogue(physical, update.Catalog)
+		if err != nil {
+			return err
+		}
+		publish(observation)
+	}
+}
+
 // LocalIdentityLoader returns the local daemon's persisted identity, or ""
 // when no daemon has ever published one.
 type LocalIdentityLoader func() (ports.BrokerDaemonIdentity, error)
@@ -168,7 +270,10 @@ type LocalDaemonProbe struct {
 	shared       pooledPhysicals
 }
 
-var _ LocalProbe = (*LocalDaemonProbe)(nil)
+var (
+	_ LocalProbe               = (*LocalDaemonProbe)(nil)
+	_ ports.BrokerLocalWatcher = (*LocalDaemonProbe)(nil)
+)
 
 // NewLocalDaemonProbe validates one local observation route. The caller must
 // have proven the address is a local socket this process dials directly:
@@ -216,11 +321,7 @@ func (p *LocalDaemonProbe) ProbeLocal(ctx context.Context) (ports.BrokerDaemonOb
 	if identity == "" {
 		return ports.BrokerDaemonObservation{Availability: domain.RemoteAvailabilityUnknown}, nil
 	}
-	endpoint := ports.BrokerDialTarget{
-		Fence: ports.BrokerEndpointFence{Local: true}, Policy: p.policy, Address: p.address,
-		StartMode:        ports.BrokerDaemonExistingOnly,
-		ExpectedIdentity: ports.BrokerExpectedIdentity{Identity: identity, Bound: true},
-	}
+	endpoint := p.dialTarget(identity)
 	if err := endpoint.Validate(); err != nil {
 		return unreachable, fmt.Errorf("broker local probe: %w", err)
 	}
@@ -250,6 +351,38 @@ func (p *LocalDaemonProbe) ProbeLocal(ctx context.Context) (ports.BrokerDaemonOb
 		return unreachable, err
 	}
 	return observation, nil
+}
+
+// WatchLocal follows the local daemon (see ports.BrokerLocalWatcher).
+func (p *LocalDaemonProbe) WatchLocal(ctx context.Context, publish func(ports.BrokerDaemonObservation)) error {
+	if p == nil || p.connector == nil {
+		return errors.New("broker local probe is nil")
+	}
+	identity, err := p.loadIdentity()
+	if err != nil {
+		return err
+	}
+	if identity == "" {
+		return errors.New("broker local watch requires a daemon identity")
+	}
+	endpoint := p.dialTarget(identity)
+	if err := endpoint.Validate(); err != nil {
+		return fmt.Errorf("broker local watch: %w", err)
+	}
+	request, err := p.request()
+	if err != nil {
+		return err
+	}
+	return p.shared.watch(ctx, p.connector, endpoint, request, p.codec, localWatchInterval, publish)
+}
+
+// dialTarget is the existing-only route to the local daemon under identity.
+func (p *LocalDaemonProbe) dialTarget(identity ports.BrokerDaemonIdentity) ports.BrokerDialTarget {
+	return ports.BrokerDialTarget{
+		Fence: ports.BrokerEndpointFence{Local: true}, Policy: p.policy, Address: p.address,
+		StartMode:        ports.BrokerDaemonExistingOnly,
+		ExpectedIdentity: ports.BrokerExpectedIdentity{Identity: identity, Bound: true},
+	}
 }
 
 // request builds the one local observation open this probe performs. It
@@ -323,8 +456,15 @@ func observeDaemonCatalogue(ctx context.Context, physical ports.BrokerPhysicalCo
 	if result.Outcome != protocol.CommandSucceeded {
 		return ports.BrokerDaemonObservation{}, fmt.Errorf("daemon observation failed: %s", result.Text)
 	}
+	return observationFromCatalogue(physical, []byte(result.Output))
+}
+
+// observationFromCatalogue builds the observation of one authenticated daemon
+// from the catalogue document it answered or pushed. A malformed document, and
+// one outside the exact current schema, fail closed.
+func observationFromCatalogue(physical ports.BrokerPhysicalConnection, document []byte) (ports.BrokerDaemonObservation, error) {
 	var catalog catalogue.RemoteCatalog
-	if err := json.Unmarshal([]byte(result.Output), &catalog); err != nil {
+	if err := json.Unmarshal(document, &catalog); err != nil {
 		return ports.BrokerDaemonObservation{}, fmt.Errorf("decode daemon observation: %w", err)
 	}
 	if err := catalogue.ValidateRemoteCatalog(catalog); err != nil {

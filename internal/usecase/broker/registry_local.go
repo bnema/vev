@@ -59,6 +59,9 @@ type LocalObservation struct {
 	Policy ports.BrokerPolicy
 	// Probe observes the local daemon. It is required.
 	Probe LocalProbe
+	// Watcher, when non-nil, follows a reachable local daemon while a client
+	// is subscribed (see RegistryConfig.Watcher).
+	Watcher ports.BrokerLocalWatcher
 }
 
 // validate refuses a local observation the registry could not publish or fence.
@@ -88,7 +91,7 @@ func (r *Registry) dispatchLocalLocked(ctx context.Context, now time.Time, resul
 		return false
 	}
 	explicit := r.localPending
-	if !explicit && (r.demand == 0 || !r.localHost.NextDue.IsZero() && now.Before(r.localHost.NextDue)) {
+	if !explicit && (r.demand == 0 || r.deliveringLocked(watchKey{local: true}) || !r.localHost.NextDue.IsZero() && now.Before(r.localHost.NextDue)) {
 		return false
 	}
 	r.localPending = false
@@ -159,25 +162,18 @@ func (r *Registry) applyLocal(result probeResult) {
 
 	kind, availability, failed := observationOutcome(result)
 	if !failed {
-		observed := stampLocalAuthority(result.snapshot.Clone(), current)
-		observed.Checking = false
-		observed.LastAttempt = result.at
-		observed.LastSuccess = result.at
-		observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(true), localProbeKey, result.attempt))
-		observed.ConsecutiveFailures = 0
-		observed.LastFailure = domain.RemoteFailure{}
-		observed.FailureEpisode = current.FailureEpisode
-		// The published local observation must be fully valid once authority is
-		// stamped. A probe that invents partial identity or an invalid session
-		// catalogue is an invalid response, never a published observation.
-		if err := observed.Validate(); err != nil {
+		observed, err := adoptObservation(true, result, current)
+		if err != nil {
 			r.log.Debug("broker: local observation is invalid", "err", err)
 			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
-		} else if err := validateLocalObservation(observed); err != nil {
-			r.log.Debug("broker: local observation is not publishable", "err", err)
-			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
 		} else {
+			observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(true), localProbeKey, result.attempt))
+			key := watchKey{local: true}
+			if watch := r.watches[key]; watch != nil && watch.delivering {
+				observed.NextDue = watch.silentAt
+			}
 			r.localHost = observed
+			r.wantWatchLocked(key)
 			r.publishLocked(true)
 			return
 		}

@@ -53,9 +53,14 @@ type realLocalDaemonFixture struct {
 }
 
 // startRealLocalDaemon starts one real daemon over a private local daemonmux
-// carriage and returns the fixture the probe dials.
-func startRealLocalDaemon(t *testing.T) *realLocalDaemonFixture {
+// carriage and returns the fixture the probe dials. script, when given,
+// replaces the shell script every pane runs.
+func startRealLocalDaemon(t *testing.T, script ...string) *realLocalDaemonFixture {
 	t.Helper()
+	shell := "trap : TERM; while :; do read line || exit; done"
+	if len(script) != 0 {
+		shell = script[0]
+	}
 	layout := emptyProductionBrokerLayout(t, "")
 	stateDir := filepath.Dir(layout.Root)
 	identity, err := daemonidentity.LoadOrCreate(stateDir)
@@ -76,7 +81,7 @@ func startRealLocalDaemon(t *testing.T) *realLocalDaemonFixture {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	d := daemon.New(pty.NewFactory(), clock.New(), discardLog(),
-		daemon.WithShell("/bin/sh", []string{"-c", "trap : TERM; while :; do read line || exit; done"}))
+		daemon.WithShell("/bin/sh", []string{"-c", shell}))
 	go func() { _ = d.Serve(ctx, aggregate) }()
 	go func() {
 		for {

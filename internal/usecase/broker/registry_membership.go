@@ -300,6 +300,7 @@ func (r *Registry) setHostsLocked(next map[string]ports.BrokerDaemonObservation,
 		// cancellation happens under the registry lock, so no replacement
 		// attempt can start before the retired context is cancelled.
 		r.cancelInflightLocked(endpoint)
+		r.stopWatchLocked(watchKey{endpoint: endpoint})
 		delete(r.pending, endpoint)
 		if present {
 			// The endpoint stays live under a new registration, so its

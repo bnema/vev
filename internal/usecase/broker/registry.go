@@ -94,6 +94,11 @@ type RegistryConfig struct {
 	// recorded as a timeout failure even if the probe never returns. A zero
 	// value selects defaultProbeTimeout.
 	ProbeTimeout time.Duration
+	// Watcher, when non-nil, follows each reachable remote daemon over one
+	// catalogue watch while a client is subscribed, in place of the demand
+	// cadence probes. Nil polls only. The local daemon's watcher is
+	// LocalObservation.Watcher.
+	Watcher ports.BrokerHostWatcher
 }
 
 // Registry owns configured hosts and their immutable observation projection.
@@ -179,6 +184,14 @@ type Registry struct {
 	// probeTimeout is the resolved (non-zero) per-attempt deadline; see
 	// RegistryConfig.ProbeTimeout.
 	probeTimeout time.Duration
+	// watcher follows remote daemons; nil polls only.
+	watcher ports.BrokerHostWatcher
+	// watches holds the one live watch per daemon, wanted the daemons whose
+	// watch the next dispatch starts, and watching joins the watch goroutines.
+	// All but watching are guarded by mu.
+	watches  map[watchKey]*daemonWatch
+	wanted   map[watchKey]bool
+	watching sync.WaitGroup
 	// demand counts live client subscriptions: Registry.SetDemand(true) is one
 	// subscription opening and SetDemand(false) is one closing. Guarded by mu.
 	// While demand > 0, apply and applyLocal schedule subsequent probes.
@@ -236,6 +249,9 @@ func NewRegistryWithConfig(epoch ports.BrokerEpoch, store ports.BrokerHostStore,
 		demandFreshForLocal:  demandFreshForLocal,
 		demandFreshForRemote: demandFreshForRemote,
 		probeTimeout:         probeTimeout,
+		watcher:              cfg.Watcher,
+		watches:              make(map[watchKey]*daemonWatch),
+		wanted:               make(map[watchKey]bool),
 	}
 	if cfg.ObservationDisabled && cfg.Local != nil {
 		return nil, errors.New("broker: observation-disabled registry cannot observe the local daemon")

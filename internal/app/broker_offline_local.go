@@ -64,5 +64,5 @@ func brokerLocalObservation(config *brokerconfig.Config, epoch ports.BrokerEpoch
 	if err != nil {
 		return nil, err
 	}
-	return &broker.LocalObservation{DisplayOrigin: binding.DisplayOrigin, Policy: binding.Policy, Probe: probe}, nil
+	return &broker.LocalObservation{DisplayOrigin: binding.DisplayOrigin, Policy: binding.Policy, Probe: probe, Watcher: probe}, nil
 }

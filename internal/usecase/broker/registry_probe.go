@@ -74,6 +74,9 @@ func (r *Registry) SetDemand(active bool) {
 		r.demand++
 	} else if r.demand > 0 {
 		r.demand--
+		if r.demand == 0 {
+			r.stopAllWatchesLocked()
+		}
 	}
 	r.mu.Unlock()
 	r.hint()
@@ -101,7 +104,7 @@ func (r *Registry) hint() {
 // Run schedules observations until cancellation. Run owns the registry
 // lifecycle and may execute exactly once: a second call is refused so a
 // concurrent or restarted caller can never duplicate scheduling. On return it
-// clears in-flight observation state, publishes the settled projection, and
+// retires and joins every watch, clears in-flight observation state, publishes the settled projection, and
 // flushes durable persistence before any further write is refused.
 //
 // An observation-disabled registry runs the same lifecycle and drain but never
@@ -145,6 +148,11 @@ func (r *Registry) Run(ctx context.Context) {
 // carries no transient Checking flag, durable persistence is flushed, and
 // every later Run call is refused.
 func (r *Registry) settle() {
+	r.mu.Lock()
+	r.stopAllWatchesLocked()
+	r.mu.Unlock()
+	// Watches honor cancellation; join them without the lock.
+	r.watching.Wait()
 	r.mu.Lock()
 	r.cancelAllInflightLocked()
 	if r.localAttempt != nil {
@@ -195,6 +203,8 @@ type probeResult struct {
 	// local marks the result of one local probe attempt, which carries no
 	// endpoint or registration and is applied to the configured local entry.
 	local bool
+	// watch marks an update of a catalogue watch, or its end when err is set.
+	watch bool
 }
 
 func (r *Registry) dispatch(ctx context.Context, now time.Time, results chan<- probeResult) {
@@ -203,13 +213,16 @@ func (r *Registry) dispatch(ctx context.Context, now time.Time, results chan<- p
 		r.mu.Unlock()
 		return
 	}
+	// A watch given up here is probed by this same dispatch when its cadence
+	// has passed.
+	r.expireWatchesLocked(now)
 	started := false
 	for endpoint, host := range r.hosts {
 		if _, inflight := r.inflight[endpoint]; inflight {
 			continue
 		}
 		explicit := r.pending[endpoint]
-		if !explicit && (r.demand == 0 || !host.NextDue.IsZero() && now.Before(host.NextDue)) {
+		if !explicit && (r.demand == 0 || r.deliveringLocked(watchKey{endpoint: endpoint}) || !host.NextDue.IsZero() && now.Before(host.NextDue)) {
 			continue
 		}
 		delete(r.pending, endpoint)
@@ -252,6 +265,7 @@ func (r *Registry) dispatch(ctx context.Context, now time.Time, results chan<- p
 	if started {
 		r.publishLocked(false)
 	}
+	r.startWatchesLocked(ctx, now, results)
 	r.mu.Unlock()
 }
 
@@ -300,6 +314,10 @@ func observeBounded(retire context.Context, deadline ports.Timer, observe func(c
 func (r *Registry) apply(result probeResult) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if result.watch {
+		r.applyWatchLocked(result)
+		return
+	}
 	if result.local {
 		r.applyLocal(result)
 		return
@@ -340,31 +358,18 @@ func (r *Registry) apply(result probeResult) {
 		return
 	}
 	if !failed {
-		// Configured authority comes only from the registry's own projection:
-		// a probe result supplies observed state, never endpoint, registration,
-		// policy, display origin, or rank.
-		observed := stampObservationAuthority(result.snapshot.Clone(), current)
-		observed.Checking = false
-		observed.LastAttempt = result.at
-		observed.LastSuccess = result.at
-		observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(false), result.endpoint, result.attempt))
-		observed.ConsecutiveFailures = 0
-		observed.LastFailure = domain.RemoteFailure{}
-		observed.FailureEpisode = current.FailureEpisode
-		// The published observation must be fully valid once authority is
-		// stamped: a probe that invents partial identity (identity without a
-		// protocol version) or an inventory without a known catalogue is an
-		// invalid response, never a published observation. The durable rule is
-		// re-checked too: a projection the offline store would reject is never
-		// published as if it had persisted. The store applies the same rule.
-		if err := observed.Validate(); err != nil {
+		observed, err := adoptObservation(false, result, current)
+		if err != nil {
 			r.log.Debug("broker: observation is invalid", "endpoint", result.endpoint, "err", err)
 			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
-		} else if err := ports.ValidateDurableHostProjection(observed); err != nil {
-			r.log.Debug("broker: observation is not persistable", "endpoint", result.endpoint, "err", err)
-			kind, availability, failed = domain.RemoteFailureInvalidResponse, domain.RemoteAvailabilityInvalidResponse, true
 		} else {
+			observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(false), result.endpoint, result.attempt))
+			key := watchKey{endpoint: result.endpoint}
+			if watch := r.watches[key]; watch != nil && watch.delivering {
+				observed.NextDue = watch.silentAt
+			}
 			r.hosts[result.endpoint] = observed
+			r.wantWatchLocked(key)
 			r.publishLocked(true)
 			return
 		}
@@ -496,8 +501,16 @@ func (r *Registry) nextDelay(now time.Time) time.Duration {
 		}
 		return time.Hour
 	}
+	if len(r.wanted) > 0 {
+		return 0
+	}
 	var earliest time.Time
-	if r.local != nil && r.localAttempt == nil {
+	for _, watch := range r.watches {
+		if earliest.IsZero() || watch.silentAt.Before(earliest) {
+			earliest = watch.silentAt
+		}
+	}
+	if r.local != nil && r.localAttempt == nil && !r.deliveringLocked(watchKey{local: true}) {
 		if r.localHost.NextDue.IsZero() {
 			return 0
 		}
@@ -511,7 +524,13 @@ func (r *Registry) nextDelay(now time.Time) time.Duration {
 		if _, inflight := r.inflight[endpoint]; inflight {
 			continue
 		}
-		if r.pending[endpoint] || host.NextDue.IsZero() {
+		if r.pending[endpoint] {
+			return 0
+		}
+		if r.deliveringLocked(watchKey{endpoint: endpoint}) {
+			continue
+		}
+		if host.NextDue.IsZero() {
 			return 0
 		}
 		if earliest.IsZero() || host.NextDue.Before(earliest) {

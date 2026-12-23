@@ -955,6 +955,25 @@ type BrokerHostProbe interface {
 	Probe(ctx context.Context, registration domain.RemoteRegistration) (BrokerDaemonObservation, error)
 }
 
+// BrokerHostWatcher follows one exact host registration's catalogue over one
+// long-lived stream. WatchHost blocks, calling publish with every observed
+// catalogue under the same observed-state rules as BrokerHostProbe, until the
+// stream fails, an update is invalid, or ctx is cancelled; it then returns the
+// reason. publish may block and returns once the observation was taken or the
+// watch retired. A watch never establishes authority: it follows only a daemon
+// a probe already authenticated and bound. WatchHost must return promptly once
+// ctx is cancelled and leave no goroutine or stream behind: the registry waits
+// for it when the run settles.
+type BrokerHostWatcher interface {
+	WatchHost(ctx context.Context, registration domain.RemoteRegistration, publish func(BrokerDaemonObservation)) error
+}
+
+// BrokerLocalWatcher is BrokerHostWatcher for the broker's own machine daemon,
+// which has no registration.
+type BrokerLocalWatcher interface {
+	WatchLocal(ctx context.Context, publish func(BrokerDaemonObservation)) error
+}
+
 // BrokerPhysicalConnection is one pooled physical transport to an
 // authenticated daemon identity. It opens one independently cancellable
 // typed session connection per logical stream and never shares stream

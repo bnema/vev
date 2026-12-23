@@ -574,6 +574,8 @@ func TestBrokerInterfacesArePorts(t *testing.T) {
 		"BrokerLogicalConnection":  reflect.TypeOf((*BrokerLogicalConnection)(nil)).Elem(),
 		"BrokerSnapshotStore":      reflect.TypeOf((*BrokerSnapshotStore)(nil)).Elem(),
 		"BrokerHostProbe":          reflect.TypeOf((*BrokerHostProbe)(nil)).Elem(),
+		"BrokerHostWatcher":        reflect.TypeOf((*BrokerHostWatcher)(nil)).Elem(),
+		"BrokerLocalWatcher":       reflect.TypeOf((*BrokerLocalWatcher)(nil)).Elem(),
 		"BrokerPhysicalConnection": reflect.TypeOf((*BrokerPhysicalConnection)(nil)).Elem(),
 		"BrokerEndpointConnector":  reflect.TypeOf((*BrokerEndpointConnector)(nil)).Elem(),
 		"BrokerConnector":          reflect.TypeOf((*BrokerConnector)(nil)).Elem(),

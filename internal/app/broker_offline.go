@@ -322,6 +322,8 @@ func runBrokerServe(ctx context.Context, options brokerServeOptions, deps broker
 		return err
 	}
 	remoteProbe := &broker.RemoteProbe{Epoch: epoch, Routes: resolver, Connector: connector, Codec: sessionwire.BrokerCodec{}}
+	// Watched daemons push their catalogue instead of being polled.
+	registryConfig.Watcher = remoteProbe
 	registry, err := broker.NewRegistryWithConfig(epoch, store, remoteProbe, clk, log, registryConfig)
 	if err != nil {
 		return err
