@@ -40,7 +40,8 @@ import (
 //   - Attention is any(tab.Attention). AttentionSeq orders onsets as the
 //     client observed them, across daemons, so the serving daemon can jump to
 //     the oldest one.
-//   - Agent is the highest tab agent activity of a live session.
+//   - Agent is the highest tab agent activity of a live session on a reachable
+//     daemon; a last-known catalogue says nothing about a running agent.
 //   - Generation advances only when the published content changes.
 
 // routeAuthority names one daemon in the broker catalogue.
@@ -382,9 +383,10 @@ func routeEntryFor(daemon ports.BrokerDaemonObservation, session catalogue.Remot
 		entry.Kind = protocol.RouteKindRemote
 		entry.HostLabel = pickerOriginLabel(daemon)
 	}
+	running := session.State == catalogue.RemoteCatalogSessionUp && daemon.Availability == domain.RemoteAvailabilityReachable
 	for _, tab := range session.Tabs {
 		entry.Attention = entry.Attention || tab.Attention
-		if session.State == catalogue.RemoteCatalogSessionUp {
+		if running {
 			entry.Agent = domain.MaxAgentActivity(entry.Agent, tab.Agent)
 		}
 	}

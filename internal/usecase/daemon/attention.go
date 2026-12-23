@@ -53,9 +53,10 @@ func (d *Daemon) noteAttention(sess *session, tb *tab) {
 // navigates to. Without any bell it switches to the agent tab that finished
 // first and is still unseen: in the attached session first, then in another
 // session of this daemon. Only this daemon's own completions are targets:
-// finished agents on other daemons show in the bar but are not reached. Returning nil never implies a switch happened —
-// it also covers "no target exists", which is routine and not an error. Only
-// a failure to reach a target that does exist is a genuine error.
+// finished agents on other daemons show in the bar but are not reached.
+// Returning nil never implies a switch happened: it also covers "no target
+// exists", which is routine and not an error. Only a failure to reach a target
+// that does exist is a genuine error.
 func (d *Daemon) jumpAttention(sess *session, ac *attachedClient) error {
 	return d.jumpAttentionForAttachment(sess, ac, nil)
 }

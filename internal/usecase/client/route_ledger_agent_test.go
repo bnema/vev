@@ -61,3 +61,29 @@ func TestRouteLedgerAgent(t *testing.T) {
 		})
 	}
 }
+
+func TestRouteLedgerAgentNeedsReachableDaemon(t *testing.T) {
+	tests := []struct {
+		name         string
+		availability domain.RemoteAvailability
+		want         domain.AgentActivity
+	}{
+		{name: "reachable", availability: domain.RemoteAvailabilityReachable, want: domain.AgentActivityWorking},
+		{name: "unreachable", availability: domain.RemoteAvailabilityUnreachable},
+		{name: "unknown", availability: domain.RemoteAvailabilityUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session := routeTestAgents(catalogue.RemoteCatalogSessionUp, domain.AgentActivityWorking)
+			session.Tabs[0].Attention = true
+			host := routeTestRemoteHost(session)
+			host.Availability = tt.availability
+
+			snapshot, _ := newRouteLedger().build(routeTestSnapshot(host), routeActive{})
+
+			require.Len(t, snapshot.Entries, 1)
+			require.Equal(t, tt.want, snapshot.Entries[0].Agent)
+			require.True(t, snapshot.Entries[0].Attention, "a bell survives the outage")
+		})
+	}
+}
