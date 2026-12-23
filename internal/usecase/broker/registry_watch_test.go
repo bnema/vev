@@ -278,40 +278,24 @@ func TestWatchCancellation(t *testing.T) {
 }
 
 func TestWatchSurvivesExplicitProbe(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-	}{
-		{name: "succeeds"},
-		{name: "fails", err: errors.New("refused")},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				h := newWatchHarness(t)
-				call := h.established()
-				h.clock.Advance(time.Second)
-				h.registry.RequestProbe(watchEndpoint)
-				probe := receiveCall(t, h.probe)
-				// An update during the probe leaves it visibly in flight.
-				call.publish(watched(domain.AgentActivityDone, false))
-				require.True(t, h.host().Checking)
-				probe.result <- probeAnswer{snapshot: watched(domain.AgentActivityDone, false), err: tt.err}
-				host := h.host()
-				require.False(t, host.Checking)
-				require.NoError(t, call.ctx.Err())
-				require.Empty(t, h.watches, "no second watch")
-				if tt.err == nil {
-					require.Equal(t, h.clock.Now(), host.LastSuccess)
-					h.clock.Advance(3 * time.Second)
-					h.requireNoProbe()
-					return
-				}
-				call.publish(watched(domain.AgentActivityDone, false))
-				require.Equal(t, domain.RemoteAvailabilityReachable, h.host().Availability)
-			})
-		})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := newWatchHarness(t)
+		call := h.established()
+		h.clock.Advance(time.Second)
+		h.registry.RequestProbe(watchEndpoint)
+		probe := receiveCall(t, h.probe)
+		// An update during the probe leaves it visibly in flight.
+		call.publish(watched(domain.AgentActivityDone, false))
+		require.True(t, h.host().Checking)
+		probe.result <- probeAnswer{snapshot: watched(domain.AgentActivityDone, false)}
+		host := h.host()
+		require.False(t, host.Checking)
+		require.NoError(t, call.ctx.Err())
+		require.Empty(t, h.watches, "no second watch")
+		require.Equal(t, h.clock.Now(), host.LastSuccess)
+		h.clock.Advance(3 * time.Second)
+		h.requireNoProbe()
+	})
 }
 
 func TestWatchLocalDaemon(t *testing.T) {

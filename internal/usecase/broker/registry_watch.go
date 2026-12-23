@@ -20,7 +20,9 @@ import (
 // demand still probes. When it ends, for whatever reason, no failure is
 // recorded: a probe is scheduled one demand cadence after the last success,
 // and its result restarts the watch. A stream that keeps closing therefore
-// costs one probe and one watch per cadence.
+// costs one probe and one watch per cadence. A probe that contradicts a watch,
+// by not reaching the daemon or by finding another identity or incarnation,
+// retires it.
 
 // watchSilenceLimit ends a watch that stopped delivering: the daemon resends
 // its catalogue every keepalive.

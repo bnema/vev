@@ -343,7 +343,9 @@ func (r *Registry) apply(result probeResult) {
 	current.LastAttempt = result.at
 
 	kind, availability, failed := observationOutcome(result)
+	key := watchKey{endpoint: result.endpoint}
 	if !failed && availability == domain.RemoteAvailabilityNoDaemon {
+		r.stopWatchLocked(key)
 		current.Availability = availability
 		current.LastSuccess = result.at
 		// An absent daemon is stable: demand does not require a fresh SSH
@@ -371,7 +373,9 @@ func (r *Registry) apply(result probeResult) {
 				observed = keepPushed(current, observed)
 			}
 			observed.NextDue = result.at.Add(r.jitter(r.freshForLocked(false), result.endpoint, result.attempt))
-			key := watchKey{endpoint: result.endpoint}
+			if !sameDaemon(current, observed) {
+				r.stopWatchLocked(key)
+			}
 			if watch := r.watches[key]; watch != nil && watch.delivering {
 				observed.NextDue = watch.silentAt
 			}
@@ -381,6 +385,7 @@ func (r *Registry) apply(result probeResult) {
 			return
 		}
 	}
+	r.stopWatchLocked(key)
 	// Every non-reachable outcome is a typed failure on the capped retry
 	// cadence: the last success, last-known inventory, and failure episode
 	// counter stay authoritative.
