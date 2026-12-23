@@ -62,20 +62,22 @@ func New(results []Result) *Model {
 func NewRegistry() *Model { return New(CommandResults(command.PaletteRegistry())) }
 
 // ReplaceResults replaces the model's immutable result source while preserving
-// the current query and exact selected target when it remains available.
+// the current query and exact selected target when it remains available. A
+// vanished target leaves no selection, so Enter cannot run or open another
+// row than the one shown as selected; later replacements keep it that way until
+// the user moves or edits the query.
 func (m *Model) ReplaceResults(results []Result) {
 	if m == nil {
 		return
 	}
-	wasDestinationMode := m.destinationMode
 	wasSelectionMade := m.selectionMade
 	selected, hadSelection := m.Selected()
-	selectedDestination := hadSelection && selected.Kind() == ResultKindCreateSessionDestination
 	m.results, m.createDestinations = splitResults(results)
 	m.argumentResults = requiredArgumentResults(m.results)
 	m.refresh()
 	if !hadSelection {
-		if m.destinationMode || wasDestinationMode && !wasSelectionMade {
+		// A query without any match had nothing selected: its first match is.
+		if m.destinationMode || !wasSelectionMade {
 			m.selectionMade = false
 		}
 		return
@@ -88,11 +90,9 @@ func (m *Model) ReplaceResults(results []Result) {
 			return
 		}
 	}
-	if selectedDestination || m.destinationMode {
-		m.selectionMade = false
-		m.selected, m.scroll = 0, 0
-		m.clamp()
-	}
+	m.selectionMade = false
+	m.selected, m.scroll = 0, 0
+	m.clamp()
 }
 
 func DefaultRenderStyles() RenderStyles {
@@ -166,6 +166,9 @@ func (m *Model) Down() {
 		m.clamp()
 	}
 }
+
+// ChoosingDestination reports whether the rows are CNS creation destinations.
+func (m *Model) ChoosingDestination() bool { return m != nil && m.destinationMode }
 
 // Selected returns the typed immutable target, not an executable command.
 func (m *Model) Selected() (Result, bool) {
@@ -413,12 +416,16 @@ func (m *Model) Render(inner domain.Size, opts RenderOptions) renderer.Frame {
 			style = selection
 		}
 		ui.FillRect(frame, domain.Rect{Y: y + start, Width: frame.Width, Height: 1}, renderer.Cell{Rune: ' ', Style: style})
+		// Without a selection the first row carries the feedback.
+		feedback := ""
+		if rowSelected || !m.selectionMade && idx == 0 {
+			feedback = opts.Feedback
+		}
 		if cmd, ok := match.Result.Command(); ok {
-			m.renderCommand(frame, y+start, style, selection, desc, selectionDesc, codeWidth, cmd, match.Positions, activeCmd, activeOK, opts.Guidance, opts.Preview, opts.Feedback, rowSelected)
+			m.renderCommand(frame, y+start, style, selection, desc, selectionDesc, codeWidth, cmd, match.Positions, activeCmd, activeOK, opts.Guidance, opts.Preview, feedback, rowSelected)
 			continue
 		}
-		showFeedback := rowSelected || !m.selectionMade && idx == 0
-		m.renderSession(frame, y+start, style, selection, match, opts.Feedback, showFeedback)
+		m.renderSession(frame, y+start, style, selection, match, feedback)
 	}
 	return frame
 }
@@ -443,7 +450,7 @@ func (m *Model) renderCommand(frame renderer.Frame, y int, style, selection, des
 		x++
 	}
 	description := cmd.Desc
-	if feedback != "" && selected {
+	if feedback != "" {
 		description = feedback
 	} else if preview != "" && selected {
 		description = preview
@@ -457,7 +464,7 @@ func (m *Model) renderCommand(frame renderer.Frame, y int, style, selection, des
 	ui.DrawText(frame, x, y, frame.Width, description, descriptionStyle)
 }
 
-func (m *Model) renderSession(frame renderer.Frame, y int, style, selection renderer.Style, match Match, feedback string, selected bool) {
+func (m *Model) renderSession(frame renderer.Frame, y int, style, selection renderer.Style, match Match, feedback string) {
 	x, nextHighlight := 0, 0
 	for _, r := range match.Result.DisplayText() {
 		cellStyle := style
@@ -471,7 +478,7 @@ func (m *Model) renderSession(frame renderer.Frame, y int, style, selection rend
 		}
 		x++
 	}
-	if feedback == "" || !selected {
+	if feedback == "" {
 		return
 	}
 	if x < frame.Width {

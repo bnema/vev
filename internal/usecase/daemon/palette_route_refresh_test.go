@@ -19,17 +19,18 @@ func TestPaletteRouteSnapshotRefresh(t *testing.T) {
 	}
 	first, second := remote(8, "logs-a"), remote(9, "logs-b")
 	const rowA, rowB = "Switch to session logs-a@edge", "Switch to session logs-b@edge"
+	third := remote(10, "logs-c")
 	tests := []struct {
 		name         string
 		closed       bool
 		before       []protocol.RecentRouteEntry
 		after        []protocol.RecentRouteEntry
 		wantRows     []string
-		wantSelected string
+		wantSelected string // empty: the refresh must leave no selection
 		wantKey      uint64
 	}{
 		{
-			name:     "a new matching remote session appears and the query is kept",
+			name:     "the first match of a query that had none is selected",
 			after:    []protocol.RecentRouteEntry{second},
 			wantRows: []string{rowB}, wantSelected: rowB, wantKey: 9,
 		},
@@ -40,10 +41,10 @@ func TestPaletteRouteSnapshotRefresh(t *testing.T) {
 			wantRows: []string{rowA, rowB}, wantSelected: rowB, wantKey: 9,
 		},
 		{
-			name:     "a removed selected session leaves a current row selected",
+			name:     "a removed selected session leaves nothing selected",
 			before:   []protocol.RecentRouteEntry{first, second},
 			after:    []protocol.RecentRouteEntry{second},
-			wantRows: []string{rowB}, wantSelected: rowB, wantKey: 9,
+			wantRows: []string{rowB}, wantKey: 9,
 		},
 		{
 			name:   "no open palette stays closed",
@@ -91,13 +92,34 @@ func TestPaletteRouteSnapshotRefresh(t *testing.T) {
 				ac.overlays.paletteMu.Unlock()
 				require.Equal(t, "logs", query)
 				require.Equal(t, tt.wantRows, rows)
-				require.True(t, ok)
-				require.Equal(t, tt.wantSelected, selected.DisplayText())
+				require.Equal(t, tt.wantSelected != "", ok)
 
-				d.handlePaletteInput(ac, []byte("\r"), effect)
+				generation, enter := uint64(2), "\r"
+				if ok {
+					require.Equal(t, tt.wantSelected, selected.DisplayText())
+				} else {
+					d.handlePaletteInput(ac, []byte("\r"), effect)
+					synctest.Wait()
+					for len(sends) > 0 {
+						require.NotEqual(t, "RouteNavigationAction", envelopeMessageName(t, (<-sends).Payload))
+					}
+					ac.overlays.paletteMu.Lock()
+					require.Equal(t, "Choose a session", ac.overlays.paletteFeedback)
+					ac.overlays.paletteMu.Unlock()
+
+					generation, enter = 3, "\x1b[B\r"
+					again := append(append([]protocol.RecentRouteEntry(nil), tt.after...), third)
+					require.False(t, d.handleAttachmentClientFrame(effect.capability(), mustClientEnvelope(snapshot(generation, again))))
+					ac.overlays.paletteMu.Lock()
+					_, ok = ac.overlays.palette.Selected()
+					ac.overlays.paletteMu.Unlock()
+					require.False(t, ok, "a later refresh must not select a row again")
+				}
+
+				d.handlePaletteInput(ac, []byte(enter), effect)
 
 				action := decodeServerMessage(t, requireFrame(t, sends, "RouteNavigationAction")).(protocol.RouteNavigationAction)
-				require.Equal(t, protocol.RouteNavigationAction{SnapshotGeneration: 2, Key: tt.wantKey, Generation: 1}, action)
+				require.Equal(t, protocol.RouteNavigationAction{SnapshotGeneration: generation, Key: tt.wantKey, Generation: 1}, action)
 			})
 		})
 	}

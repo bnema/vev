@@ -60,11 +60,11 @@ type overlayRuntime struct {
 	// pickerInteraction.
 	pickerNavigationOffers uint64
 
-	paletteMu            sync.Mutex
-	palette              *palette.Model
-	paletteRouteSnapshot protocol.RecentRouteSnapshot
-	// paletteHistory is the filtered history captured with it: the one list
-	// the palette's hints, ranked bar, and jump use. It is never mutated.
+	paletteMu sync.Mutex
+	palette   *palette.Model
+	// paletteHistory is the filtered route history captured when the palette
+	// opened: the one list its hints, ranked bar, and jump use. It is never
+	// mutated.
 	paletteHistory    protocol.RecentRouteSnapshot
 	paletteGeneration uint64
 	paletteHints      palette.ContextualHints

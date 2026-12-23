@@ -33,9 +33,10 @@ func paletteModalFor(cfg domain.PaletteConfig) ui.Modal {
 }
 
 func (d *Daemon) enterPalette(sess *session, ac *attachedClient) uint64 {
-	// Capture the client-owned route snapshot before taking paletteMu. The
-	// snapshot is immutable for this palette interaction and the daemon never
-	// consults its own session history for recent-route commands.
+	// Capture the client-owned route snapshot before taking paletteMu. Its
+	// history stays fixed for this palette interaction, while the rows follow
+	// later snapshots (refreshPalette). The daemon never consults its own
+	// session history for recent-route commands.
 	routeSnapshot := ac.routeSnapshotCopy()
 	history := historyRouteSnapshot(routeSnapshot, d.currentRuntimeConfig().agents.Activity)
 	commands := d.paletteCommands()
@@ -44,7 +45,6 @@ func (d *Daemon) enterPalette(sess *session, ac *attachedClient) uint64 {
 	ac.overlays.paletteMu.Lock()
 	ac.overlays.paletteGeneration++
 	ac.overlays.palette = model
-	ac.overlays.paletteRouteSnapshot = routeSnapshot
 	ac.overlays.paletteHistory = history
 	ac.overlays.paletteHints = palette.ContextualHints{}
 	ac.overlays.palettePreview = ""
@@ -496,7 +496,10 @@ func decidePaletteInput(ac *attachedClient, data []byte) paletteDecision {
 	if changed {
 		ac.overlays.paletteFeedback = ""
 		if chooseDestination {
-			ac.overlays.paletteFeedback = "Choose a destination"
+			ac.overlays.paletteFeedback = "Choose a session"
+			if ac.overlays.palette.ChoosingDestination() {
+				ac.overlays.paletteFeedback = "Choose a destination"
+			}
 		}
 		ac.overlays.palettePreview = ""
 		active, ok := ac.overlays.palette.ArgumentCommand()
@@ -769,7 +772,6 @@ func paletteArgs(query string, cmd command.Command) []string {
 func (ac *attachedClient) clearPaletteLocked() {
 	ac.overlays.paletteGeneration++
 	ac.overlays.palette = nil
-	ac.overlays.paletteRouteSnapshot = protocol.RecentRouteSnapshot{}
 	ac.overlays.paletteHistory = protocol.RecentRouteSnapshot{}
 	ac.overlays.paletteHints = palette.ContextualHints{}
 	ac.overlays.palettePreview = ""

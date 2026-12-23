@@ -1,10 +1,12 @@
 package palette
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/command"
 )
@@ -24,6 +26,7 @@ func TestReplaceResultsMatchesRoutesAcrossSnapshots(t *testing.T) {
 		query         string
 		downs         int
 		before, after []Result
+		again         []Result
 		want          string
 		wantSelection bool
 	}{
@@ -38,7 +41,18 @@ func TestReplaceResultsMatchesRoutesAcrossSnapshots(t *testing.T) {
 			name:   "another route generation is another target",
 			before: []Result{recent(1, 1, 1, "a")},
 			after:  []Result{recent(2, 3, 1, "new"), recent(2, 1, 2, "a")},
-			want:   "Switch to session new", wantSelection: true,
+		},
+		{
+			name:   "a removed session with no other row stays unselected when rows return",
+			before: []Result{recent(1, 1, 1, "a")},
+			after:  nil,
+			again:  []Result{recent(3, 2, 1, "b")},
+		},
+		{
+			name:   "a command replaced by the first matching session leaves nothing selected",
+			query:  "s logs",
+			before: []Result{newSession},
+			after:  []Result{newSession, recent(2, 1, 1, "logs-a")},
 		},
 		{
 			name:   "create destination keeps the selection",
@@ -67,6 +81,9 @@ func TestReplaceResultsMatchesRoutesAcrossSnapshots(t *testing.T) {
 			}
 
 			model.ReplaceResults(tt.after)
+			if tt.again != nil {
+				model.ReplaceResults(tt.again)
+			}
 
 			selected, ok := model.Selected()
 			require.Equal(t, tt.wantSelection, ok)
@@ -76,4 +93,22 @@ func TestReplaceResultsMatchesRoutesAcrossSnapshots(t *testing.T) {
 			require.Equal(t, tt.query, model.Query())
 		})
 	}
+}
+
+// TestRenderShowsFeedbackOnAnUnselectedFirstCommand pins that a refused Enter
+// stays visible when the cleared list starts with a command.
+func TestRenderShowsFeedbackOnAnUnselectedFirstCommand(t *testing.T) {
+	gone := NewRecentRouteResult("a", "a", protocol.RouteNavigationAction{SnapshotGeneration: 1, Key: 1, Generation: 1})
+	first := NewCommandResult(command.Command{Code: "CNS", Slug: "new-session"})
+	model := New([]Result{first, gone})
+	model.Down()
+	model.ReplaceResults([]Result{first})
+
+	frame := model.Render(domain.Size{Cols: 40, Rows: 3}, RenderOptions{Feedback: "Choose a session"})
+
+	var row strings.Builder
+	for x := range frame.Width {
+		row.WriteRune(frame.At(x, 1).Rune)
+	}
+	require.Contains(t, row.String(), "Choose a session")
 }
