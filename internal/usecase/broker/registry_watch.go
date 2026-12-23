@@ -90,6 +90,10 @@ func (r *Registry) startWatchesLocked(ctx context.Context, now time.Time, result
 		token := r.attempts
 		watchCtx, cancel := context.WithCancel(ctx)
 		r.watches[key] = &daemonWatch{token: token, cancel: cancel, silentAt: now.Add(max(r.probeTimeout, watchSilenceLimit))}
+		interval := remoteWatchInterval
+		if key.local {
+			interval = localWatchInterval
+		}
 		r.watching.Add(1)
 		go func() {
 			defer r.watching.Done()
@@ -101,14 +105,40 @@ func (r *Registry) startWatchesLocked(ctx context.Context, now time.Time, result
 				case <-watchCtx.Done():
 				}
 			}
+			// next is when the following update may be delivered. A watcher
+			// publishes sequentially.
+			var next time.Time
 			err := run(watchCtx, func(observation ports.BrokerDaemonObservation) {
+				if !r.waitUntil(watchCtx, next) {
+					return
+				}
 				send(probeResult{snapshot: observation})
+				next = r.clock.Now().Add(interval)
 			})
 			if err == nil {
 				err = errors.New("broker: catalogue watch ended")
 			}
 			send(probeResult{err: err})
 		}()
+	}
+}
+
+// waitUntil blocks until at on the registry clock and reports false when ctx
+// ends first. A watch update waits here for the minimum interval the daemon was
+// asked to keep, so a peer that ignores it is held back by its own unread
+// stream. Callers must not hold r.mu.
+func (r *Registry) waitUntil(ctx context.Context, at time.Time) bool {
+	delay := at.Sub(r.clock.Now())
+	if delay <= 0 {
+		return true
+	}
+	timer := r.clock.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C():
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 

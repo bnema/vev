@@ -164,9 +164,9 @@ func TestWatchEndFallsBackToProbeAtCadence(t *testing.T) {
 	}{
 		{name: "stream error", after: 2 * time.Second, end: func(c watchCall) { c.end <- errors.New("closed") }},
 		{name: "stream ends cleanly", after: 2 * time.Second, end: func(c watchCall) { c.end <- nil }},
-		{name: "invalid update", after: 2 * time.Second, end: func(c watchCall) { c.publish(invalid) }},
+		{name: "invalid update", after: 2 * time.Second, end: func(c watchCall) { go c.publish(invalid) }},
 		{name: "unreachable update", after: 2 * time.Second, end: func(c watchCall) {
-			c.publish(ports.BrokerDaemonObservation{Availability: domain.RemoteAvailabilityNoDaemon})
+			go c.publish(ports.BrokerDaemonObservation{Availability: domain.RemoteAvailabilityNoDaemon})
 		}},
 		{name: "silence", after: watchSilenceLimit, end: func(watchCall) {}},
 	}

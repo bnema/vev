@@ -42,9 +42,11 @@ type watchedDaemon struct {
 var watchedDaemonKinds = []struct {
 	name string
 	new  func(*testing.T, ports.BrokerDaemonObservation) watchedDaemon
+	// interval is the minimum update spacing asked of the daemon.
+	interval time.Duration
 }{
-	{name: "local", new: newWatchedLocal},
-	{name: "remote", new: newWatchedRemote},
+	{name: "local", new: newWatchedLocal, interval: localWatchInterval},
+	{name: "remote", new: newWatchedRemote, interval: remoteWatchInterval},
 }
 
 func newWatchedRemote(t *testing.T, first ports.BrokerDaemonObservation) watchedDaemon {
@@ -80,7 +82,6 @@ func newWatchedLocal(t *testing.T, first ports.BrokerDaemonObservation) watchedD
 			return runWatch(watches, ctx, publish)
 		})
 	registry.local.Watcher = watcher
-	registry.SetDemand(true)
 	startRegistry(t, registry)
 	receiveLocalCall(t, local).result <- localProbeAnswer{snapshot: first}
 	synctest.Wait()
@@ -194,5 +195,60 @@ func TestContradictingProbeRetiresWatch(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func TestWatchUpdatesAreSpaced(t *testing.T) {
+	for _, kind := range watchedDaemonKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := kind.new(t, watched(domain.AgentActivityNone, false))
+				publish := func(agent domain.AgentActivity) chan struct{} {
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						d.watch.publish(watched(agent, false))
+					}()
+					synctest.Wait()
+					return done
+				}
+				agent := func() domain.AgentActivity { return d.observed().Sessions[0].Tabs[0].Agent }
+				synctest.Wait()
+				timers := d.clock.activeTimers()
+
+				// An update inside the interval holds the reader back.
+				done := publish(domain.AgentActivityWorking)
+				d.clock.Advance(kind.interval - time.Nanosecond)
+				require.False(t, isClosed(done))
+				require.Equal(t, domain.AgentActivityNone, agent())
+				d.clock.Advance(time.Nanosecond)
+				require.True(t, isClosed(done))
+				require.Equal(t, domain.AgentActivityWorking, agent())
+				require.Equal(t, timers, d.clock.activeTimers())
+
+				// After a quiet period it is immediate.
+				d.clock.Advance(kind.interval)
+				require.True(t, isClosed(publish(domain.AgentActivityBlocked)))
+				require.Equal(t, domain.AgentActivityBlocked, agent())
+
+				// Retiring the watch releases a waiting update, which is dropped.
+				done = publish(domain.AgentActivityDone)
+				require.False(t, isClosed(done))
+				d.registry.SetDemand(false)
+				synctest.Wait()
+				require.True(t, isClosed(done))
+				require.Equal(t, domain.AgentActivityBlocked, agent())
+				require.Equal(t, timers, d.clock.activeTimers())
+			})
+		})
+	}
+}
+
+func isClosed(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
 	}
 }
