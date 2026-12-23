@@ -57,7 +57,7 @@ its logical attachment; the broker keeps the physical SSH/QUIC transport warm
 [configuration](../../docs/configuration.md#warm-remote-transports)), and the
 return attaches afresh over it. The scenario asserts deterministic no-redial
 evidence rather than timing: the client container's broker log
-(`~/.local/state/vev/broker/log/vev-daemon.log`) must carry zero
+(`~/.local/state/vev/broker/log/vev-broker.log`) must exist and carry zero
 `broker_remote_dial` events from the first remote commit to the end of the
 journey, so a second bootstrap by the attach or by an observation probe fails
 the scenario. The remote daemon's `client attached` count is recorded in the

@@ -39,7 +39,7 @@ CLIENT_LOG = "vev-client.log"
 DAEMON_LOG = "vev-daemon.log"
 STDIO_LOG = "vev-stdio.log"
 # The broker logs one broker_remote_dial per remote physical bootstrap.
-BROKER_LOG = "broker/log/vev-daemon.log"
+BROKER_LOG = "broker/log/vev-broker.log"
 REMOTE_HOST = "remote"
 INVENTORY_TIMEOUT_S = 45
 INPUT_BUSY_RETRY_S = 3
@@ -231,14 +231,13 @@ def log_size(container, filename):
 
 
 def log_since(container, filename, offset):
-    """Raw log bytes appended after offset; empty when the file is absent."""
-    script = (f'f="{STATE_LOG_DIR}/{filename}"; '
-              f'if [ -f "$f" ]; then tail -c +{offset + 1} "$f"; fi')
+    """Log text appended after offset, or None when the log cannot be read."""
+    script = f'tail -c +{offset + 1} "{STATE_LOG_DIR}/{filename}"'
     try:
         result = docker_capture(["exec", container, "sh", "-c", script])
     except subprocess.TimeoutExpired:
-        return ""
-    return result.stdout if result.returncode == 0 else ""
+        return None
+    return result.stdout if result.returncode == 0 else None
 
 
 def json_events(text):
@@ -478,16 +477,19 @@ def scenario_warm_reuse(client_container, remote_container, env):
     finally:
         driver.close()
         if broker_offset is not None:
-            broker_events = json_events(log_since(client_container, BROKER_LOG, broker_offset))
-            remote_events = json_events(log_since(remote_container, DAEMON_LOG, remote_offset))
+            broker_log = log_since(client_container, BROKER_LOG, broker_offset)
+            remote_events = json_events(log_since(remote_container, DAEMON_LOG, remote_offset) or "")
             evidence["log_counts"] = {
-                "broker_remote_dials_after_first_attach": count_events(
-                    broker_events, "broker_remote_dial"),
+                # None: an unreadable broker log proves nothing about redials.
+                "broker_remote_dials_after_first_attach": None if broker_log is None else count_events(
+                    json_events(broker_log), "broker_remote_dial"),
                 "remote_client_attached": count_events(
                     remote_events, "client attached", session=remote_name),
             }
         write_artifact(f"warm-reuse-{mode}.json", evidence)
     counts = evidence["log_counts"]
+    check(counts["broker_remote_dials_after_first_attach"] is not None,
+          f"cannot read the broker log {BROKER_LOG}, so redials are unknown", counts)
     check(counts["broker_remote_dials_after_first_attach"] == 0,
           "broker re-bootstrapped the remote instead of reusing the warm transport", counts)
     print(f"PASS warm-reuse mode={mode} local={local_name} remote={remote_name} "
