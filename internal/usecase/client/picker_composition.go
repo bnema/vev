@@ -47,6 +47,7 @@ var (
 	_ pickerRenameHost   = (*Picker)(nil)
 	_ pickerContentHost  = (*Picker)(nil)
 	_ pickerKillResolver = (*Picker)(nil)
+	_ pickerAnimator     = (*Picker)(nil)
 )
 
 // PickerPresentation reports whether composition-owned picker bytes may be
@@ -200,6 +201,28 @@ func (p *Picker) noticeDeadline() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return p.controller.noticeDeadline()
+}
+
+// spinnerVisible reports that the frame drawn last holds an animating cell.
+func (p *Picker) spinnerVisible() bool {
+	if p == nil || p.controller == nil {
+		return false
+	}
+	p.controller.mu.Lock()
+	defer p.controller.mu.Unlock()
+	return p.controller.renderer.animating
+}
+
+// advanceSpinner moves to the next spinner frame; the next Render writes only
+// what that changed.
+func (p *Picker) advanceSpinner() {
+	if p == nil || p.controller == nil {
+		return
+	}
+	p.controller.mu.Lock()
+	defer p.controller.mu.Unlock()
+	p.controller.renderer.spinnerFrame++
+	p.controller.renderer.tick = true
 }
 
 // invalidatePresentation forces the next frame to redraw the whole box.

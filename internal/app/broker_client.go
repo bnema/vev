@@ -226,7 +226,7 @@ func (p *brokerClientPresentation) Spinner() <-chan time.Time {
 		return nil
 	}
 	if p.spinner == nil {
-		delay := 120 * time.Millisecond
+		delay := client.SpinnerInterval
 		if !p.connectingSince.IsZero() {
 			// While the notice is held back, the next tick lands exactly when
 			// it becomes due.
@@ -243,7 +243,7 @@ func (p *brokerClientPresentation) AdvanceSpinner(state client.State) {
 	p.mu.Lock()
 	p.frame++
 	if p.spinner != nil {
-		p.spinner.Reset(120 * time.Millisecond)
+		p.spinner.Reset(client.SpinnerInterval)
 	}
 	p.mu.Unlock()
 	p.Render(state)

@@ -191,6 +191,8 @@ type Model struct {
 	glyphs       ui.GlyphSet
 	hideAgents   bool
 	spinnerFrame uint64
+	// spinnerDrawn reports that the last Render drew an animating cell.
+	spinnerDrawn bool
 	// folded names the section headers the user collapsed. It is local
 	// presentation state, kept across publications by section label.
 	folded map[string]bool
@@ -275,6 +277,16 @@ func (m *Model) SetSpinnerFrame(frame uint64) {
 	if m != nil {
 		m.spinnerFrame = frame
 	}
+}
+
+// SpinnerDrawn reports whether the last Render drew a Working cell that
+// changes with the spinner frame: a row inside the drawn window, not clipped,
+// with a spinner of at least two frames. A presenter animates only then.
+func (m *Model) SpinnerDrawn() bool { return m != nil && m.spinnerDrawn }
+
+// spins reports whether line's status cell changes with the spinner frame.
+func (m *Model) spins(line protocol.PickerLine) bool {
+	return !line.Attention && !m.hideAgents && line.Agent == domain.AgentActivityWorking && len(m.glyphs.OrNerd().Spinner) > 1
 }
 
 // statusMarker is the glyph of one row's status cell, by the bars' priority:

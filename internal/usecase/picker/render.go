@@ -29,6 +29,9 @@ func (m *Model) Render(inner domain.Size, preview Preview, styles ...RenderStyle
 		styleSet = styles[0]
 	}
 	ui.FillRect(frame, domain.Rect{Width: frame.Width, Height: frame.Height}, renderer.Cell{Rune: ' ', Style: styleSet.Background})
+	if m != nil {
+		m.spinnerDrawn = false
+	}
 	m.renderHeader(frame, geometry.Header, styleSet)
 	m.renderQuery(frame, geometry.Query, styleSet)
 	if m.Tab() == TabContent {
@@ -379,6 +382,8 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			markerStyle.ForegroundRGB = styles.AgentDone.ForegroundRGB
 		}
 		if r.rendersAsHeader() {
+			// The glyph follows one blank: both must fit to be drawn.
+			m.spinnerDrawn = m.spinnerDrawn || m.spins(r.line) && x+1 < contentClipX
 			if marked && x < contentClipX {
 				// A session header shows the highest state of its tabs.
 				x = ui.DrawText(frame, x, rect.Y+y, contentClipX, marker, markerStyle)
@@ -395,6 +400,7 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			continue
 		}
 
+		m.spinnerDrawn = m.spinnerDrawn || m.spins(r.line) && x+1 < clipX
 		if marked {
 			x = ui.DrawText(frame, x, rect.Y+y, clipX, marker, markerStyle)
 		}
