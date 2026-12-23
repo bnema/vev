@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"bnema.dev/libnefer/mux/unixsock"
 	"bnema.dev/vev/internal/protocol/wire"
 )
 
@@ -170,9 +171,9 @@ func TestListenMuxSameUserRoundTrip(t *testing.T) {
 func TestListenMuxRejectsUnverifiedAccept(t *testing.T) {
 	path := muxTestPath(t)
 	reject := func(*net.UnixConn) error { return ErrMuxPeerRejected }
-	listener, err := listenMux(path, reject)
+	listener, err := ListenMuxWithPeerVerifier(path, reject)
 	if err != nil {
-		t.Fatalf("listenMux: %v", err)
+		t.Fatalf("ListenMuxWithPeerVerifier: %v", err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 
@@ -200,9 +201,9 @@ func TestListenMuxRejectsUnverifiedAccept(t *testing.T) {
 func TestDialMuxRejectsUnverifiedPeer(t *testing.T) {
 	path := muxTestPath(t)
 	permissive := func(*net.UnixConn) error { return nil }
-	listener, err := listenMux(path, permissive)
+	listener, err := ListenMuxWithPeerVerifier(path, permissive)
 	if err != nil {
-		t.Fatalf("listenMux: %v", err)
+		t.Fatalf("ListenMuxWithPeerVerifier: %v", err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 
@@ -217,13 +218,13 @@ func TestDialMuxRejectsUnverifiedPeer(t *testing.T) {
 	}()
 
 	reject := func(*net.UnixConn) error { return ErrMuxPeerRejected }
-	transport, err := dialMux(context.Background(), path, reject)
+	transport, err := DialMuxContextWithPeerVerifier(context.Background(), path, reject)
 	if transport != nil {
 		_ = transport.Close()
-		t.Fatal("dialMux returned a transport for an unverified peer")
+		t.Fatal("DialMuxContextWithPeerVerifier returned a transport for an unverified peer")
 	}
 	if !errors.Is(err, ErrMuxPeerRejected) {
-		t.Fatalf("dialMux error = %v, want ErrMuxPeerRejected", err)
+		t.Fatalf("DialMuxContextWithPeerVerifier error = %v, want ErrMuxPeerRejected", err)
 	}
 
 	select {
@@ -414,7 +415,7 @@ func TestMuxPathValidation(t *testing.T) {
 		{name: "relative", path: "mux.sock"},
 		{name: "unclean", path: "/tmp/a/../mux.sock"},
 		{name: "root", path: "/"},
-		{name: "too long", path: "/" + string(make([]byte, muxSocketPathMax))},
+		{name: "too long", path: "/" + string(make([]byte, unixsock.MaxPathLen))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

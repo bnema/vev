@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"bnema.dev/libnefer/mux/unixsock"
 	"bnema.dev/vev/internal/protocol/wire"
 )
 
@@ -158,6 +159,78 @@ func TestListenLiveDaemonRejected(t *testing.T) {
 	}
 }
 
+// TestLiveEndpointReportsDaemonRunning pins the sentinel and the user-visible
+// text both listeners report for a live owner.
+// real I/O: binds and dials real unix sockets in temp directories.
+func TestLiveEndpointReportsDaemonRunning(t *testing.T) {
+	const running = "ipc: a daemon is already listening on this socket"
+	tests := []struct {
+		name   string
+		listen func(dir string) (interface{ Close() error }, error)
+		prefix func(dir string) string
+	}{
+		{
+			name:   "Listen",
+			listen: func(dir string) (interface{ Close() error }, error) { return Listen(dir) },
+			prefix: func(dir string) string { return "ipc: listen on " + filepath.Join(dir, "daemon.sock") },
+		},
+		{
+			name: "ListenMux",
+			listen: func(dir string) (interface{ Close() error }, error) {
+				return ListenMux(filepath.Join(dir, "mux.sock"))
+			},
+			prefix: func(dir string) string { return "ipc: listen on mux socket " + filepath.Join(dir, "mux.sock") },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := shortSocketDir(t, "vev")
+			first, err := tt.listen(dir)
+			if err != nil {
+				t.Fatalf("first listen: %v", err)
+			}
+			defer func() { _ = first.Close() }()
+
+			_, err = tt.listen(dir)
+			if !errors.Is(err, ErrDaemonRunning) {
+				t.Fatalf("second listen error = %v, want ErrDaemonRunning", err)
+			}
+			if want := tt.prefix(dir) + ": " + running; err.Error() != want {
+				t.Fatalf("second listen error = %q, want %q", err, want)
+			}
+		})
+	}
+}
+
+// TestListenForeignPathIsNotAMuxError proves the public endpoint keeps its own
+// refusal of a non-socket path and leaves the file alone.
+// real I/O: reads and writes real files in temp directories.
+func TestListenForeignPathIsNotAMuxError(t *testing.T) {
+	dir := shortSocketDir(t, "vev")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatalf("mkdir socket dir: %v", err)
+	}
+	path := filepath.Join(dir, "daemon.sock")
+	if err := os.WriteFile(path, []byte("caller data"), 0o600); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	ln, err := Listen(dir)
+	if err == nil {
+		_ = ln.Close()
+		t.Fatal("Listen() error = nil, want foreign path refusal")
+	}
+	if errors.Is(err, ErrMuxForeignPath) {
+		t.Fatalf("Listen() error = %v, must not match ErrMuxForeignPath", err)
+	}
+	if want := "ipc: listen on " + path + ": ipc: " + path + " exists and is not a socket"; err.Error() != want {
+		t.Fatalf("Listen() error = %q, want %q", err, want)
+	}
+	if got, readErr := os.ReadFile(path); readErr != nil || string(got) != "caller data" {
+		t.Fatalf("foreign file changed: %q, %v", got, readErr)
+	}
+}
+
 func TestSocketDirUsesXDGRuntimeDir(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/tmp/example-xdg")
 
@@ -200,7 +273,7 @@ func TestSocketDirLongXDGRoot(t *testing.T) {
 				t.Fatal("portable path should not move")
 			}
 			for _, suffix := range []string{"broker/broker.sock", "daemonmux.sock", "daemon.sock"} {
-				if err := validateMuxSocketPath(filepath.Join(dir, suffix)); err != nil {
+				if err := unixsock.ValidatePath(filepath.Join(dir, suffix)); err != nil {
 					t.Fatal(err)
 				}
 			}

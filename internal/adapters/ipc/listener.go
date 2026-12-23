@@ -7,9 +7,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"bnema.dev/libnefer/mux/safedir"
+	"bnema.dev/libnefer/mux/unixsock"
 	"bnema.dev/vev/internal/protocol/wire"
 )
 
@@ -20,12 +20,6 @@ const socketFileName = "daemon.sock"
 // ErrDaemonRunning is returned by Listen when the socket path is already
 // bound by a live daemon (a dial-probe against it succeeded).
 var ErrDaemonRunning = errors.New("ipc: a daemon is already listening on this socket")
-
-// staleRecoveryAttempts bounds the bind/probe/remove/rebind loop that recovers
-// from a socket file whose owner died without unlinking it. A racing owner can
-// rebind between our liveness probe and our removal, in which case we leave its
-// socket alone and retry; the bound keeps a pathological race from spinning.
-const staleRecoveryAttempts = 3
 
 // unixListener implements wire.Listener over an AF_UNIX SOCK_STREAM
 // listener.
@@ -51,8 +45,15 @@ func Listen(dir string, opts ...Option) (wire.Listener, error) {
 
 	sockPath := filepath.Join(dir, socketFileName)
 
-	ln, err := listenUnixStaleSafe(sockPath)
+	ln, err := unixsock.Bind(sockPath)
 	if err != nil {
+		switch {
+		case errors.Is(err, unixsock.ErrInUse):
+			err = ErrDaemonRunning
+		case errors.Is(err, unixsock.ErrForeignPath):
+			// The public endpoint never classified this as ErrMuxForeignPath.
+			err = fmt.Errorf("ipc: %s exists and is not a socket", sockPath)
+		}
 		return nil, fmt.Errorf("ipc: listen on %s: %w", sockPath, err)
 	}
 
@@ -62,120 +63,6 @@ func Listen(dir string, opts ...Option) (wire.Listener, error) {
 	}
 
 	return &unixListener{ln: ln, addr: sockPath, opts: opts}, nil
-}
-
-// listenUnixStaleSafe binds sockPath, recovering race-safely from a stale
-// socket file left behind by an owner that died without unlinking it. A socket
-// still served by a live peer is reported as ErrDaemonRunning. A path that
-// exists and is not a socket is refused without being removed, so a caller's
-// foreign file is never unlinked.
-//
-// The recovery is race-safe: the socket file's inode is observed before the
-// liveness probe and compared with the inode at removal time, so a socket a
-// racing owner rebound in that window is never unlinked. When the inode
-// changed, the bind is retried (and typically reports the racing owner live)
-// instead of removing it.
-func listenUnixStaleSafe(sockPath string) (*net.UnixListener, error) {
-	// A socket file exists before its owner calls listen(2), and a dial in
-	// that gap is refused exactly like a dial to a dead socket. Serialize
-	// bind and stale recovery on a sibling lock so no contender can mistake
-	// another's half-bound socket for a stale one and unlink it.
-	unlock, err := lockSocketPath(sockPath)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	for attempt := 0; attempt < staleRecoveryAttempts; attempt++ {
-		ln, err := bindUnix(sockPath)
-		if err == nil {
-			return ln, nil
-		}
-		if !errors.Is(err, syscall.EADDRINUSE) {
-			return nil, err
-		}
-
-		before, statErr := os.Lstat(sockPath)
-		if statErr != nil {
-			if os.IsNotExist(statErr) {
-				continue // a racing owner removed it; retry the bind
-			}
-			return nil, fmt.Errorf("ipc: inspecting socket %s: %w", sockPath, statErr)
-		}
-		if before.Mode()&os.ModeSocket == 0 {
-			return nil, fmt.Errorf("ipc: %s exists and is not a socket", sockPath)
-		}
-
-		if probeErr := probeLiveDaemon(sockPath); probeErr != nil {
-			return nil, probeErr
-		}
-
-		current, statErr := os.Lstat(sockPath)
-		if statErr != nil {
-			if os.IsNotExist(statErr) {
-				continue // a racing owner removed it; retry the bind
-			}
-			return nil, fmt.Errorf("ipc: inspecting socket %s: %w", sockPath, statErr)
-		}
-		if !os.SameFile(before, current) {
-			// A racing owner rebound the path after the probe said the old
-			// socket was dead. Never unlink its live socket; retry the bind,
-			// which will observe the new owner.
-			continue
-		}
-
-		// The inode is still the stale one the probe found dead. Remove it and
-		// retry the bind. A racing owner that binds between this removal and the
-		// next bind simply wins; the next bind reports it live.
-		if rmErr := os.Remove(sockPath); rmErr != nil && !os.IsNotExist(rmErr) {
-			return nil, fmt.Errorf("ipc: removing stale socket %s: %w", sockPath, rmErr)
-		}
-	}
-
-	// Every attempt observed a live owner (or a racing owner kept winning).
-	return nil, ErrDaemonRunning
-}
-
-// lockSocketPath takes an exclusive flock on sockPath + ".lock" and returns
-// its release. The lock file is owner-only and never removed, so every
-// contender locks the same inode.
-func lockSocketPath(sockPath string) (func(), error) {
-	file, err := os.OpenFile(sockPath+".lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("ipc: opening socket lock for %s: %w", sockPath, err)
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("ipc: locking socket %s: %w", sockPath, err)
-	}
-	return func() {
-		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		_ = file.Close()
-	}, nil
-}
-
-// bindUnix binds and listens on sockPath.
-func bindUnix(sockPath string) (*net.UnixListener, error) {
-	addr, err := net.ResolveUnixAddr("unix", sockPath)
-	if err != nil {
-		return nil, err
-	}
-	return net.ListenUnix("unix", addr)
-}
-
-// probeLiveDaemon dial-probes sockPath to distinguish a stale socket file
-// from one actively served by a running daemon. It returns nil if the
-// socket looks stale (safe to unlink and retry), or ErrDaemonRunning if a
-// peer accepted the dial.
-func probeLiveDaemon(sockPath string) error {
-	conn, err := net.Dial("unix", sockPath)
-	if err != nil {
-		if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) {
-			return nil // stale: nobody home
-		}
-		return fmt.Errorf("ipc: probing socket %s: %w", sockPath, err)
-	}
-	_ = conn.Close()
-	return ErrDaemonRunning
 }
 
 // Accept waits for and returns the next connection, wrapped as a
@@ -215,7 +102,7 @@ func SocketDir() string {
 func SocketDirFor(xdg string, uid int) string {
 	if xdg != "" {
 		dir := filepath.Join(xdg, "vev")
-		if len(filepath.Join(dir, "broker", "broker.sock")) > muxSocketPathMax {
+		if len(filepath.Join(dir, "broker", "broker.sock")) > unixsock.MaxPathLen {
 			return fmt.Sprintf("/tmp/vev-%d-%x", uid, sha256.Sum256([]byte(dir)))
 		}
 		return dir

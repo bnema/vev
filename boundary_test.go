@@ -74,11 +74,12 @@ var externalDependencyOwners = map[string][]packageLayer{
 	"google.golang.org/protobuf/": {layerAdapter, layerApp, layerWire, layerTestSupport, layerScript},
 	"github.com/quic-go/quic-go":  {layerAdapter, layerApp},
 	// vev's shared terminal building blocks, confined like other technology imports.
-	"bnema.dev/libnefer/mux/frame":   {layerAdapter},
-	"bnema.dev/libnefer/mux/layout":  {layerDomain, layerUsecase, layerSnapshot},
-	"bnema.dev/libnefer/mux/pty":     {layerAdapter},
-	"bnema.dev/libnefer/mux/rawterm": {layerAdapter, layerApp, layerCommand},
-	"bnema.dev/libnefer/mux/safedir": {layerAdapter, layerApp, layerCommand, layerLogging, layerPkg},
+	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
+	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase, layerSnapshot},
+	"bnema.dev/libnefer/mux/pty":      {layerAdapter},
+	"bnema.dev/libnefer/mux/rawterm":  {layerAdapter, layerApp, layerCommand},
+	"bnema.dev/libnefer/mux/safedir":  {layerAdapter, layerApp, layerCommand, layerLogging, layerPkg},
+	"bnema.dev/libnefer/mux/unixsock": {layerAdapter},
 }
 
 func TestExternalDependencyBoundaries(t *testing.T) {
