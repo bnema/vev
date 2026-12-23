@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"github.com/stretchr/testify/require"

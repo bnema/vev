@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"bnema.dev/vev-vt/core"
-	htmlrenderer "bnema.dev/vev-vt/html"
-	"bnema.dev/vev-vt/html/browser"
+	"bnema.dev/libnefer/vt/core"
+	htmlrenderer "bnema.dev/libnefer/vt/html"
+	"bnema.dev/libnefer/vt/html/browser"
 	"bnema.dev/vev/internal/domain"
 	"github.com/coder/websocket"
 )

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"

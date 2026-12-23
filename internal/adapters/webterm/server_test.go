@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/vev-vt/html/browser"
+	"bnema.dev/libnefer/vt/html/browser"
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/require"
 )

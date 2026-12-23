@@ -1,7 +1,7 @@
 package prompt
 
 import (
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/usecase/ui"
 )

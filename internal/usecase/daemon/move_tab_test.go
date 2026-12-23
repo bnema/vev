@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	renderer "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"

@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/lifecycle"

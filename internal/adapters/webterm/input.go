@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"bnema.dev/vev-vt/html/browser"
+	"bnema.dev/libnefer/vt/html/browser"
 	"bnema.dev/vev/internal/domain"
 )
 

@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 
 	"bnema.dev/vev/internal/domain"
 )

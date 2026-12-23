@@ -22,7 +22,7 @@ import (
 	"errors"
 	"math"
 
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol/wire"
 )

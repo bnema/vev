@@ -4,7 +4,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/usecase/ui"
 	"github.com/stretchr/testify/require"

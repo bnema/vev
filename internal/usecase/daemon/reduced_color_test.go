@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/layout"
-	renderer "bnema.dev/vev-vt"
-	ansirenderer "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt"
+	ansirenderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"
@@ -177,7 +177,7 @@ func TestReducedColorChromeIsLegible(t *testing.T) {
 }
 
 // TestReducedColorLeavesPaneContentAlone guards that panes are never recolored
-// or faded: vev-vt quantizes them, vev chrome must not touch them.
+// or faded: libnefer/vt quantizes them, vev chrome must not touch them.
 func TestReducedColorLeavesPaneContentAlone(t *testing.T) {
 	for _, mode := range []terminalcap.ColorMode{terminalcap.ANSI16, terminalcap.Monochrome} {
 		color := terminalcap.ColorCapabilities{Mode: mode}

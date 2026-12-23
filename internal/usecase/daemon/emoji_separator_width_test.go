@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	renderer "bnema.dev/vev-vt/ansi"
+	vt "bnema.dev/libnefer/vt"
+	renderer "bnema.dev/libnefer/vt/ansi"
 	"github.com/rivo/uniseg"
 )
 
-// Use an independent width oracle: replay into vev-vt would repeat its width bug.
+// Use an independent width oracle: replay into libnefer/vt would repeat its width bug.
 func TestEmojiSeparatorWidth(t *testing.T) {
 	ansiCSI := regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 	for _, tc := range []struct {

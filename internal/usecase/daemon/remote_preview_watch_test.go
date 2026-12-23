@@ -10,8 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	renderer "bnema.dev/vev-vt"
-	vtcore "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt"
+	vtcore "bnema.dev/libnefer/vt/ansi"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 

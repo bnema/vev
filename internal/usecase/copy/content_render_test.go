@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"github.com/stretchr/testify/require"
 )
 

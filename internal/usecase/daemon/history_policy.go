@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 )
 

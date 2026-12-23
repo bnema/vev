@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	renderer "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/adapters/sessionwire"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"

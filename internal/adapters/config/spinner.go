@@ -3,7 +3,7 @@ package config
 import (
 	"strings"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 )
 

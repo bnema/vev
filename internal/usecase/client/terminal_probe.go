@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"bnema.dev/vev-vt/protocol/terminalquery"
+	"bnema.dev/libnefer/vt/protocol/terminalquery"
 
 	"bnema.dev/vev/internal/ports"
 )

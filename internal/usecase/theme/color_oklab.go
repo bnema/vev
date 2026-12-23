@@ -3,7 +3,7 @@ package theme
 import (
 	"math"
 
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 )
 
 // oklab is the perceptually uniform OKLab representation of an sRGB color.

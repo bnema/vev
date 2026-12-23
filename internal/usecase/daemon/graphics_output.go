@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 
 	"bnema.dev/libnefer/mux/layout"
-	renderer "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/graphics"
+	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 	scopy "bnema.dev/vev/internal/usecase/copy"

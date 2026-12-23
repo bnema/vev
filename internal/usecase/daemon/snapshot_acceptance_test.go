@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	vt "bnema.dev/vev-vt"
-	renderer "bnema.dev/vev-vt/ansi"
+	vt "bnema.dev/libnefer/vt"
+	renderer "bnema.dev/libnefer/vt/ansi"
 )
 
 func TestSnapshotChunkCacheIsScopedToNamedSession(t *testing.T) {

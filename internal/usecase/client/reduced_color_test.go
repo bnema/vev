@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	ansirenderer "bnema.dev/vev-vt/ansi"
+	ansirenderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/picker"

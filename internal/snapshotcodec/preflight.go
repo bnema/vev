@@ -5,7 +5,7 @@ import (
 	"math"
 
 	"bnema.dev/libnefer/mux/layout"
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 )
 
 func preflightSession(body []byte) error {

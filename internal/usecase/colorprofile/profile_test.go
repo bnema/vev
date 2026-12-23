@@ -3,7 +3,7 @@ package colorprofile
 import (
 	"testing"
 
-	ansi "bnema.dev/vev-vt/ansi"
+	ansi "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"github.com/stretchr/testify/require"
 )

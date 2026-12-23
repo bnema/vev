@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/layout"
-	vt "bnema.dev/vev-vt"
-	renderer "bnema.dev/vev-vt/ansi"
+	vt "bnema.dev/libnefer/vt"
+	renderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"

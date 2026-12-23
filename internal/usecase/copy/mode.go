@@ -9,9 +9,9 @@ import (
 	"sync"
 	"unicode"
 
-	vt "bnema.dev/vev-vt"
-	renderer "bnema.dev/vev-vt/ansi"
-	"bnema.dev/vev-vt/graphics"
+	vt "bnema.dev/libnefer/vt"
+	renderer "bnema.dev/libnefer/vt/ansi"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 const OSC52MaxPayloadBytes = 75_000

@@ -5,8 +5,8 @@ import (
 	"io"
 	"strings"
 
-	renderer "bnema.dev/vev-vt"
-	ansirenderer "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt"
+	ansirenderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/usecase/picker"
 	"bnema.dev/vev/internal/usecase/ui"

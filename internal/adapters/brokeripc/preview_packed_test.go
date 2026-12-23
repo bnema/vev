@@ -6,7 +6,7 @@ import (
 	"io"
 	"testing"
 
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/adapters/brokerwire"
 	"bnema.dev/vev/internal/adapters/protoconv"
 	"bnema.dev/vev/internal/adapters/sessionwire"

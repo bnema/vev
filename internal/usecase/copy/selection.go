@@ -1,6 +1,6 @@
 package copy
 
-import renderer "bnema.dev/vev-vt"
+import renderer "bnema.dev/libnefer/vt"
 
 // Granularity controls how a selection's endpoints become display-cell ranges.
 type Granularity uint8

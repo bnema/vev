@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/ansi"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/ansi"
 	"github.com/stretchr/testify/require"
 )
 

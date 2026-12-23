@@ -1,7 +1,7 @@
 package theme
 
 import (
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 )
 
 const neutralAccentBlend = 0.25

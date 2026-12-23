@@ -8,8 +8,8 @@ import (
 
 	"bnema.dev/vev/internal/domain"
 
-	vt "bnema.dev/vev-vt"
-	renderer "bnema.dev/vev-vt/ansi"
+	vt "bnema.dev/libnefer/vt"
+	renderer "bnema.dev/libnefer/vt/ansi"
 )
 
 // collectAll runs one GC pass the way the recovery coordinator does: every

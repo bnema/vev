@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/vev-vt/protocol/terminalquery"
+	"bnema.dev/libnefer/vt/protocol/terminalquery"
 	"github.com/stretchr/testify/require"
 
 	portsmocks "bnema.dev/vev/internal/ports/mocks"

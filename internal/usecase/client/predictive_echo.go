@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 )

@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	bnema.dev/libnefer/mux v0.1.0
-	bnema.dev/vev-vt v0.9.1
+	bnema.dev/libnefer/vt v0.10.0
 	github.com/bnema/kvconf v0.1.2
 	github.com/coder/websocket v1.8.15
 	github.com/quic-go/quic-go v0.66.0

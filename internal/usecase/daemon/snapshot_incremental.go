@@ -3,7 +3,7 @@ package daemon
 import (
 	"fmt"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	snapcodec "bnema.dev/vev/internal/snapshotcodec"

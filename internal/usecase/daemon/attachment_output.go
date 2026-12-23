@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	renderer "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 )
 

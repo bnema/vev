@@ -1,10 +1,10 @@
-// Package colorprofile maps terminal color capabilities to the vev-vt renderer
+// Package colorprofile maps terminal color capabilities to the libnefer/vt renderer
 // color profile. It is the single mode-to-profile policy shared by the client
 // and the daemon.
 package colorprofile
 
 import (
-	ansi "bnema.dev/vev-vt/ansi"
+	ansi "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain/terminalcap"
 )
 

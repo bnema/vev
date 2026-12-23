@@ -2,8 +2,8 @@ package daemon
 
 import (
 	"bnema.dev/libnefer/mux/layout"
-	renderer "bnema.dev/vev-vt"
-	vevgraphics "bnema.dev/vev-vt/graphics"
+	renderer "bnema.dev/libnefer/vt"
+	vevgraphics "bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 	scopy "bnema.dev/vev/internal/usecase/copy"

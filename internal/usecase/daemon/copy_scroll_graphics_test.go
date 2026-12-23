@@ -6,8 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 
-	vt "bnema.dev/vev-vt"
-	"bnema.dev/vev-vt/graphics"
+	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	scopy "bnema.dev/vev/internal/usecase/copy"

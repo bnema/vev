@@ -1,7 +1,7 @@
 package daemon
 
 import (
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	scopy "bnema.dev/vev/internal/usecase/copy"
 )

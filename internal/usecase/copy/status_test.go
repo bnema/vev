@@ -3,7 +3,7 @@ package copy
 import (
 	"testing"
 
-	renderer "bnema.dev/vev-vt/ansi"
+	renderer "bnema.dev/libnefer/vt/ansi"
 	"github.com/stretchr/testify/require"
 )
 

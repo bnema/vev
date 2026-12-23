@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	renderer "bnema.dev/vev-vt"
+	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
 )

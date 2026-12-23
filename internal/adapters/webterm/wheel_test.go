@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/vev-vt/html/browser"
+	"bnema.dev/libnefer/vt/html/browser"
 	"bnema.dev/vev/internal/domain"
 	"github.com/stretchr/testify/require"
 )

@@ -7,8 +7,8 @@ import (
 	"io"
 	"sync"
 
-	vt "bnema.dev/vev-vt"
-	renderer "bnema.dev/vev-vt/core"
+	vt "bnema.dev/libnefer/vt"
+	renderer "bnema.dev/libnefer/vt/core"
 	"bnema.dev/vev/internal/adapters/term"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"

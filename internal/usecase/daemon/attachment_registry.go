@@ -5,7 +5,7 @@ import (
 	"cmp"
 	"slices"
 
-	vt "bnema.dev/vev-vt"
+	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 )
 

@@ -4,9 +4,9 @@ import (
 	"strings"
 	"unicode"
 
-	vt "bnema.dev/vev-vt"
-	renderer "bnema.dev/vev-vt/ansi"
-	"bnema.dev/vev-vt/graphics"
+	vt "bnema.dev/libnefer/vt"
+	renderer "bnema.dev/libnefer/vt/ansi"
+	"bnema.dev/libnefer/vt/graphics"
 )
 
 // Pos identifies a terminal display cell in a document. Valid positions are
