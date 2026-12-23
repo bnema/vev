@@ -2,6 +2,7 @@ package client
 
 import (
 	"fmt"
+	"slices"
 
 	renderer "bnema.dev/vev-vt"
 	ansirenderer "bnema.dev/vev-vt/ansi"
@@ -268,8 +269,12 @@ type pickerRenderer struct {
 	animating bool
 	// tick marks the next render as a spinner frame advance, which writes only
 	// the cells that differ from prevFrame, the box drawn last.
-	tick         bool
-	prevFrame    renderer.Frame
+	tick      bool
+	prevFrame renderer.Frame
+	// diffed reports that the last render was such a tick, and written holds
+	// the cells it damaged.
+	diffed       bool
+	written      []ansirenderer.Damage
 	renderer     *ansirenderer.Renderer
 	profile      ansirenderer.ColorProfile
 	renderStyles []picker.RenderStyles
@@ -301,7 +306,7 @@ func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview pick
 		return nil
 	}
 	tick := r.tick
-	r.tick, r.animating = false, false
+	r.tick, r.animating, r.diffed = false, false, false
 	if loop == nil || loop.model == nil {
 		return nil
 	}
@@ -365,9 +370,17 @@ func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview pick
 		}
 	}
 	r.prevFrame = base
+	r.diffed, r.written = diff, damage
 	bounds := presentation.Bounds
 	r.prevBounds = &bounds
 	return appendPickerCursor(data, loop.model, presentation.Inner)
+}
+
+// wroteOver reports that the last tick wrote a cell inside rect.
+func (r *pickerRenderer) wroteOver(rect domain.Rect) bool {
+	return slices.ContainsFunc(r.written, func(d ansirenderer.Damage) bool {
+		return d.X < rect.X+rect.Width && rect.X < d.X+d.Width && d.Y < rect.Y+rect.Height && rect.Y < d.Y+d.Height
+	})
 }
 
 // changedCells damages each horizontal run of cells inside bounds that differs
@@ -417,7 +430,7 @@ func (r *pickerRenderer) invalidate() {
 		return
 	}
 	r.renderer = nil
-	r.tick = false
+	r.tick, r.diffed = false, false
 	r.primed = false
 	r.prevBounds = nil
 }

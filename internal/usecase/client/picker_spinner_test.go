@@ -299,6 +299,53 @@ func TestPickerSpinnerStops(t *testing.T) {
 	}
 }
 
+func TestPickerSpinnerTickAndToasts(t *testing.T) {
+	const message = "killed session: a notice long enough to reach across the whole picker box"
+	tests := []struct {
+		name string
+		size domain.Size
+		// covered puts the working row under the toast.
+		covered bool
+	}{
+		{name: "toast clear of the written cells", size: domain.Size{Cols: 100, Rows: 30}},
+		{name: "toast over a written cell", size: domain.Size{Cols: 40, Rows: 6}, covered: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				controller, _ := pickerTestController(t)
+				controller.renderer.glyphs = ui.ASCIIGlyphs()
+				controller.ApplySnapshot(routeTestSnapshot(routeTestLocal(spinnerTestSession(domain.AgentActivityWorking))))
+				controller.Notify(domain.Notification{Code: domain.NoticeUser, Severity: domain.NoticeInfo, Message: message})
+				notice := func() string {
+					return spinnerTestCSI.ReplaceAllString(string(controller.RenderNotice(tt.size)), "")
+				}
+				frame := func() {
+					require.NotEmpty(t, controller.Render(tt.size))
+				}
+				tick := func() {
+					controller.renderer.spinnerFrame++
+					controller.renderer.tick = true
+					frame()
+				}
+
+				frame()
+				require.Contains(t, notice(), "killed", "a first render draws the toast")
+				for range 2 {
+					tick()
+					require.Equal(t, tt.covered, strings.Contains(notice(), "killed"), "a tick")
+				}
+				frame()
+				require.Contains(t, notice(), "killed", "every other render redraws it")
+
+				tick()
+				controller.Notify(domain.Notification{Code: domain.NoticeUser, Severity: domain.NoticeWarn, Message: "changed " + message})
+				require.Contains(t, notice(), "changed", "a changed toast is redrawn")
+			})
+		})
+	}
+}
+
 // spinnerRetryTimer is the armed retry timer of a zero-jitter first backoff.
 func (r *spinnerRig) spinnerRetryTimer(t *testing.T) *supervisorTestTimer {
 	t.Helper()
