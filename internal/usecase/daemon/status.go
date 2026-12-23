@@ -504,7 +504,7 @@ func (d *Daemon) barStateForAttachmentPaletteHintsFor(cur *session, ac *attached
 		if d != nil {
 			includeTerminalTitle = d.currentTabsConfig().TerminalTitle
 		}
-		state.status = cur.statusSegmentsWithAgents(ac, includeTerminalTitle, d == nil || d.currentRuntimeConfig().agents.Activity)
+		state.status = cur.statusSegmentsWithAgents(ac, includeTerminalTitle, agents)
 	}
 	if cur != nil && d != nil {
 		state.topRight, state.bottomRight = d.barScriptSnapshot(cur)
