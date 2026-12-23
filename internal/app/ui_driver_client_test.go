@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"bnema.dev/vev/internal/adapters/clock"
@@ -269,6 +270,51 @@ func TestUIDriverClientReadyOnBrokerFailureKeepsServing(t *testing.T) {
 	case <-time.After(brokerTestWait):
 		t.Fatal("the driver did not stop after its stream closed")
 	}
+}
+
+// TestUIDriverClientWaitWakesOnLaterPublication pins that a run relays screen
+// changes to its waiters: a wait admitted before its text is on screen succeeds
+// on the publication that shows it, without any other request or action.
+func TestUIDriverClientWaitWakesOnLaterPublication(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const marker = "LATE-MARKER"
+		terminal, err := uiterm.New(t.Context(), domain.Geometry{Size: domain.Size{Cols: 80, Rows: 24}}, "")
+		require.NoError(t, err)
+		defer terminal.Close()
+		clk := clock.New()
+		ui := client.NewUI(terminal, clk)
+		stream := newUIDriverTestStream()
+		done := make(chan error, 1)
+		go func() {
+			done <- runUIDriverClient(t.Context(), brokerClientConfig{
+				Connector:             failingBrokerConnector(t, errors.New("broker not reachable")),
+				Terminal:              terminal,
+				Clock:                 clk,
+				UI:                    ui,
+				AttachmentEnvironment: terminalAttachmentEnvironment(),
+				SessionEnvironment:    client.SessionEnvironment{Provenance: client.SessionEnvironmentLocalCLI},
+			}, stream)
+		}()
+
+		ready := stream.awaitReady(t)
+		id := stream.nextID()
+		require.NoError(t, stream.writeRequest(map[string]any{
+			"version": 1, "id": id, "op": "wait", "attachment": ready.Attachment,
+			"expect": map[string]any{"text_contains": marker}, "timeout_ms": 1000,
+		}))
+		// The wait has evaluated the current screen and is blocked on a change.
+		synctest.Wait()
+		terminal.BeginOutput(ports.UIContext{AttachmentHandle: ui.Handle(), Status: ports.UIStatusPicker})
+		_, err = terminal.Write([]byte("\x1b[H" + marker))
+		require.NoError(t, err)
+		terminal.EndOutput(true)
+
+		envelope := stream.awaitEnvelope(t, id)
+		require.Nil(t, envelope.Error, "the publication did not wake the wait")
+
+		require.NoError(t, stream.Close())
+		require.NoError(t, ignoreContextCancellation(<-done))
+	})
 }
 
 // TestUIDriverClientRejectsMissingCompositionInputs pins the composition
