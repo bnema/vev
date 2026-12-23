@@ -78,8 +78,6 @@ type sessionAttachmentConfig struct {
 	Color    terminalcap.ColorCapabilities
 	// Glyphs is the resolved ui.glyphs set for the client-drawn move picker.
 	Glyphs ui.GlyphSet
-	// Agents is the agents config for the client-drawn move picker.
-	Agents *domain.AgentsConfig
 	// PID is this client's process ID; Hello carries it on local attaches.
 	PID uint32
 	// Capabilities are the outer terminal's probed capabilities, declared in
@@ -443,7 +441,6 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 	}
 	samePeerUI := attachmentSamePeerUI(fg)
 	picker := &attachmentMovePicker{worker: w, fg: fg, overlay: overlay, stream: stream, size: w.cfg.Geometry.Size, move: newMovePickerOverlay(w.cfg.Color, w.cfg.Glyphs)}
-	picker.move.renderer.agents = w.cfg.Agents
 	defer picker.stopEscape()
 	echo := newAttachmentEcho(w, fg)
 	defer echo.close()
