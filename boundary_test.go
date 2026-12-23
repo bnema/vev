@@ -73,7 +73,8 @@ func TestImportBoundaries(t *testing.T) {
 var externalDependencyOwners = map[string][]packageLayer{
 	"google.golang.org/protobuf/": {layerAdapter, layerApp, layerWire, layerTestSupport, layerScript},
 	"github.com/quic-go/quic-go":  {layerAdapter, layerApp},
-	// vev's shared terminal building blocks, confined like other technology imports.
+	// vev's shared terminal building blocks, confined like other technology
+	// imports. A mux package without an entry here is refused everywhere.
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
 	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase, layerSnapshot},
 	"bnema.dev/libnefer/mux/pty":      {layerAdapter},
@@ -361,10 +362,12 @@ func inspectExternalDependencies(t *testing.T) []string {
 			if err != nil {
 				continue
 			}
+			owned := false
 			for prefix, owners := range externalDependencyOwners {
 				if !strings.HasPrefix(target, prefix) {
 					continue
 				}
+				owned = true
 				allowed := false
 				for _, owner := range owners {
 					if sourceLayer == owner {
@@ -375,6 +378,9 @@ func inspectExternalDependencies(t *testing.T) []string {
 				if !allowed {
 					violations = append(violations, fmt.Sprintf("%s: %s may not import %s", path, source, target))
 				}
+			}
+			if !owned && strings.HasPrefix(target, "bnema.dev/libnefer/mux/") {
+				violations = append(violations, fmt.Sprintf("%s: %s has no owner in externalDependencyOwners", path, target))
 			}
 		}
 		return nil

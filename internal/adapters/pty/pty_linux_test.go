@@ -140,3 +140,20 @@ func TestResize_SttySize(t *testing.T) {
 		})
 	}
 }
+
+// The child outlives the test unless Open hands its live context to the PTY.
+//
+// real I/O: opens a PTY and runs a child process.
+func TestOpen_CancellationEndsChild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping pty integration test in -short mode")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p, err := newFactory().Open(ctx, "sleep", []string{"60"}, os.Environ(), "", domain.Geometry{Size: domain.Size{Cols: 80, Rows: 24}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = p.Close() })
+
+	cancel()
+	readAll(t, p, 5*time.Second)
+}
