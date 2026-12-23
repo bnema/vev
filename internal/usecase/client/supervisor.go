@@ -875,6 +875,7 @@ func (s *Supervisor) awaitAttempt(ctx context.Context, input *terminalInputLifet
 		case <-s.presentationInvalidation():
 			s.renderResizeInvalidation()
 		case <-s.spinnerTick():
+			s.advancePickerSpinner()
 			s.cfg.Spinner.AdvanceSpinner(s.State())
 		}
 	}
@@ -917,9 +918,15 @@ func (s *Supervisor) awaitReady(ctx context.Context, input *terminalInputLifetim
 	}
 	notices := noticeWake{clock: s.cfg.Clock}
 	defer notices.stop()
+	spin := spinnerWake{clock: s.cfg.Clock}
+	defer spin.stop()
 	for {
 		select {
 		case <-notices.arm(s.cfg.Picker):
+			s.renderCurrent()
+		case <-spin.arm(s.cfg.Picker):
+			spin.stop()
+			s.advancePickerSpinner()
 			s.renderCurrent()
 		case <-service.Done():
 			return readyOutcome{lossErr: service.Err()}
@@ -1123,12 +1130,27 @@ func (s *Supervisor) waitBackoff(ctx context.Context, input *terminalInputLifeti
 	defer stopSupervisorTimer(timer)
 	notices := noticeWake{clock: s.cfg.Clock}
 	defer notices.stop()
+	spin := spinnerWake{clock: s.cfg.Clock}
+	defer spin.stop()
 	for {
+		// The transition spinner already repaints the picker on its own tick,
+		// so the picker's timer runs only without it.
+		transition := s.spinnerTick()
+		var animation <-chan time.Time
+		if transition == nil {
+			animation = spin.arm(s.cfg.Picker)
+		} else {
+			spin.stop()
+		}
 		select {
 		case <-s.pickerOps():
 			if s.takePickerClose() {
 				return true, nil
 			}
+		case <-animation:
+			spin.stop()
+			s.advancePickerSpinner()
+			s.renderCurrent()
 		case <-timer.C():
 			return false, nil
 		case <-ctx.Done():
@@ -1137,7 +1159,8 @@ func (s *Supervisor) waitBackoff(ctx context.Context, input *terminalInputLifeti
 			return true, terminalReadCause(err)
 		case <-s.presentationInvalidation():
 			s.renderResizeInvalidation()
-		case <-s.spinnerTick():
+		case <-transition:
+			s.advancePickerSpinner()
 			s.cfg.Spinner.AdvanceSpinner(s.State())
 		case <-notices.arm(s.cfg.Picker):
 			s.renderCurrent()

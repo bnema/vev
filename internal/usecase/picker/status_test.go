@@ -104,6 +104,25 @@ func TestRenderStatusCellNarrowWidth(t *testing.T) {
 	}
 }
 
+func TestSpinnerDrawnNeedsTheGlyphOnScreen(t *testing.T) {
+	tests := []struct {
+		name string
+		cols int
+		want bool
+	}{
+		{name: "glyph fits", cols: 12, want: true},
+		{name: "glyph clipped", cols: 11},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := New([]protocol.PickerLine{{Key: "k", Kind: protocol.PickerLineTab, Label: "work", Agent: domain.AgentActivityWorking}}, Config{Intent: protocol.PickerIntentNavigation})
+			m.SetStatusGlyphs(ui.ASCIIGlyphs(), nil)
+			m.Render(domain.Size{Cols: tt.cols, Rows: 6}, Preview{})
+			require.Equal(t, tt.want, m.SpinnerDrawn())
+		})
+	}
+}
+
 func TestRenderDoneColor(t *testing.T) {
 	tests := []struct {
 		name       string

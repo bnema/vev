@@ -1,12 +1,18 @@
 package client
 
 import (
+	"time"
+
 	"bytes"
 	"fmt"
 
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/usecase/ui"
 )
+
+// SpinnerInterval is how long each frame of a client-drawn spinner shows: the
+// transition notices and the picker's Working cells.
+const SpinnerInterval = 120 * time.Millisecond
 
 var transitionSpinnerFrames = [...]rune{'⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'}
 

@@ -914,6 +914,8 @@ func (s *Supervisor) settleAttachment(ctx context.Context, input *terminalInputL
 	var termErr error
 	notices := noticeWake{clock: s.cfg.Clock}
 	defer notices.stop()
+	spin := spinnerWake{clock: s.cfg.Clock}
+	defer spin.stop()
 settlement:
 	for {
 		// Begin has admitted the foreground, which can write before MarkAttached
@@ -921,7 +923,17 @@ settlement:
 		// buffered for the next picker state unless the picker overlay owns the
 		// terminal; consuming it otherwise could overlay session output with a
 		// second terminal writer.
+		// Only the shown overlay animates: otherwise, and once a swap detaches
+		// the attachment, no timer is left armed.
+		var shown pickerHost
+		if overlay.active && !overlay.swapping {
+			shown = s.cfg.Picker
+		}
 		select {
+		case <-spin.arm(shown):
+			spin.stop()
+			s.advancePickerSpinner()
+			s.renderCurrent()
 		case result = <-settled:
 			break settlement
 		case <-s.attachments.NavigationRequests():

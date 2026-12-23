@@ -264,6 +264,12 @@ type pickerRenderer struct {
 	agents *domain.AgentsConfig
 	// spinnerFrame is the Working spinner frame of the next render.
 	spinnerFrame uint64
+	// animating reports that the last frame drew an animating cell.
+	animating bool
+	// tick marks the next render as a spinner frame advance, which writes only
+	// the cells that differ from prevFrame, the box drawn last.
+	tick         bool
+	prevFrame    renderer.Frame
 	renderer     *ansirenderer.Renderer
 	profile      ansirenderer.ColorProfile
 	renderStyles []picker.RenderStyles
@@ -291,7 +297,12 @@ func newPickerRenderer(profile ansirenderer.ColorProfile) *pickerRenderer {
 // are written, so the session stays visible around it until the daemon's
 // authoritative repaint after the close.
 func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview picker.Preview) []byte {
-	if r == nil || loop == nil || loop.model == nil {
+	if r == nil {
+		return nil
+	}
+	tick := r.tick
+	r.tick, r.animating = false, false
+	if loop == nil || loop.model == nil {
 		return nil
 	}
 	if size.Cols <= 0 || size.Rows <= 0 {
@@ -328,6 +339,7 @@ func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview pick
 	loop.model.SetSpinnerFrame(r.spinnerFrame)
 	inner := loop.model.Render(picker.Size(presentation.Inner), preview, styles...)
 	copyFrameRect(base, presentation.Inner, inner)
+	r.animating = loop.model.SpinnerDrawn()
 
 	// Only the box is written: the session stays on screen around it. A box
 	// that moved (a resize, or a wider title) blanks the cells it used to own.
@@ -336,13 +348,48 @@ func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview pick
 		damage = append(damage, damageRect(*r.prevBounds))
 	}
 	damage = append(damage, damageRect(presentation.Bounds))
-	data, err := r.renderer.Draw(base, damage)
-	if err != nil {
-		return nil
+	// A spinner tick over an unchanged box writes its changed cells alone.
+	// Every other render rewrites the box, which also repairs the screen.
+	diff := tick && r.prevBounds != nil && *r.prevBounds == presentation.Bounds &&
+		r.prevFrame.Width == base.Width && r.prevFrame.Height == base.Height
+	if diff {
+		damage = changedCells(r.prevFrame, base, presentation.Bounds)
 	}
+	var data []byte
+	// Empty damage would make the renderer diff whole screen rows, over the
+	// session around the box, so an unchanged box draws nothing.
+	if !diff || len(damage) != 0 {
+		var err error
+		if data, err = r.renderer.Draw(base, damage); err != nil {
+			return nil
+		}
+	}
+	r.prevFrame = base
 	bounds := presentation.Bounds
 	r.prevBounds = &bounds
 	return appendPickerCursor(data, loop.model, presentation.Inner)
+}
+
+// changedCells damages each horizontal run of cells inside bounds that differs
+// between two frames of the same size.
+func changedCells(old, next renderer.Frame, bounds domain.Rect) []ansirenderer.Damage {
+	var damage []ansirenderer.Damage
+	right, bottom := min(bounds.X+bounds.Width, next.Width), min(bounds.Y+bounds.Height, next.Height)
+	for y := max(bounds.Y, 0); y < bottom; y++ {
+		before, after := old.Row(y), next.Row(y)
+		start := -1
+		for x := max(bounds.X, 0); x <= right; x++ {
+			changed := x < right && !before[x].Equal(after[x])
+			switch {
+			case changed && start < 0:
+				start = x
+			case !changed && start >= 0:
+				damage = append(damage, damageRect(domain.Rect{X: start, Y: y, Width: x - start, Height: 1}))
+				start = -1
+			}
+		}
+	}
+	return damage
 }
 
 // CursorHide hides the terminal cursor. The picker shows it only at a focused
@@ -370,6 +417,7 @@ func (r *pickerRenderer) invalidate() {
 		return
 	}
 	r.renderer = nil
+	r.tick = false
 	r.primed = false
 	r.prevBounds = nil
 }
