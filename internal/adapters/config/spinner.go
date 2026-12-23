@@ -16,11 +16,11 @@ const (
 // spinnerPresets are the named agents.spinner values. "off" is handled by
 // parseSpinner.
 var spinnerPresets = map[string]string{
-	"circle":    string(domain.DefaultAgentSpinner()),
+	"circle":    "\U000f0a9e\U000f0a9f\U000f0aa0\U000f0aa1\U000f0aa2\U000f0aa3\U000f0aa4\U000f0aa5", // nf-md-circle_slice_1..8
 	"jump":      "⢄⢂⢁⡁⡈⡐⡠",
 	"minidot":   "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏",
 	"dot":       "⣾⣽⣻⢿⡿⣟⣯⣷",
-	"line":      `|/-\`,
+	"line":      string(domain.DefaultAgentSpinner()),
 	"hamburger": "☱☲☴☲",
 	"star":      "✶✸✹✺✹✷",
 }

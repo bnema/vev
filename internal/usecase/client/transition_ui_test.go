@@ -29,7 +29,7 @@ func TestRenderTransitionNoticeGlyphSets(t *testing.T) {
 		want   rune
 	}{
 		{name: "nerd keeps braille", glyphs: ui.NerdGlyphs(), want: transitionSpinnerFrames[1]},
-		{name: "unicode", glyphs: ui.UnicodeGlyphs(), want: '◓'},
+		{name: "unicode", glyphs: ui.UnicodeGlyphs(), want: '/'},
 		{name: "ascii", glyphs: ui.ASCIIGlyphs(), want: '/'},
 	}
 	for _, tt := range tests {

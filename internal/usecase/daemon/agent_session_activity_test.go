@@ -266,8 +266,8 @@ func TestSessionEntryDoneClearsOnlyWhenTabViewed(t *testing.T) {
 func TestSessionEntryGlyphSets(t *testing.T) {
 	reduced := themeui.ResolveForColor(themeui.TerminalColors{}, themeui.ChromePolicy{Accent: domain.ThemeAccent{}}, terminalcap.ColorCapabilities{Mode: terminalcap.ANSI16, Source: terminalcap.SourceDeclared}).Styles
 	want := map[domain.GlyphMode][3]rune{
-		domain.GlyphsNerd:    {ui.AttentionGlyph, ui.DoneGlyph, '\U000f0a9f'},
-		domain.GlyphsUnicode: {'•', '✓', '◓'},
+		domain.GlyphsNerd:    {ui.AttentionGlyph, ui.DoneGlyph, '/'},
+		domain.GlyphsUnicode: {'•', '✓', '/'},
 		domain.GlyphsASCII:   {'!', '*', '/'},
 	}
 	cells := []struct {
