@@ -173,6 +173,7 @@ type attachedClient struct {
 	routeMu                    sync.RWMutex
 	routeSnapshot              protocol.RecentRouteSnapshot
 	pendingRouteIdentity       bool
+	drawnHistory               drawnRouteHistory // guarded by routeMu
 	samePeerOfferMu            sync.Mutex
 	samePeerOffer              *protocol.ExactSessionTarget
 	routeAttentionSubscription protocol.RouteAttentionSubscription
@@ -294,6 +295,7 @@ func (ac *attachedClient) setSession(sess *session) {
 	previous := ac.sess.Get()
 	ac.sess.Set(sess)
 	if previous != sess || sess == nil {
+		ac.clearDrawnHistory()
 		ac.viewMu.Lock()
 		ac.markArrivalPending = sess != nil
 		ac.viewMu.Unlock()

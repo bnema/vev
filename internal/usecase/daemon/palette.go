@@ -37,6 +37,7 @@ func (d *Daemon) enterPalette(sess *session, ac *attachedClient) uint64 {
 	// snapshot is immutable for this palette interaction and the daemon never
 	// consults its own session history for recent-route commands.
 	routeSnapshot := ac.routeSnapshotCopy()
+	history := historyRouteSnapshot(routeSnapshot, d.currentRuntimeConfig().agents.Activity)
 	commands := d.paletteCommands()
 	results := d.paletteResultsWithMark(sess, commands, routeSnapshot, d.glyphsFor(ac).Mark)
 	model := palette.New(results)
@@ -44,6 +45,7 @@ func (d *Daemon) enterPalette(sess *session, ac *attachedClient) uint64 {
 	ac.overlays.paletteGeneration++
 	ac.overlays.palette = model
 	ac.overlays.paletteRouteSnapshot = routeSnapshot
+	ac.overlays.paletteHistory = history
 	ac.overlays.paletteHints = palette.ContextualHints{}
 	ac.overlays.palettePreview = ""
 	ac.overlays.paletteFeedback = ""
@@ -282,19 +284,19 @@ func (d *Daemon) refreshPalette(ac *attachedClient) {
 	model.ReplaceResults(results)
 }
 
-func recentRouteHints(snapshot protocol.RecentRouteSnapshot, args []string, agents bool) palette.ContextualHints {
-	snapshot = historyRouteSnapshot(snapshot, agents)
-	formatted := formatRecentRouteSnapshot(snapshot)
+// recentRouteHints ranks history, an already filtered route history.
+func recentRouteHints(history protocol.RecentRouteSnapshot, args []string) palette.ContextualHints {
+	formatted := formatRecentRouteSnapshot(history)
 	names := make([]string, len(formatted))
 	for i, entry := range formatted {
 		names[i] = entry.name
 	}
 	hints := palette.BuildRecentSessionHints(names, args)
-	for i, entry := range snapshot.Entries {
+	for i, entry := range history.Entries {
 		if i >= len(hints.Recent) {
 			break
 		}
-		hints.Recent[i].SnapshotGeneration = snapshot.Generation
+		hints.Recent[i].SnapshotGeneration = history.Generation
 		hints.Recent[i].Key = entry.Key
 		hints.Recent[i].Generation = entry.Generation
 	}
@@ -383,7 +385,7 @@ type paletteDecision struct {
 	rawQuery                   string
 	cmd                        command.Command
 	args                       []string
-	routeSnapshot              protocol.RecentRouteSnapshot
+	history                    protocol.RecentRouteSnapshot
 	sessionTarget              palette.Result
 	importedSourceKey          string
 	importedEntryKey           string
@@ -395,7 +397,7 @@ type paletteDecision struct {
 
 // decidePaletteInput takes paletteMu, applies data to the attachment's palette,
 // and returns the action to run after unlocking.
-func decidePaletteInput(ac *attachedClient, data []byte, agents bool) paletteDecision {
+func decidePaletteInput(ac *attachedClient, data []byte) paletteDecision {
 	// decision holds the executed selection; execute reports one was made.
 	var decision paletteDecision
 	changed, cancel, execute, chooseDestination := false, false, false, false
@@ -464,8 +466,7 @@ func decidePaletteInput(ac *attachedClient, data []byte, agents bool) paletteDec
 					}
 				}
 				if cmd.ContextHint == command.ContextHintRecentSessions {
-					next.routeSnapshot = ac.overlays.paletteRouteSnapshot
-					next.routeSnapshot.Entries = append([]protocol.RecentRouteEntry(nil), next.routeSnapshot.Entries...)
+					next.history = ac.overlays.paletteHistory
 				}
 			} else if sourceKey, entryKey, ok := selected.ImportedSessionKey(); ok {
 				next.kind, next.importedSourceKey, next.importedEntryKey = paletteDecisionImportedSession, sourceKey, entryKey
@@ -495,8 +496,8 @@ func decidePaletteInput(ac *attachedClient, data []byte, agents bool) paletteDec
 		}
 		if ok && active.Slug == "jump-recent-session" {
 			args := paletteArgs(ac.overlays.palette.Query(), active)
-			if ac.overlays.paletteRouteSnapshot.Generation != 0 {
-				ac.overlays.paletteHints = recentRouteHints(ac.overlays.paletteRouteSnapshot, args, agents)
+			if ac.overlays.paletteHistory.Generation != 0 {
+				ac.overlays.paletteHints = recentRouteHints(ac.overlays.paletteHistory, args)
 			} else {
 				ac.overlays.paletteHints = palette.ContextualHints{}
 			}
@@ -532,7 +533,7 @@ func (d *Daemon) handlePaletteInput(ac *attachedClient, data []byte, effects ...
 	if len(effects) != 0 {
 		effect = effects[0]
 	}
-	d.executePaletteDecision(ac, entry, effect, decidePaletteInput(ac, data, d.currentRuntimeConfig().agents.Activity))
+	d.executePaletteDecision(ac, entry, effect, decidePaletteInput(ac, data))
 }
 
 // executePaletteDecision runs the outcome of decidePaletteInput with no palette
@@ -557,7 +558,7 @@ func (d *Daemon) executePaletteDecision(ac *attachedClient, entry *session, effe
 	case paletteDecisionSessionTarget:
 		d.executePaletteSessionTarget(ac, entry, effect, generation, rawQuery, decision.sessionTarget)
 	case paletteDecisionCommand:
-		d.executePaletteCommand(ac, entry, effect, generation, rawQuery, decision.cmd, decision.args, decision.routeSnapshot)
+		d.executePaletteCommand(ac, entry, effect, generation, rawQuery, decision.cmd, decision.args, decision.history)
 	}
 }
 
@@ -676,7 +677,7 @@ func (d *Daemon) executePaletteSessionTarget(ac *attachedClient, entry *session,
 	}
 }
 
-func (d *Daemon) executePaletteCommand(ac *attachedClient, entry *session, effect *attachmentEffect, generation uint64, rawQuery string, cmd command.Command, args []string, routeSnapshot protocol.RecentRouteSnapshot) {
+func (d *Daemon) executePaletteCommand(ac *attachedClient, entry *session, effect *attachmentEffect, generation uint64, rawQuery string, cmd command.Command, args []string, history protocol.RecentRouteSnapshot) {
 	if cmd.Slug == "jump-recent-session" {
 		rank, err := command.ParsePositiveDecimal(args)
 		if err != nil {
@@ -684,7 +685,7 @@ func (d *Daemon) executePaletteCommand(ac *attachedClient, entry *session, effec
 			d.invalidateRender(entry, ac, true, "palette.go")
 			return
 		}
-		exec := paletteExec{d: d, sess: entry, attachment: entry, ac: ac, routeSnapshot: routeSnapshot, effect: effect}
+		exec := paletteExec{d: d, sess: entry, attachment: entry, ac: ac, history: history, effect: effect}
 		if err := exec.JumpRecentSession(rank); err != nil {
 			if errors.Is(err, errAttachmentTransition) {
 				return
@@ -760,6 +761,7 @@ func (ac *attachedClient) clearPaletteLocked() {
 	ac.overlays.paletteGeneration++
 	ac.overlays.palette = nil
 	ac.overlays.paletteRouteSnapshot = protocol.RecentRouteSnapshot{}
+	ac.overlays.paletteHistory = protocol.RecentRouteSnapshot{}
 	ac.overlays.paletteHints = palette.ContextualHints{}
 	ac.overlays.palettePreview = ""
 	ac.overlays.paletteFeedback = ""
@@ -816,7 +818,7 @@ type paletteExec struct {
 	sess                *session
 	attachment          *session
 	ac                  *attachedClient
-	routeSnapshot       protocol.RecentRouteSnapshot
+	history             protocol.RecentRouteSnapshot
 	actions             daemonActionRunner
 	effect              *attachmentEffect
 	redrawClosedPalette bool
@@ -1206,13 +1208,13 @@ func (e paletteExec) YankLastNotification() error {
 }
 
 func (e paletteExec) JumpRecentSession(rank int) error {
-	history := historyRouteSnapshot(e.routeSnapshot, e.d.currentRuntimeConfig().agents.Activity)
+	history := e.history
 	if history.Generation == 0 || rank < 1 || rank > len(history.Entries) {
 		return command.ErrInvalidArguments
 	}
 	entry := history.Entries[rank-1]
 	return e.NavigateRecentRoute(protocol.RouteNavigationAction{
-		SnapshotGeneration: e.routeSnapshot.Generation,
+		SnapshotGeneration: history.Generation,
 		Key:                entry.Key,
 		Generation:         entry.Generation,
 	})

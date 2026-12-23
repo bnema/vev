@@ -558,7 +558,7 @@ func (h daemonKeyHandler) Action(action keys.Action, _ []byte) {
 		keys.ActionSwitchRecent4, keys.ActionSwitchRecent5, keys.ActionSwitchRecent6,
 		keys.ActionSwitchRecent7, keys.ActionSwitchRecent8, keys.ActionSwitchRecent9:
 		rank := int(action-keys.ActionSwitchRecent1) + 1
-		exec := paletteExec{d: h.d, sess: sess, attachment: sess, ac: h.ac, routeSnapshot: h.ac.routeSnapshotCopy(), effect: effect}
+		exec := paletteExec{d: h.d, sess: sess, attachment: sess, ac: h.ac, history: h.d.directRecentHistory(h.ac), effect: effect}
 		if err := exec.JumpRecentSession(rank); err != nil && !errors.Is(err, errAttachmentTransition) && !errors.Is(err, command.ErrInvalidArguments) {
 			h.d.reportError(sess, err)
 		}
