@@ -292,15 +292,14 @@ func newPickerRenderer(profile ansirenderer.ColorProfile) *pickerRenderer {
 	return &pickerRenderer{profile: profile}
 }
 
-// render composes the loop model into terminal bytes for one display
-// refresh. Previews arrive as source data (picker_preview.go) and are attached
-// to the model by the caller; a full redraw every refresh keeps the shadow
-// trivially consistent: the frame is small and modal, never a PTY stream.
-// render composes one floating modal over the session: the picker never takes
-// the whole screen. The box is resolved from the shared picker geometry, its
-// inner content is rendered into that rectangle, and only the box's own cells
-// are written, so the session stays visible around it until the daemon's
-// authoritative repaint after the close.
+// render composes one floating modal over the session into terminal bytes for
+// one display refresh: the picker never takes the whole screen. The box is
+// resolved from the shared picker geometry, its inner content is rendered into
+// that rectangle with the caller's preview, and only the box's own cells are
+// written, so the session stays visible around it until the daemon's
+// authoritative repaint after the close. A render rewrites the whole box,
+// except a spinner tick over an unmoved box, which writes its changed cells
+// alone.
 func (r *pickerRenderer) render(loop *pickerLoop, size domain.Size, preview picker.Preview) []byte {
 	if r == nil {
 		return nil
