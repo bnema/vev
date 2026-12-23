@@ -257,7 +257,7 @@ than `KillResult` and `CommandResult`.
 |---|---|---|
 | Preamble envelope | 4 KiB (`wire.PreambleLimit`), exact magic/epoch/version/role | `protocol/wire/preamble.go`, `sessionwire/proto_handshake.go` |
 | Absolute envelope | 16 MiB (`wire.AbsoluteEnvelopeLimit`), enforced before allocation | `protocol/wire/preamble.go`, `streamframe` |
-| Control (non-Output, non-image) envelope | 1 MiB (`wire.ControlEnvelopeLimit`) | `protocol/wire/preamble.go` |
+| Control envelope: every variant except `Input`, `ImagePush`, `Output`, `NavigationInventoryResponse`, `PickerSnapshot`, and `CatalogueUpdate`, which may use the negotiated envelope ceiling | 1 MiB (`wire.ControlEnvelopeLimit`) | `protocol/wire/preamble.go`, `sessionwire/proto_limits.go` |
 | `Output.Data` | `MaxOutputDataLen` = 16776809 (16 MiB minus worst-case Protobuf overhead) | `protocol/session.go` |
 | Image envelope | 16 MiB absolute (image data rides the envelope ceiling) | `sessionwire` image converters |
 | Queued envelopes per connection | 8 messages, 32 MiB bytes (`streamframe` defaults), then backpressure; sync sends uncharged, async charged once | `adapters/streamframe` |
@@ -270,6 +270,7 @@ than `KillResult` and `CommandResult`.
 | Handshake, dial → first committed publication | 15 s, single absolute deadline propagated unchanged, never reset | both ends |
 | Command result | 10 s per request | `daemon/command_tracker.go` |
 | `RemotePreview` viewport | 256×128 cells, 1 MiB | `protocol/preview.go` |
+| `CatalogueUpdate` document | 1 MiB (`CatalogueUpdateMaxBytes`) | `protocol/catalogue_watch.go` |
 | Route snapshot publication | 32 entries | `protocol/routes.go` |
 | Route label | 256 bytes, UTF-8, no controls | `protocol/routes.go` |
 | SSH shutdown wait | 3 s (`sshCloseTimeout`) | `adapters/sshstdio` |

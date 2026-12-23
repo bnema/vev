@@ -1,7 +1,6 @@
 package sessionwire
 
 import (
-	"math"
 	"time"
 
 	"bnema.dev/vev/internal/protocol"
@@ -16,11 +15,10 @@ func catalogueWatchToWire(message protocol.CatalogueWatch) (*wire.CatalogueWatch
 }
 
 func catalogueWatchFromWire(message *wire.CatalogueWatch) (protocol.CatalogueWatch, error) {
-	interval := message.GetMinIntervalMs()
-	if message == nil || uint64(interval) > uint64(math.MaxInt64/int64(time.Millisecond)) {
+	if message == nil {
 		return protocol.CatalogueWatch{}, protocol.ErrInvalidCatalogueWatch
 	}
-	watch := protocol.CatalogueWatch{MinInterval: time.Duration(interval) * time.Millisecond}
+	watch := protocol.CatalogueWatch{MinInterval: time.Duration(message.GetMinIntervalMs()) * time.Millisecond}
 	if err := protocol.ValidateCatalogueWatch(watch); err != nil {
 		return protocol.CatalogueWatch{}, err
 	}
