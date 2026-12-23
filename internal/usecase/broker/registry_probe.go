@@ -508,8 +508,15 @@ func (r *Registry) nextDelay(now time.Time) time.Duration {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.demand == 0 {
-		if r.localPending || len(r.pending) > 0 {
+		// Only explicit requests dispatch. One behind an observation in flight
+		// waits for that result, which wakes the run loop.
+		if r.localPending && r.localAttempt == nil {
 			return 0
+		}
+		for endpoint := range r.pending {
+			if _, inflight := r.inflight[endpoint]; !inflight {
+				return 0
+			}
 		}
 		return time.Hour
 	}
