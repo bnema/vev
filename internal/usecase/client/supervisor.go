@@ -1092,6 +1092,21 @@ func (w *noticeWake) stop() {
 // pickerExitHint tells an unattached user how to leave the picker.
 var pickerExitHint = domain.Notification{Code: domain.NoticeUser, Severity: domain.NoticeInfo, Message: "no session attached: press Ctrl+C to quit"}
 
+// deleteKittyImages removes every image from the outer terminal. Only call it
+// with no attachment on screen: a live one's daemon expects its images to stay.
+func (s *Supervisor) deleteKittyImages() {
+	if !s.capabilities.KittyGraphics {
+		return
+	}
+	if _, err := s.cfg.Terminal.Out().Write([]byte(kittyDeleteAllImages)); err != nil {
+		s.logger.Warn("client_kitty_images_delete_failed", "error", err)
+		return
+	}
+	if err := s.cfg.Terminal.Flush(); err != nil {
+		s.logger.Warn("client_kitty_images_delete_failed", "error", err)
+	}
+}
+
 // invalidatePickerPresentation forces the next picker frame to redraw the
 // whole box after another owner wrote the terminal.
 func (s *Supervisor) invalidatePickerPresentation() {

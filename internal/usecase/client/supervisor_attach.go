@@ -592,6 +592,9 @@ func (s *Supervisor) runResolvedAttachment(ctx context.Context, input *terminalI
 		if terminated {
 			return
 		}
+		// No attachment draws next, so its first frame cannot remove the images
+		// the last one left, and the picker does not clear the screen.
+		s.deleteKittyImages()
 		// Whoever owned the terminal since the last picker frame, the next
 		// frame must draw the whole box again.
 		s.invalidatePickerPresentation()

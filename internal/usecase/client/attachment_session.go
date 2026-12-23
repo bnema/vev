@@ -233,7 +233,15 @@ func (w *sessionAttachmentWorker) awaitInitialPublication(ctx context.Context, f
 			// session bytes with the Connecting presentation and, through the foreground
 			// shape rule, a public generation of zero. Attached is published only after
 			// that write, flush, and commit succeeded.
-			if err := fg.Output(state.uiContext(ports.UIContext{Generation: attachmentActionableGeneration(fg, token)}, ports.UIStatusConnecting), typed.Data); err != nil {
+			data := typed.Data
+			if w.cfg.Capabilities.KittyGraphics {
+				// The previous attachment's images are still on the terminal, and
+				// its daemon's deletes are no longer read. One write with the first
+				// frame: the old foreground is finalized, and every image this
+				// daemon sends comes after.
+				data = append([]byte(kittyDeleteAllImages), data...)
+			}
+			if err := fg.Output(state.uiContext(ports.UIContext{Generation: attachmentActionableGeneration(fg, token)}, ports.UIStatusConnecting), data); err != nil {
 				event := AttachmentEvent{Token: token, Kind: AttachmentEventFailed, Err: fmt.Errorf("publishing initial output: %w", err)}
 				return state, protocol.Output{}, &event
 			}
@@ -283,6 +291,11 @@ func (w *sessionAttachmentWorker) awaitInitialPublication(ctx context.Context, f
 		}
 	}
 }
+
+// kittyDeleteAllImages deletes every image placed on the screen and frees its
+// data (lowercase d=a would keep the data). Kitty scopes it to the current
+// screen, so images on the user's main screen survive. q=2 suppresses replies.
+const kittyDeleteAllImages = "\x1b_Ga=d,d=A,q=2\x1b\\"
 
 type attachmentClientEvent struct {
 	message protocol.ClientMessage

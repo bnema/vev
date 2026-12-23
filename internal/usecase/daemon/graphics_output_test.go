@@ -178,7 +178,7 @@ func TestFreshCapabilityDowngradePreservesForeignTerminalGraphics(t *testing.T) 
 		frame := requireFrame(t, sends, "Output")
 		output := unmarshalTestOutput(t, frame.Payload)
 		require.Positive(t, output.New)
-		require.NotContains(t, string(output.Data), "\x1b_Ga=d,d=A", "vev must never globally delete terminal images")
+		require.NotContains(t, string(output.Data), "\x1b_Ga=d,d=A", "the daemon must never globally delete terminal images")
 
 		outer := vt.NewScreen(80, 24)
 		foreign := newGraphicsOutputState()
