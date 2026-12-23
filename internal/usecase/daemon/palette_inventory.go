@@ -138,7 +138,7 @@ func importedPaletteResults(groups []protocol.NavigationInventorySourceGroup) []
 // results. Enter starts native-only (fresh namespace); refreshes pick up
 // streamed publications. Stable opaque keys preserve cursor and query
 // across ReplaceResults.
-func appendImportedResults(results []palette.Result, ac *attachedClient) []palette.Result {
+func appendImportedResults(results []palette.Result, ac *attachedClient, snapshot protocol.RecentRouteSnapshot) []palette.Result {
 	groups := copyPaletteInventoryGroups(ac)
 	if ac == nil || ac.overlays == nil {
 		return results
@@ -151,9 +151,6 @@ func appendImportedResults(results []palette.Result, ac *attachedClient) []palet
 			}
 		}
 	}
-	ac.overlays.paletteMu.Lock()
-	snapshot := ac.overlays.paletteRouteSnapshot
-	ac.overlays.paletteMu.Unlock()
 	filtered := results[:0]
 	for _, result := range results {
 		if action, ok := result.RouteNavigationAction(); ok {

@@ -185,12 +185,12 @@ func (r Result) sameTarget(other Result) bool {
 	case ResultKindImportedSession:
 		return r.importedSession.sourceKey == other.importedSession.sourceKey && r.importedSession.entryKey == other.importedSession.entryKey
 	case ResultKindRecentRoute:
-		return r.route.action == other.route.action
+		// The snapshot generation names the publication, not the route.
+		return r.route.action.Key == other.route.action.Key && r.route.action.Generation == other.route.action.Generation
 	case ResultKindCreateSessionDestination:
 		return r.createDestination.kind == other.createDestination.kind &&
 			r.createDestination.endpoint == other.createDestination.endpoint &&
-			r.createDestination.route == other.createDestination.route &&
-			r.createDestination.snapshotGen == other.createDestination.snapshotGen
+			r.createDestination.route == other.createDestination.route
 	default:
 		return false
 	}

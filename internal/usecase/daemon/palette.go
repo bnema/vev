@@ -267,21 +267,30 @@ func (d *Daemon) refreshPalette(ac *attachedClient) {
 	rt.paletteMu.Lock()
 	model := rt.palette
 	generation := rt.paletteGeneration
-	routeSnapshot := rt.paletteRouteSnapshot
-	routeSnapshot.Entries = append([]protocol.RecentRouteEntry(nil), routeSnapshot.Entries...)
 	rt.paletteMu.Unlock()
 	if model == nil {
 		return
 	}
 
-	results := d.paletteResultsWithMark(sess, d.paletteCommands(), routeSnapshot, d.glyphsFor(ac).Mark)
-	results = appendImportedResults(results, ac)
-	rt.paletteMu.Lock()
-	defer rt.paletteMu.Unlock()
-	if rt.paletteGeneration != generation || rt.palette != model {
-		return
+	// Rows follow the client's latest route snapshot; JRS ranks stay those of
+	// paletteHistory, captured when the palette opened.
+	for {
+		routeSnapshot := ac.routeSnapshotCopy()
+		results := d.paletteResultsWithMark(sess, d.paletteCommands(), routeSnapshot, d.glyphsFor(ac).Mark)
+		results = appendImportedResults(results, ac, routeSnapshot)
+		rt.paletteMu.Lock()
+		if rt.paletteGeneration != generation || rt.palette != model {
+			rt.paletteMu.Unlock()
+			return
+		}
+		model.ReplaceResults(results)
+		rt.paletteMu.Unlock()
+		// A concurrent refresh may have applied a newer snapshot before these
+		// rows: rebuild until they match the latest one.
+		if ac.routeSnapshotCopy().Generation == routeSnapshot.Generation {
+			return
+		}
 	}
-	model.ReplaceResults(results)
 }
 
 // recentRouteHints ranks history, an already filtered route history.
