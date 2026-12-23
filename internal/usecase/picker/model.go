@@ -79,6 +79,9 @@ type RenderStyles struct {
 	// ProblemBold draws error and warning dots bold. A monochrome terminal
 	// drops the fixed problem colors, so weight is what sets them apart.
 	ProblemBold bool
+	// AgentDone colors the Done glyph on non-selected rows; only its
+	// foreground is used, and zero keeps the row style.
+	AgentDone renderer.Style
 }
 
 // DefaultRenderStyles returns the picker's built-in styles. monochrome selects
@@ -89,6 +92,7 @@ func DefaultRenderStyles(monochrome bool) RenderStyles {
 	if monochrome {
 		styles.Tree = renderer.Style{} // zero Tree keeps the dimmed row style
 		styles.ProblemBold = true
+		styles.AgentDone = renderer.Style{}
 	}
 	return styles
 }
@@ -111,7 +115,9 @@ func defaultRenderStyles() RenderStyles {
 	// themselves and barely dim them, so dim lines stayed near full white.
 	tree := renderer.DefaultStyle()
 	tree.Foreground = 244 // fixed mid grey: readable on dark and light themes
-	return RenderStyles{Selection: selection, SelectionName: selection, SelectionMuted: selection, Name: base, Detail: base, Background: base, Base: base, Separator: separator, Tree: tree, Stopped: stopped, Status: separator, SearchMatch: searchMatch, SelectionMatch: selectionMatch}
+	done := renderer.DefaultStyle()
+	done.Foreground = 2 // ANSI green, as the bars' indexed Done color
+	return RenderStyles{Selection: selection, SelectionName: selection, SelectionMuted: selection, Name: base, Detail: base, Background: base, Base: base, Separator: separator, Tree: tree, Stopped: stopped, Status: separator, SearchMatch: searchMatch, SelectionMatch: selectionMatch, AgentDone: done}
 }
 
 // Preview is a bounded view of the selected pane's visible frame.
@@ -180,8 +186,11 @@ type Model struct {
 	// tab is the active tab: sessions, or scrollback content.
 	tab     Tab
 	content *contentState
-	// bell is the attention glyph; zero draws the Nerd Font bell.
-	bell rune
+	// glyphs draws the status cell, its spinner resolved against the agents
+	// config; the zero set draws Nerd Font glyphs.
+	glyphs       ui.GlyphSet
+	hideAgents   bool
+	spinnerFrame uint64
 	// folded names the section headers the user collapsed. It is local
 	// presentation state, kept across publications by section label.
 	folded map[string]bool
@@ -241,19 +250,52 @@ func New(lines []protocol.PickerLine, config Config) *Model {
 	return m
 }
 
-// SetAttentionGlyph selects the glyph drawn for rows with a pending
-// attention event, from the client's resolved ui.glyphs set.
-func (m *Model) SetAttentionGlyph(bell rune) {
-	if m != nil {
-		m.bell = bell
+// SetStatusGlyphs selects the glyphs of the status cell from the client's
+// resolved ui.glyphs set, and applies its agents config: agents.activity = off
+// hides agent activity, and agents.spinner replaces the set's spinner or turns
+// it off. A nil config keeps the defaults.
+func (m *Model) SetStatusGlyphs(glyphs ui.GlyphSet, agents *domain.AgentsConfig) {
+	if m == nil {
+		return
+	}
+	glyphs = glyphs.OrNerd()
+	m.glyphs, m.hideAgents = glyphs, false
+	if agents == nil {
+		return
+	}
+	m.hideAgents = !agents.Activity
+	if agents.SpinnerSet {
+		m.glyphs.Spinner = agents.Spinner
 	}
 }
 
-func (m *Model) attentionMarker() string {
-	if m.bell == 0 {
-		return " " + string(ui.AttentionGlyph)
+// SetSpinnerFrame selects the spinner frame drawn for Working rows. Any value
+// is valid: it wraps around the frame set.
+func (m *Model) SetSpinnerFrame(frame uint64) {
+	if m != nil {
+		m.spinnerFrame = frame
 	}
-	return " " + string(m.bell)
+}
+
+// statusMarker is the glyph of one row's status cell, by the bars' priority:
+// bell for attention or a blocked agent, then done, then the working spinner.
+// done reports the Done glyph; ok is false when the row draws no cell.
+func (m *Model) statusMarker(line protocol.PickerLine) (marker string, done, ok bool) {
+	agent := line.Agent
+	if m.hideAgents {
+		agent = domain.AgentActivityNone
+	}
+	// OrNerd only replaces a zero set, so a configured empty spinner stays off.
+	glyphs := m.glyphs.OrNerd()
+	switch {
+	case line.Attention || agent == domain.AgentActivityBlocked:
+		return " " + string(glyphs.Attention), false, true
+	case agent == domain.AgentActivityDone:
+		return " " + string(glyphs.Done), true, true
+	case agent == domain.AgentActivityWorking && len(glyphs.Spinner) != 0:
+		return " " + string(glyphs.Spinner[m.spinnerFrame%uint64(len(glyphs.Spinner))]), false, true
+	}
+	return "", false, false
 }
 
 // Intent reports which picker produced this model.

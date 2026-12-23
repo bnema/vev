@@ -268,7 +268,7 @@ func lineStatusBadge(status protocol.PickerLineStatus) string {
 
 // renderList draws each visible row. Unfiltered rows hang in their tree: a
 // dimmed branch prefix, the name (bold on unselected live session and host
-// headers), the attention marker, then for headers a right-aligned muted
+// headers), the status cell, then for headers a right-aligned muted
 // detail and a problem dot. Filtered rows are flat and ranked, and a tab row
 // names its session first ("work › shell"). A tight width truncates the
 // detail before the name.
@@ -369,10 +369,19 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			drawStatusBadge(frame, rect, y, clipX, badge, base, r.line.Status, styles.ProblemBold)
 			continue
 		}
+		marker, done, marked := m.statusMarker(r.line)
+		markerStyle := base
+		// The selected row keeps its own colors: a foreground under its
+		// inverse video would paint the cell's background.
+		if done && idx != m.selected && styles.AgentDone != (renderer.Style{}) {
+			markerStyle.Foreground = styles.AgentDone.Foreground
+			markerStyle.HasForegroundRGB = styles.AgentDone.HasForegroundRGB
+			markerStyle.ForegroundRGB = styles.AgentDone.ForegroundRGB
+		}
 		if r.rendersAsHeader() {
-			if r.line.Attention && x < contentClipX {
-				// A session header rings when any of its tabs does.
-				x = ui.DrawText(frame, x, rect.Y+y, contentClipX, m.attentionMarker(), base)
+			if marked && x < contentClipX {
+				// A session header shows the highest state of its tabs.
+				x = ui.DrawText(frame, x, rect.Y+y, contentClipX, marker, markerStyle)
 			}
 			// The short detail (tab count, attached marker) is right-aligned
 			// before the badge, muted but not dimmed so it stays readable.
@@ -386,8 +395,8 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			continue
 		}
 
-		if r.line.Attention {
-			x = ui.DrawText(frame, x, rect.Y+y, clipX, m.attentionMarker(), base)
+		if marked {
+			x = ui.DrawText(frame, x, rect.Y+y, clipX, marker, markerStyle)
 		}
 
 		if r.line.Detail != "" && x < clipX {

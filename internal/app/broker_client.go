@@ -332,6 +332,7 @@ func runBrokerClient(ctx context.Context, cfg brokerClientConfig) error {
 	}
 	picker := client.NewPicker(clk, 0, attachmentEnv.Color)
 	picker.SetGlyphs(attachmentEnv.Glyphs)
+	picker.SetAgents(attachmentEnv.Agents)
 	presentation := &brokerClientPresentation{terminal: cfg.Terminal, picker: picker, ui: cfg.UI, onState: cfg.OnState, clock: clk, glyphs: attachmentEnv.Glyphs}
 	supervisor, err := client.NewSupervisor(client.SupervisorConfig{
 		Logger:                   cfg.Logger,
@@ -738,6 +739,7 @@ func configuredTerminalAttachmentEnvironment(log *slog.Logger) client.Attachment
 	env := userTerminalAttachmentEnvironment(log, cfg.Terminal)
 	env.EchoPredict = cfg.Echo.Predict
 	env.Glyphs = clientGlyphs(cfg.UI, env.TermEnv)
+	env.Agents = &cfg.Agents
 	return env
 }
 
@@ -751,6 +753,7 @@ func outerTerminalAttachmentEnvironment(log *slog.Logger) client.AttachmentEnvir
 	env.KittyKeyboard = cfg.Keyboard.KittyProtocol
 	env.EchoPredict = cfg.Echo.Predict
 	env.Glyphs = clientGlyphs(cfg.UI, env.TermEnv)
+	env.Agents = &cfg.Agents
 	return env
 }
 
