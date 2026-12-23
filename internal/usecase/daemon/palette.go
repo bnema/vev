@@ -577,7 +577,8 @@ func (d *Daemon) executePaletteDecision(ac *attachedClient, entry *session, effe
 func (d *Daemon) executePaletteCreateDestination(ac *attachedClient, entry *session, effect *attachmentEffect, generation uint64, rawQuery string, createDestination palette.Result) {
 	name, _, _, _, _, _ := createDestination.CreateSessionDestination()
 	exec := paletteExec{d: d, sess: entry, attachment: entry, ac: ac, effect: effect}
-	if err := exec.validateCreateSessionDestination(effect, createDestination); err != nil {
+	snapshotGeneration, err := exec.validateCreateSessionDestination(effect, createDestination)
+	if err != nil {
 		ac.paletteFailure(generation, rawQuery, errCreateDestinationUnavailable.Error())
 		d.invalidateRender(entry, ac, true, "palette.go")
 		return
@@ -592,7 +593,7 @@ func (d *Daemon) executePaletteCreateDestination(ac *attachedClient, entry *sess
 		d.invalidateRender(entry, ac, true, "palette.go")
 		return
 	}
-	err := exec.createSessionOnValidatedDestination(effect, createDestination, name)
+	err = exec.createSessionOnValidatedDestination(effect, createDestination, name, snapshotGeneration)
 	if err != nil && !errors.Is(err, errAttachmentTransition) {
 		d.reportAttachmentError(entry, domain.UserErr(domain.NoticeSessionUnavailable, "couldn't create session", err))
 		return
@@ -879,23 +880,26 @@ func (e paletteExec) CreateSessionNamed(name string) error {
 	return e.d.createSessionAndSwitchForAttachment(e.effect, name)
 }
 
-func (e paletteExec) validateCreateSessionDestination(effect *attachmentEffect, result palette.Result) error {
+// validateCreateSessionDestination returns the generation of the route
+// snapshot the destination was judged against, zero for the serving daemon.
+// Snapshots published since the row was built do not invalidate it.
+func (e paletteExec) validateCreateSessionDestination(effect *attachmentEffect, result palette.Result) (uint64, error) {
 	_, kind, _, _, route, ok := result.CreateSessionDestination()
 	if !ok {
-		return errCreateDestinationUnavailable
+		return 0, errCreateDestinationUnavailable
 	}
 	switch kind {
 	case palette.CreateSessionOnServingDaemon:
-		return nil
+		return 0, nil
 	case palette.CreateSessionOnLocalRoute, palette.CreateSessionOnRemoteHost:
 		// Another daemon is a client route: its reference must still name a
 		// daemon of the kind shown in the latest snapshot.
 		if e.ac == nil {
-			return errCreateDestinationUnavailable
+			return 0, errCreateDestinationUnavailable
 		}
-		snapshotGeneration, ok := result.CreateSessionSnapshotGeneration()
-		if !ok || snapshotGeneration == 0 {
-			return errCreateDestinationUnavailable
+		rowGeneration, ok := result.CreateSessionSnapshotGeneration()
+		if !ok || rowGeneration == 0 {
+			return 0, errCreateDestinationUnavailable
 		}
 		want := protocol.RouteKindLocal
 		if kind == palette.CreateSessionOnRemoteHost {
@@ -903,26 +907,27 @@ func (e paletteExec) validateCreateSessionDestination(effect *attachmentEffect, 
 		}
 		snapshot := e.ac.routeSnapshotCopy()
 		got, valid := routeCreationKind(snapshot, route)
-		if !valid || snapshot.Generation != snapshotGeneration || got != want {
-			return errCreateDestinationUnavailable
+		if !valid || snapshot.Generation == 0 || got != want {
+			return 0, errCreateDestinationUnavailable
 		}
 		if effect == nil && snapshot.Active != route {
-			return errCreateDestinationUnavailable
+			return 0, errCreateDestinationUnavailable
 		}
-		return nil
+		return snapshot.Generation, nil
 	default:
-		return errCreateDestinationUnavailable
+		return 0, errCreateDestinationUnavailable
 	}
 }
 
 func (e paletteExec) createSessionOnDestination(effect *attachmentEffect, result palette.Result, name string) error {
-	if err := e.validateCreateSessionDestination(effect, result); err != nil {
+	snapshotGeneration, err := e.validateCreateSessionDestination(effect, result)
+	if err != nil {
 		return err
 	}
-	return e.createSessionOnValidatedDestination(effect, result, name)
+	return e.createSessionOnValidatedDestination(effect, result, name, snapshotGeneration)
 }
 
-func (e paletteExec) createSessionOnValidatedDestination(effect *attachmentEffect, result palette.Result, name string) error {
+func (e paletteExec) createSessionOnValidatedDestination(effect *attachmentEffect, result palette.Result, name string, snapshotGeneration uint64) error {
 	if err := domain.ValidateSessionName(name); err != nil {
 		return err
 	}
@@ -944,7 +949,6 @@ func (e paletteExec) createSessionOnValidatedDestination(effect *attachmentEffec
 	switch kind {
 	case palette.CreateSessionOnLocalRoute, palette.CreateSessionOnRemoteHost:
 		// The client creates it through its broker and swaps to it.
-		snapshotGeneration, _ := result.CreateSessionSnapshotGeneration()
 		action := protocol.RouteCreateSessionAction{
 			RequestID: requestID, SnapshotGeneration: snapshotGeneration,
 			Key: route.Key, Generation: route.Generation, SessionName: name,

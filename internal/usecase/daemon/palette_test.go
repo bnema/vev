@@ -123,7 +123,7 @@ func TestRemoteCreateSessionDestinationRequiresAttachmentEffect(t *testing.T) {
 	result := palette.NewCreateSessionDestination(
 		palette.CreateSessionOnRemoteHost, "host-a", "", protocol.RouteRef{Key: 1, Generation: 1}, 1,
 	)
-	err := (paletteExec{}).validateCreateSessionDestination(nil, result)
+	_, err := (paletteExec{}).validateCreateSessionDestination(nil, result)
 	require.ErrorIs(t, err, errCreateDestinationUnavailable)
 }
 
