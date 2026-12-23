@@ -7,12 +7,12 @@ import (
 	"os"
 	"sync"
 
+	"bnema.dev/libnefer/mux/rawterm"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/client"
 	"bnema.dev/vev/internal/usecase/confirm"
-	"bnema.dev/vev/pkg/rawterm"
 )
 
 // terminalIsInteractive reports whether the prompt can read its answer from a

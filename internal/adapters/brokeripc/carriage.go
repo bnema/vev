@@ -1,7 +1,7 @@
 package brokeripc
 
 import (
-	"bnema.dev/vev/internal/adapters/streamframe"
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/protocol/wire"
 )
 
@@ -10,9 +10,9 @@ import (
 // (4-byte big-endian length then payload) into the pipe, Recv reads one
 // complete envelope back out, and Close settles the pipe. Framing, the bounded
 // egress queue, and close-unblocks-IO behavior all come from the shared
-// streamframe implementation; this adapter owns no frame format of its own.
+// frame package implementation; this adapter owns no frame format of its own.
 type carriage struct {
-	framer *streamframe.Framer
+	framer *frame.Framer
 }
 
 var _ wire.BoundedTransport = (*carriage)(nil)
@@ -22,7 +22,7 @@ var _ wire.BoundedTransport = (*carriage)(nil)
 // above it, so the carriage ceiling is the protocol absolute limit.
 func newCarriage(pipe *streamPipe) *carriage {
 	return &carriage{
-		framer: streamframe.NewFramer(pipe, pipe, func() error { pipe.closeWith(nil); return nil }, streamframe.WithMaxEnvelope(wire.AbsoluteEnvelopeLimit)),
+		framer: frame.NewFramer(pipe, pipe, func() error { pipe.closeWith(nil); return nil }, frame.WithMaxEnvelope(wire.AbsoluteEnvelopeLimit)),
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/brokerstore"
@@ -18,7 +19,6 @@ import (
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/usecase/broker"
-	"bnema.dev/vev/pkg/safedir"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )

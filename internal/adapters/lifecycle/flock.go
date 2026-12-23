@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 // ErrBusy reports that another process currently owns durable session state.

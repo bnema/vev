@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/protocol/wire"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // socketFileName is the fixed name of the daemon's listening socket within

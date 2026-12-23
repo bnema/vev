@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 type Component string

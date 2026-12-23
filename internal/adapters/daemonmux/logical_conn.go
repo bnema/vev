@@ -10,7 +10,7 @@
 // therefore never blocked by a slow or stalled consumer, and a consumer that
 // never reads lets the engine reset only its own stream. Its write side splits
 // each outbound byte slice into chunks at or below the negotiated
-// StreamChunkLimit and hands them to Pump.Send as Data frames, so streamframe
+// StreamChunkLimit and hands them to Pump.Send as Data frames, so the frame package
 // sees one ordered byte stream and applies the 4-byte session framing on top.
 //
 // The open side maps a ports.BrokerOpenStreamRequest to one mux Open and its
@@ -28,7 +28,7 @@ import (
 	"io"
 	"sync"
 
-	"bnema.dev/vev/internal/adapters/streamframe"
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol/wire"
@@ -295,10 +295,10 @@ func (c *LogicalConnection) SendEnvelope(payload []byte) error {
 		return c.terminalError()
 	}
 	if len(payload) > wire.AbsoluteEnvelopeLimit {
-		return streamframe.ErrTooLarge
+		return frame.ErrTooLarge
 	}
 	err := c.raw.Send(wire.Envelope{Payload: payload})
-	if errors.Is(err, ErrLogicalClosed) || errors.Is(err, streamframe.ErrClosed) {
+	if errors.Is(err, ErrLogicalClosed) || errors.Is(err, frame.ErrClosed) {
 		// A peer Reset may not have reached this connection yet.
 		c.settleFromCause()
 		return c.terminalError()
@@ -378,7 +378,7 @@ func (c *LogicalConnection) watch() {
 		return
 	}
 	// Closing the framed transport also closes the byte stream and joins
-	// streamframe's writer, so a self-terminating stream leaves no goroutine
+	// the frame writer, so a self-terminating stream leaves no goroutine
 	// behind.
 	_ = c.raw.Close()
 }
@@ -501,8 +501,8 @@ func (c *LogicalConnection) terminalError() error {
 // Take, blocking on the pump's per-stream Watch and ending on the stream's
 // terminal channel or the pump's Done; Write splits an outbound slice at the
 // negotiated chunk ceiling and sends each piece as one Data frame. Close
-// unblocks both directions. Exactly one reader is expected (streamframe
-// serializes Recv), and concurrent writes are serialized by streamframe too.
+// unblocks both directions. Exactly one reader is expected (the frame package
+// serializes Recv), and concurrent writes are serialized by the frame package too.
 type muxStreamPipe struct {
 	pump       *Pump
 	id         PhysicalStreamID
@@ -613,18 +613,18 @@ func (s *muxStreamPipe) Close() error {
 	return nil
 }
 
-// muxTransport adapts the ordered byte stream to wire.Transport: streamframe
-// owns the 4-byte length framing, and sessionwire owns any typed conversion at the consuming endpoint. Closing it closes the byte stream and joins streamframe's writer.
+// muxTransport adapts the ordered byte stream to wire.Transport: the frame package
+// owns the 4-byte length framing, and sessionwire owns any typed conversion at the consuming endpoint. Closing it closes the byte stream and joins the frame writer.
 type muxTransport struct {
 	pipe   *muxStreamPipe
-	framer *streamframe.Framer
+	framer *frame.Framer
 }
 
 var _ wire.Transport = (*muxTransport)(nil)
 
 // newMuxTransport frames the byte stream into typed envelopes.
 func newMuxTransport(pipe *muxStreamPipe) *muxTransport {
-	return &muxTransport{pipe: pipe, framer: streamframe.NewFramer(pipe, pipe, pipe.Close)}
+	return &muxTransport{pipe: pipe, framer: frame.NewFramer(pipe, pipe, pipe.Close)}
 }
 
 func (t *muxTransport) Send(envelope wire.Envelope) error { return t.framer.Send(envelope.Payload) }

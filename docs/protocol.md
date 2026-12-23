@@ -256,12 +256,12 @@ than `KillResult` and `CommandResult`.
 | Item | Ceiling | Owner |
 |---|---|---|
 | Preamble envelope | 4 KiB (`wire.PreambleLimit`), exact magic/epoch/version/role | `protocol/wire/preamble.go`, `sessionwire/proto_handshake.go` |
-| Absolute envelope | 16 MiB (`wire.AbsoluteEnvelopeLimit`), enforced before allocation | `protocol/wire/preamble.go`, `streamframe` |
+| Absolute envelope | 16 MiB (`wire.AbsoluteEnvelopeLimit`), enforced before allocation | `protocol/wire/preamble.go`, `libnefer/mux/frame` |
 | Control envelope: every variant except `Input`, `ImagePush`, `Output`, `NavigationInventoryResponse`, `PickerSnapshot`, and `CatalogueUpdate`, which may use the negotiated envelope ceiling | 1 MiB (`wire.ControlEnvelopeLimit`) | `protocol/wire/preamble.go`, `sessionwire/proto_limits.go` |
 | `Output.Data` | `MaxOutputDataLen` = 16776809 (16 MiB minus worst-case Protobuf overhead) | `protocol/session.go` |
 | Image envelope | 16 MiB absolute (image data rides the envelope ceiling) | `sessionwire` image converters |
-| Queued envelopes per connection | 8 messages, 32 MiB bytes (`streamframe` defaults), then backpressure; sync sends uncharged, async charged once | `adapters/streamframe` |
-| Encoding buffer | bounded per-connection framing buffers owned by `streamframe` | `adapters/streamframe` |
+| Queued envelopes per connection | 8 messages, 32 MiB bytes (`libnefer/mux/frame` defaults), then backpressure; sync sends uncharged, async charged once | `libnefer/mux/frame` |
+| Encoding buffer | bounded per-connection framing buffers owned by `libnefer/mux/frame` | `libnefer/mux/frame` |
 | Output states in flight | 8 (`MaxOutputWindow`) preferred for QUIC/IPC/SSH | daemon, negotiated down |
 | Unacknowledged Output bytes | 2 MiB (`MaxOutputWindowBytes`); one frame always allowed when none is in flight | daemon |
 | Broker stream window | 4 MiB per stream and direction (`brokerwire.StreamWindowBytes`), returned by `StreamWindowUpdate` | `adapters/brokerwire`, enforced in `adapters/brokeripc` |

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/domain"
@@ -14,7 +15,6 @@ import (
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/catalogue"
 	"bnema.dev/vev/internal/usecase/broker"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // productionBrokerLayout is the single production broker filesystem contract.

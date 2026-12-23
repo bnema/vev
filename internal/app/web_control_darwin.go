@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/platform"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // Darwin has no abstract Unix sockets, so the control interface binds a

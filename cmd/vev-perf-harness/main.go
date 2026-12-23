@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 func main() {

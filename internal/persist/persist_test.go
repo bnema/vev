@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 func privateDir(t *testing.T) string { t.Helper(); return filepath.Join(t.TempDir(), "vev") }

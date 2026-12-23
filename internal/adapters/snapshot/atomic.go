@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 func (r *Repository) ensureSession(id domain.IncarnationID) error {

@@ -73,6 +73,10 @@ func TestImportBoundaries(t *testing.T) {
 var externalDependencyOwners = map[string][]packageLayer{
 	"google.golang.org/protobuf/": {layerAdapter, layerApp, layerWire, layerTestSupport, layerScript},
 	"github.com/quic-go/quic-go":  {layerAdapter, layerApp},
+	// vev's shared terminal building blocks, confined like other technology imports.
+	"bnema.dev/libnefer/mux/frame":   {layerAdapter},
+	"bnema.dev/libnefer/mux/rawterm": {layerAdapter, layerApp, layerCommand},
+	"bnema.dev/libnefer/mux/safedir": {layerAdapter, layerApp, layerCommand, layerLogging, layerPkg},
 }
 
 func TestExternalDependencyBoundaries(t *testing.T) {
@@ -92,7 +96,7 @@ func TestImportBoundaryNegativeFixtures(t *testing.T) {
 		{"usecase rejects wire", modulePath + "/internal/usecase/daemon", modulePath + "/internal/protocol/wire", false, false},
 		{"usecase rejects adapter", modulePath + "/internal/usecase/client", modulePath + "/internal/adapters/ipc", false, false},
 		{"domain rejects ports", modulePath + "/internal/domain", modulePath + "/internal/ports", false, false},
-		{"pkg rejects internal", modulePath + "/pkg/rawterm", modulePath + "/internal/domain", false, false},
+		{"pkg rejects internal", modulePath + "/pkg/kv", modulePath + "/internal/domain", false, false},
 		{"snapshot adapter accepts codec", modulePath + "/internal/adapters/snapshot", modulePath + "/internal/snapshotcodec", false, true},
 		{"daemon accepts snapshot codec", modulePath + "/internal/usecase/daemon", modulePath + "/internal/snapshotcodec", false, true},
 		{"other adapter rejects snapshot codec", modulePath + "/internal/adapters/ipc", modulePath + "/internal/snapshotcodec", false, false},
@@ -102,7 +106,7 @@ func TestImportBoundaryNegativeFixtures(t *testing.T) {
 		{"snapshot adapter rejects usecase", modulePath + "/internal/adapters/snapshot", modulePath + "/internal/usecase/daemon", false, false},
 		{"other adapter rejects usecase", modulePath + "/internal/adapters/ipc", modulePath + "/internal/usecase/client", false, false},
 		{"usecase test may use wire fixture", modulePath + "/internal/usecase/client", modulePath + "/internal/protocol/wire", true, true},
-		{"pkg test still rejects internal", modulePath + "/pkg/rawterm", modulePath + "/internal/domain", true, false},
+		{"pkg test still rejects internal", modulePath + "/pkg/kv", modulePath + "/internal/domain", true, false},
 		// P1.1 broker ownership: broker consumes ports/protocol/domain
 		// (catalogue counts as protocol family) and no sibling use case.
 		{"broker accepts ports", modulePath + "/internal/usecase/broker", modulePath + "/internal/ports", false, true},

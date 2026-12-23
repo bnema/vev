@@ -17,8 +17,8 @@ import (
 	"sync"
 	"syscall"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/ports"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 const MaxFileBytes = 16 << 20

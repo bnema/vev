@@ -1,6 +1,6 @@
 // Package quic carries complete serialized Protobuf envelopes over one
 // bidirectional QUIC stream per connection. The stream is framed with the
-// shared streamframe protocol (4-byte big-endian length, no type byte);
+// shared frame protocol (4-byte big-endian length, no type byte);
 // typed wrapping stays in sessionwire. QUIC library types never leave
 // this package: composition sees only wire.Transport, wire.Dialer, and
 // wire.Listener.
@@ -19,7 +19,7 @@ import (
 
 	quicgo "github.com/quic-go/quic-go"
 
-	"bnema.dev/vev/internal/adapters/streamframe"
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol/wire"
 )
@@ -49,11 +49,11 @@ var (
 	errFingerprint  = errors.New("quic: certificate fingerprint mismatch")
 )
 
-// Terminal framing errors reuse the streamframe taxonomy so callers
+// Terminal framing errors reuse the frame package taxonomy so callers
 // match one error set across IPC, SSH, and QUIC carriages.
 var (
-	errZeroLength = streamframe.ErrZeroLength
-	errTooLarge   = streamframe.ErrTooLarge
+	errZeroLength = frame.ErrZeroLength
+	errTooLarge   = frame.ErrTooLarge
 )
 
 // Config tunes one QUIC endpoint. Zero values select the normative
@@ -184,7 +184,7 @@ func clientTLSConfig(serverName string, fingerprint []byte) *tls.Config {
 type Transport struct {
 	conn   *quicgo.Conn
 	stream *quicgo.Stream
-	framer *streamframe.Framer
+	framer *frame.Framer
 	// packetConn is the dialer-owned local socket behind conn; the listener
 	// owns its own socket and passes nil.
 	packetConn net.PacketConn
@@ -231,7 +231,7 @@ func newTransport(conn *quicgo.Conn, stream *quicgo.Stream, packetConn net.Packe
 		events:       make(chan ports.LinkEvent, 4),
 		teardownDone: make(chan struct{}),
 	}
-	t.framer = streamframe.NewFramer(stream, stream, t.closeStream)
+	t.framer = frame.NewFramer(stream, stream, t.closeStream)
 	// The single-stream contract is enforced for the whole connection
 	// lifetime by quic-go's role limits (no unidirectional streams, no
 	// server-initiated streams) plus the guard watcher. There is no
@@ -378,7 +378,7 @@ func (t *Transport) Recv() (wire.Envelope, error) {
 // before any payload buffer exists. It backs the bootstrap auth record so
 // an unauthenticated peer cannot force a large pre-auth allocation by
 // advertising a huge frame and stalling. Zero-length dial probes are
-// skipped exactly like Recv, and the shared streamframe framer enforces the
+// skipped exactly like Recv, and the shared framer enforces the
 // same framing as every other carriage. It reads through the transport's one
 // framer, so it must only be used before regular Send/Recv traffic begins.
 func (t *Transport) RecvBounded(limit uint64) (wire.Envelope, error) {
@@ -393,7 +393,7 @@ func (t *Transport) recvSkippingProbes(read func() ([]byte, error)) (wire.Envelo
 	end := t.observe(ports.RuntimeAdapterReceiveStart, 0)
 	for skipped := 0; ; skipped++ {
 		payload, err := read()
-		if errors.Is(err, streamframe.ErrZeroLength) {
+		if errors.Is(err, frame.ErrZeroLength) {
 			if skipped >= maxSkippedProbes {
 				end(false)
 				return wire.Envelope{}, errZeroLength
@@ -540,11 +540,11 @@ func mapFramerError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, streamframe.ErrZeroLength):
+	case errors.Is(err, frame.ErrZeroLength):
 		return errZeroLength
-	case errors.Is(err, streamframe.ErrTooLarge):
+	case errors.Is(err, frame.ErrTooLarge):
 		return errTooLarge
-	case errors.Is(err, streamframe.ErrClosed):
+	case errors.Is(err, frame.ErrClosed):
 		return errNotConnected
 	default:
 		var appErr *quicgo.ApplicationError

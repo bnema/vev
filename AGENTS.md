@@ -24,7 +24,7 @@ go test ./internal/adapters/ipc ./internal/usecase/daemon -run '^$' -bench=. -be
 - Set `VEV_LOG=debug|warn|error` to change log verbosity (default info).
 - Logs live in `$XDG_STATE_HOME/vev`, or `~/.local/state/vev` when unset.
 - Use feature worktrees under `.worktrees/<branch-name>`. Remove the worktree once its branch is merged or abandoned (`git worktree remove <path>`).
-- Create vev-owned private directories with `pkg/safedir.EnsurePrivate`, not `os.MkdirAll`.
+- Create vev-owned private directories with `safedir.EnsurePrivate` (`bnema.dev/libnefer/mux/safedir`), not `os.MkdirAll`.
 
 ## Architecture rules
 
@@ -76,7 +76,7 @@ Before touching daemon teardown paths, read the lock-ordering notes at the top o
 
 ## Wire protocol
 
-Typed messages and negotiated version live in `internal/protocol`. Remote discovery JSON lives in `internal/protocol/catalogue`. Protobuf schemas, generated wire envelopes, strict scanning, encoded bounds, and raw carriage interfaces live in `internal/protocol/wire`; `internal/adapters/sessionwire` owns semantic conversion and Output compression. Shared stream framing lives in `internal/adapters/streamframe`.
+Typed messages and negotiated version live in `internal/protocol`. Remote discovery JSON lives in `internal/protocol/catalogue`. Protobuf schemas, generated wire envelopes, strict scanning, encoded bounds, and raw carriage interfaces live in `internal/protocol/wire`; `internal/adapters/sessionwire` owns semantic conversion and Output compression. Shared stream framing lives in `bnema.dev/libnefer/mux/frame`.
 
 - Stream frames are a 4-byte big-endian length followed by one complete serialized directional Protobuf envelope.
 - Client and server directions are separate closed `oneof` unions in `internal/protocol/wire/schema/envelope.proto`.

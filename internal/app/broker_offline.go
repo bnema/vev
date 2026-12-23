@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/brokerstore"
@@ -26,7 +27,6 @@ import (
 	"bnema.dev/vev/internal/platform"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/usecase/broker"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // Offline broker foreground composition.

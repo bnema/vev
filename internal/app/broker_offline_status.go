@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/platform"
 	"bnema.dev/vev/internal/ports"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // Detached connect-or-spawn and status.

@@ -16,7 +16,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 // real I/O: exercises OS process inspection, subprocesses or file-backed terminal I/O.

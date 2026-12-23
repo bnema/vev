@@ -125,7 +125,7 @@ type Layout struct {
 //
 // ResolveLayout validates the root textually and stops at the first component
 // that does not exist yet, so the composing caller calls this once
-// pkg/safedir.EnsurePrivate has created the runtime, state, and log
+// safedir.EnsurePrivate has created the runtime, state, and log
 // directories. It closes the gap between that validation and the first use of
 // the created paths: a component swapped for a symlink in the window fails
 // closed instead of being followed.

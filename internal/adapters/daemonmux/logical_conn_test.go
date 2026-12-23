@@ -172,7 +172,7 @@ func awaitStream(pump *Pump, id PhysicalStreamID, deadline time.Time) (StreamSta
 }
 
 // sessionPeer is a test-only daemon-side typed session: it frames the same mux
-// byte stream with streamframe and wraps it with sessionwire's server
+// byte stream with the frame package and wraps it with sessionwire's server
 // connection, so the client's typed connection speaks to a real typed peer.
 type sessionPeer struct {
 	raw   *muxTransport

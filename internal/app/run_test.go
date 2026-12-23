@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/domain"
@@ -22,7 +23,6 @@ import (
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
 	"bnema.dev/vev/pkg/kv"
-	"bnema.dev/vev/pkg/safedir"
 	"github.com/stretchr/testify/require"
 )
 

@@ -7,11 +7,11 @@ import (
 	"os"
 	"time"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/ports"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 const productionBrokerStartupTimeout = 10 * time.Second

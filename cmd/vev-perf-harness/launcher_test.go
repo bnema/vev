@@ -17,7 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 type discardTerminalOutput struct{}

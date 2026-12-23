@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 type harnessMark struct {

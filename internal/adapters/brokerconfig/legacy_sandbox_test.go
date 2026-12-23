@@ -13,7 +13,7 @@ import (
 // any reserved production directory. Reserved directories are compared cleaned
 // and absolute; empty entries are ignored. The result is purely textual: no
 // directory is created here, and the caller secures the paths with
-// pkg/safedir.EnsurePrivate.
+// safedir.EnsurePrivate.
 func ResolveLayout(rawRoot string, reserved []string) (Layout, error) {
 	if rawRoot == "" {
 		return Layout{}, errors.New("brokerconfig: offline root is empty")

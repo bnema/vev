@@ -7,8 +7,8 @@ import (
 	"syscall"
 	"testing"
 
+	"bnema.dev/libnefer/mux/rawterm"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/pkg/rawterm"
 )
 
 func TestSetGeometryPreservesPixelDimensions(t *testing.T) {

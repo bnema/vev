@@ -17,6 +17,7 @@ import (
 
 	snapshotadapter "bnema.dev/vev/internal/adapters/snapshot"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/config"
 	"bnema.dev/vev/internal/adapters/daemonidentity"
@@ -35,7 +36,6 @@ import (
 	"bnema.dev/vev/internal/protocol/wire"
 	"bnema.dev/vev/internal/usecase/daemon"
 	"bnema.dev/vev/internal/usecase/recovery"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // Daemon composition seams replaced by tests.

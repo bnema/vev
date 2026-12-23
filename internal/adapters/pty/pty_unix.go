@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	"bnema.dev/libnefer/mux/rawterm"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/platform"
 	"bnema.dev/vev/internal/ports"
-	"bnema.dev/vev/pkg/rawterm"
 )
 
 // killGracePeriod is how long Close waits for a signalled child to exit before

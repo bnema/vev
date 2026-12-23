@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/lifecycle"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // real I/O: real flock lifecycle locks.

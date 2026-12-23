@@ -6,9 +6,9 @@ import (
 	"errors"
 	"sync"
 
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/adapters/brokerwire"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/streamframe"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol/wire"
@@ -850,7 +850,7 @@ func (c *client) sendAsync(message brokerwire.ClientMessage) error {
 	}
 	if async, ok := c.transport.(wire.AsyncTransport); ok {
 		if err := async.SendAsync(wire.Envelope{Payload: payload}); err != nil {
-			if errors.Is(err, streamframe.ErrBackpressure) {
+			if errors.Is(err, frame.ErrBackpressure) {
 				return ports.BrokerError{Code: ports.BrokerErrorUnavailable, Text: "broker IPC send queue is full"}
 			}
 			return transportFailure(err)

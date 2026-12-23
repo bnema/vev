@@ -69,7 +69,7 @@ func TestBuildCommandForRemoteCommandQuotesEveryWord(t *testing.T) {
 	}
 }
 
-// real I/O: in-memory pipe transport whose synchronous Send borrows streamframe's pooled result channel, which cannot be used inside a synctest bubble.
+// real I/O: in-memory pipe transport whose synchronous Send borrows the frame package's pooled result channel, which cannot be used inside a synctest bubble.
 func TestCloseInterruptsBlockedSend(t *testing.T) {
 	writer := &blockedWriter{started: make(chan struct{}), released: make(chan struct{})}
 	transport := NewTransport(nil, writer, nil)
@@ -106,7 +106,7 @@ func (w *blockedWriter) Close() error {
 	return nil
 }
 
-// real I/O: in-memory pipe transport whose synchronous Send borrows streamframe's pooled result channel, which cannot be used inside a synctest bubble.
+// real I/O: in-memory pipe transport whose synchronous Send borrows the frame package's pooled result channel, which cannot be used inside a synctest bubble.
 func TestTransportRoundTripAndVersionMismatchFrame(t *testing.T) {
 	clientRead, serverWrite := io.Pipe()
 	serverRead, clientWrite := io.Pipe()
@@ -184,7 +184,7 @@ func TestTransportRejectsZeroLengthFrame(t *testing.T) {
 	})
 }
 
-// real I/O: in-memory pipe transport whose synchronous Send borrows streamframe's pooled result channel, which cannot be used inside a synctest bubble.
+// real I/O: in-memory pipe transport whose synchronous Send borrows the frame package's pooled result channel, which cannot be used inside a synctest bubble.
 func TestTransportUsesCanonicalFrameMaximum(t *testing.T) {
 	boundaryPayload := make([]byte, wire.AbsoluteEnvelopeLimit-1)
 	boundaryWire := &bytes.Buffer{}

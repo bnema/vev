@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/ports"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 const (

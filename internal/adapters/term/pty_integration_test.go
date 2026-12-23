@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"bnema.dev/vev/pkg/rawterm"
+	"bnema.dev/libnefer/mux/rawterm"
 )
 
 // openPTYPair opens a real Linux PTY master/slave pair directly via

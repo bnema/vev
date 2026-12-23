@@ -841,7 +841,7 @@ func (c *ListenerConnection) watch() {
 		}
 	}
 	// Closing the framed transport also closes the byte stream and joins
-	// streamframe's writer, so a self-terminating stream leaves no goroutine
+	// the frame writer, so a self-terminating stream leaves no goroutine
 	// behind.
 	_ = c.raw.Close()
 }

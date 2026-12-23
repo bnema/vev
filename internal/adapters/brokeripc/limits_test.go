@@ -16,8 +16,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/adapters/brokerwire"
-	"bnema.dev/vev/internal/adapters/streamframe"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol/catalogue"
@@ -372,7 +372,7 @@ func TestOrderlyDisconnectClassification(t *testing.T) {
 	require.True(t, orderlyDisconnect(&net.OpError{Op: "write", Net: "unix", Err: os.NewSyscallError("write", syscall.EPIPE)}))
 	require.True(t, orderlyDisconnect(net.ErrClosed))
 	require.True(t, orderlyDisconnect(fs.ErrClosed))
-	require.True(t, orderlyDisconnect(fmt.Errorf("write: %w", streamframe.ErrClosed)))
+	require.True(t, orderlyDisconnect(fmt.Errorf("write: %w", frame.ErrClosed)))
 	require.False(t, orderlyDisconnect(ErrMalformedFrame))
 	require.False(t, orderlyDisconnect(ErrProtocol))
 }

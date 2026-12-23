@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/streamframe"
 	"bnema.dev/vev/internal/protocol/wire"
 )
 
@@ -25,7 +25,7 @@ var errFakeRawClosed = errors.New("rawTransportState: closed")
 
 // rawTransportState is one end of a scripted raw framed carriage. RecvBounded
 // records every caller limit and refuses a body above it exactly like a real
-// streamframe framer, so a bridge test observes the bound the bridge applied.
+// frame.Framer, so a bridge test observes the bound the bridge applied.
 type rawTransportState struct {
 	mock      *MockRawFramedTransport
 	mu        sync.Mutex
@@ -71,7 +71,7 @@ func newRawTransport(t *testing.T) *rawTransportState {
 		select {
 		case payload := <-f.inbound:
 			if uint64(len(payload)) > limit {
-				return wire.Envelope{}, streamframe.ErrTooLarge
+				return wire.Envelope{}, frame.ErrTooLarge
 			}
 			return wire.Envelope{Payload: payload}, nil
 		case <-f.closedCh:
@@ -127,7 +127,7 @@ func TestFramedCarrierBridgeBoundsPreambleThenNegotiated(t *testing.T) {
 		oversize := make([]byte, wire.PreambleLimit+1)
 		raw.inbound <- oversize
 		_, err = bridge.Receive(context.Background())
-		require.ErrorIs(t, err, streamframe.ErrTooLarge)
+		require.ErrorIs(t, err, frame.ErrTooLarge)
 
 		ceilings := carrierTestCeilings()
 		require.NoError(t, bridge.Negotiate(ceilings))
@@ -340,6 +340,6 @@ func TestFramedCarrierBridgeOverIPCFramer(t *testing.T) {
 		// length prefix exists on the wire.
 		go func() { _, _ = right.Write(binary.BigEndian.AppendUint32(nil, 1<<20)) }()
 		_, err = bridge.Receive(context.Background())
-		require.ErrorIs(t, err, streamframe.ErrTooLarge)
+		require.ErrorIs(t, err, frame.ErrTooLarge)
 	}))
 }

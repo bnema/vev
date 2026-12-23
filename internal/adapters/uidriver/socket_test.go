@@ -14,9 +14,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
-	"bnema.dev/vev/pkg/safedir"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )

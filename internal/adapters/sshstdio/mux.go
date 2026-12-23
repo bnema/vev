@@ -11,7 +11,7 @@
 //
 // The carriage reuses the existing SSH stdio machinery unchanged: an ssh (or
 // other) child process started with exec.Command argv - never through a shell -
-// whose stdin/stdout are wrapped by the shared streamframe framing and the
+// whose stdin/stdout are wrapped by the shared frame framing and the
 // bounded RecvBounded capability the daemonmux FramedCarrierBridge consumes.
 // One child process is one physical daemonmux connection; logical attachments
 // are multiplexed inside its stdio stream, never mapped to further processes.

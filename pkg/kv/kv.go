@@ -9,7 +9,7 @@ import (
 	"sync"
 	"syscall"
 
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 // Store is an in-memory key/value map persisted by whole-file atomic rewrite.

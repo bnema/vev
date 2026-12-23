@@ -9,9 +9,9 @@ import (
 	"sync"
 	"syscall"
 
+	"bnema.dev/libnefer/mux/rawterm"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
-	"bnema.dev/vev/pkg/rawterm"
 )
 
 // Compile-time check that Terminal satisfies ports.Terminal.

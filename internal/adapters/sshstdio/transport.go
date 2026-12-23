@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"bnema.dev/vev/internal/adapters/streamframe"
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol/wire"
 )
@@ -23,8 +23,8 @@ import (
 const sshCloseTimeout = 3 * time.Second
 
 var (
-	ErrZeroLengthFrame = streamframe.ErrZeroLength
-	ErrFrameTooLarge   = streamframe.ErrTooLarge
+	ErrZeroLengthFrame = frame.ErrZeroLength
+	ErrFrameTooLarge   = frame.ErrTooLarge
 )
 
 type closeFunc func() error
@@ -85,17 +85,17 @@ func newTransport(r io.Reader, w io.Writer, closeFn closeFunc, eofErr eofErrFunc
 			t.writerCloser = closer
 		}
 	}
-	// Framing, queueing, and the writer live in streamframe; this adapter
+	// Framing, queueing, and the writer live in the frame package; this adapter
 	// keeps reader cancellation, process waiting, and EOF mapping. The
 	// framer's closer releases owned streams so Close unblocks Recv.
-	t.framer = streamframe.NewFramer(t.r, &serializedWriter{w: t.w}, t.closeOwnedStreams)
+	t.framer = frame.NewFramer(t.r, &serializedWriter{w: t.w}, t.closeOwnedStreams)
 	return t
 }
 
 var _ wire.BoundedTransport = (*transport)(nil)
 
-// serializedWriter serializes concurrent streamframe writes over one child
-// stdin pipe; streamframe already serializes queue admission, this guards
+// serializedWriter serializes concurrent frame writes over one child
+// stdin pipe; the framer already serializes queue admission, this guards
 // the raw Write against interleaving.
 type serializedWriter struct {
 	mu sync.Mutex
@@ -111,7 +111,7 @@ func (w *serializedWriter) Write(p []byte) (int, error) {
 type transport struct {
 	r              io.Reader
 	w              io.Writer
-	framer         *streamframe.Framer
+	framer         *frame.Framer
 	close          closeFunc
 	eofErr         eofErrFunc
 	readerCloser   io.Closer

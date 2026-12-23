@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/platform"
 	"bnema.dev/vev/internal/protocol/wire"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 // ErrDaemonUnreachable is returned when the daemon socket never becomes

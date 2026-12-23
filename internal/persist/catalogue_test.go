@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/pkg/kv"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 func TestCatalogue(t *testing.T) {

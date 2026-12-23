@@ -16,7 +16,7 @@
 // connection rather than admitting an unverified peer (peer_other.go).
 //
 // The carriage reuses the existing IPC framing and transport (NewTransport,
-// streamframe, RecvBounded) and the shared race-safe stale-socket recovery
+// frame, RecvBounded) and the shared race-safe stale-socket recovery
 // (listenUnixStaleSafe). Listener setup creates or validates an owner-only
 // (0700) parent directory with safedir.EnsurePrivate and tightens the bound
 // socket to 0600; a foreign path that is not a socket is refused without being
@@ -34,8 +34,8 @@ import (
 	"path/filepath"
 	"sync"
 
+	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/protocol/wire"
-	"bnema.dev/vev/pkg/safedir"
 )
 
 const (

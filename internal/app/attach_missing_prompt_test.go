@@ -26,12 +26,12 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/rawterm"
 	"bnema.dev/vev/internal/adapters/term"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/usecase/client"
-	"bnema.dev/vev/pkg/rawterm"
 )
 
 // interactiveProbe injects the console decision, standing in for the

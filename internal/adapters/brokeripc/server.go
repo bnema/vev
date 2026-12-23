@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/adapters/brokerwire"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/streamframe"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol/wire"
@@ -944,7 +944,7 @@ func orderlyDisconnect(err error) bool {
 		errors.Is(err, syscall.EPIPE) ||
 		errors.Is(err, net.ErrClosed) ||
 		errors.Is(err, fs.ErrClosed) ||
-		errors.Is(err, streamframe.ErrClosed) ||
+		errors.Is(err, frame.ErrClosed) ||
 		errors.Is(err, ErrConnectionClosed) ||
 		errors.Is(err, ErrSessionClosed) ||
 		errors.Is(err, ErrRegistrationTimeout)

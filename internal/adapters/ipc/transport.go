@@ -5,32 +5,32 @@ import (
 	"net"
 	"sync"
 
-	"bnema.dev/vev/internal/adapters/streamframe"
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol/wire"
 )
 
 // ErrZeroLengthFrame is returned by Recv when an envelope's length field is
 // zero. Kept as an alias so existing callers keep compiling; new code
-// prefers streamframe.ErrZeroLength.
-var ErrZeroLengthFrame = streamframe.ErrZeroLength
+// prefers frame.ErrZeroLength.
+var ErrZeroLengthFrame = frame.ErrZeroLength
 
 // ErrFrameTooLarge is returned by Recv when an envelope's length field
 // exceeds the ceiling, and by Send when a payload is too large to encode.
-var ErrFrameTooLarge = streamframe.ErrTooLarge
+var ErrFrameTooLarge = frame.ErrTooLarge
 
 // ErrBackpressure means the bounded IPC egress queue is full. Callers using
 // SendAsync must treat it as a failed render emission rather than spawning an
 // unbounded queue of their own.
-var ErrBackpressure = streamframe.ErrBackpressure
+var ErrBackpressure = frame.ErrBackpressure
 
-var errClosed = streamframe.ErrClosed
+var errClosed = frame.ErrClosed
 
 // unixTransport implements wire.Transport over a net.Conn (in practice an
 // AF_UNIX SOCK_STREAM connection, but any net.Conn works — this also lets
 // tests exercise it over net.Pipe).
 //
-// Framing, queueing, and close behavior live in streamframe; this adapter
+// Framing, queueing, and close behavior live in the frame package; this adapter
 // retains lifecycle ownership (conn close releases blocked Recv), peer
 // checks, and runtime observation.
 type Option func(*unixTransport)
@@ -44,7 +44,7 @@ func WithRuntimeObserver(observer ports.SerializedRuntimeObserver) Option {
 type unixTransport struct {
 	conn     net.Conn
 	observer ports.SerializedRuntimeObserver
-	framer   *streamframe.Framer
+	framer   *frame.Framer
 
 	operationMu     sync.Mutex
 	operationCount  int
@@ -64,7 +64,7 @@ func NewTransport(conn net.Conn, opts ...Option) wire.Transport {
 			opt(t)
 		}
 	}
-	t.framer = streamframe.NewFramer(conn, conn, conn.Close)
+	t.framer = frame.NewFramer(conn, conn, conn.Close)
 	return t
 }
 
@@ -118,11 +118,11 @@ func (t *unixTransport) RecvBounded(limit uint64) (wire.Envelope, error) {
 
 func mapFramerError(err error) error {
 	switch {
-	case errors.Is(err, streamframe.ErrZeroLength):
+	case errors.Is(err, frame.ErrZeroLength):
 		return ErrZeroLengthFrame
-	case errors.Is(err, streamframe.ErrTooLarge):
+	case errors.Is(err, frame.ErrTooLarge):
 		return ErrFrameTooLarge
-	case errors.Is(err, streamframe.ErrClosed):
+	case errors.Is(err, frame.ErrClosed):
 		return errClosed
 	default:
 		return err

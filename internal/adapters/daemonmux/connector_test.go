@@ -73,7 +73,7 @@ func TestDialErrorClassifiesMissingDaemonSeparately(t *testing.T) {
 }
 
 // rawCarriagePair returns two independent real raw framed transports joined by
-// an in-memory duplex pipe. Each end frames through the shared streamframe
+// an in-memory duplex pipe. Each end frames through the shared frame
 // carriage via the IPC adapter, so the bridge, physical preamble, pump, and
 // sessionwire all run over real framing rather than an in-memory envelope
 // channel.

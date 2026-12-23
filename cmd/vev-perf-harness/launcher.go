@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"bnema.dev/vev/pkg/rawterm"
-	"bnema.dev/vev/pkg/safedir"
+	"bnema.dev/libnefer/mux/rawterm"
+	"bnema.dev/libnefer/mux/safedir"
 )
 
 type launchedProcess interface {
