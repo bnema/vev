@@ -372,7 +372,7 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			drawStatusBadge(frame, rect, y, clipX, badge, base, r.line.Status, styles.ProblemBold)
 			continue
 		}
-		marker, done, marked := m.statusMarker(r.line)
+		marker, done, animates := m.statusMarker(r.line)
 		markerStyle := base
 		// The selected row keeps its own colors: a foreground under its
 		// inverse video would paint the cell's background.
@@ -383,8 +383,8 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 		}
 		if r.rendersAsHeader() {
 			// The glyph follows one blank: both must fit to be drawn.
-			m.spinnerDrawn = m.spinnerDrawn || m.spins(r.line) && x+1 < contentClipX
-			if marked && x < contentClipX {
+			m.spinnerDrawn = m.spinnerDrawn || animates && x+1 < contentClipX
+			if marker != "" && x < contentClipX {
 				// A session header shows the highest state of its tabs.
 				x = ui.DrawText(frame, x, rect.Y+y, contentClipX, marker, markerStyle)
 			}
@@ -400,8 +400,8 @@ func (m *Model) renderList(frame renderer.Frame, rect domain.Rect, styles Render
 			continue
 		}
 
-		m.spinnerDrawn = m.spinnerDrawn || m.spins(r.line) && x+1 < clipX
-		if marked {
+		m.spinnerDrawn = m.spinnerDrawn || animates && x+1 < clipX
+		if marker != "" {
 			x = ui.DrawText(frame, x, rect.Y+y, clipX, marker, markerStyle)
 		}
 

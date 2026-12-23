@@ -284,15 +284,11 @@ func (m *Model) SetSpinnerFrame(frame uint64) {
 // with a spinner of at least two frames. A presenter animates only then.
 func (m *Model) SpinnerDrawn() bool { return m != nil && m.spinnerDrawn }
 
-// spins reports whether line's status cell changes with the spinner frame.
-func (m *Model) spins(line protocol.PickerLine) bool {
-	return !line.Attention && !m.hideAgents && line.Agent == domain.AgentActivityWorking && len(m.glyphs.OrNerd().Spinner) > 1
-}
-
 // statusMarker is the glyph of one row's status cell, by the bars' priority:
 // bell for attention or a blocked agent, then done, then the working spinner.
-// done reports the Done glyph; ok is false when the row draws no cell.
-func (m *Model) statusMarker(line protocol.PickerLine) (marker string, done, ok bool) {
+// done reports the Done glyph and animates a cell that changes with the spinner
+// frame; marker is empty when the row draws no cell.
+func (m *Model) statusMarker(line protocol.PickerLine) (marker string, done, animates bool) {
 	agent := line.Agent
 	if m.hideAgents {
 		agent = domain.AgentActivityNone
@@ -301,11 +297,11 @@ func (m *Model) statusMarker(line protocol.PickerLine) (marker string, done, ok 
 	glyphs := m.glyphs.OrNerd()
 	switch {
 	case line.Attention || agent == domain.AgentActivityBlocked:
-		return " " + string(glyphs.Attention), false, true
+		return " " + string(glyphs.Attention), false, false
 	case agent == domain.AgentActivityDone:
-		return " " + string(glyphs.Done), true, true
+		return " " + string(glyphs.Done), true, false
 	case agent == domain.AgentActivityWorking && len(glyphs.Spinner) != 0:
-		return " " + string(glyphs.Spinner[m.spinnerFrame%uint64(len(glyphs.Spinner))]), false, true
+		return " " + string(glyphs.Spinner[m.spinnerFrame%uint64(len(glyphs.Spinner))]), false, len(glyphs.Spinner) > 1
 	}
 	return "", false, false
 }
