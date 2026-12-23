@@ -187,10 +187,18 @@ func TestAnimatorFollowsForeignAgentEntries(t *testing.T) {
 	})
 }
 
+// ringingRoute is a visited foreign route with a pending bell.
+func ringingRoute(key uint64, name string) protocol.RecentRouteEntry {
+	entry := foreignRoute(key, name, true, domain.AgentActivityNone)
+	entry.Attention, entry.AttentionSeq = true, key
+	return entry
+}
+
 func TestForeignAgentAnimation(t *testing.T) {
 	tests := []struct {
 		name    string
 		entry   protocol.RecentRouteEntry
+		also    []protocol.RecentRouteEntry
 		settled bool
 		spinner bool
 		want    bool
@@ -201,13 +209,16 @@ func TestForeignAgentAnimation(t *testing.T) {
 		{name: "unvisited working is not shown", entry: foreignRoute(1, "a", false, domain.AgentActivityWorking), spinner: true},
 		{name: "unvisited done", entry: foreignRoute(1, "a", false, domain.AgentActivityDone), spinner: true, want: true},
 		{name: "done settled", entry: foreignRoute(1, "a", true, domain.AgentActivityDone), spinner: true, settled: true},
+		{name: "blocked", entry: foreignRoute(1, "a", true, domain.AgentActivityBlocked), want: true},
+		{name: "blocked settled", entry: foreignRoute(1, "a", true, domain.AgentActivityBlocked), settled: true},
+		{name: "settled bell beside a working entry", entry: ringingRoute(1, "a"), also: []protocol.RecentRouteEntry{foreignRoute(2, "b", true, domain.AgentActivityWorking)}, spinner: true, settled: true, want: true},
 		{name: "none", entry: foreignRoute(1, "a", true, domain.AgentActivityNone), spinner: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d, sess, ac, _, releases := newManualTabSession(t, 1)
 			defer releases[0]()
-			ac.setRouteSnapshot(foreignSnapshot(1, tt.entry))
+			ac.setRouteSnapshot(foreignSnapshot(1, append([]protocol.RecentRouteEntry{tt.entry}, tt.also...)...))
 			require.Equal(t, tt.want, sessionViewsAgent(sess, d.routeAgentLookup(), tt.spinner, tt.settled))
 		})
 	}
