@@ -102,11 +102,6 @@ packages:
           dir: internal/usecase/client
           filename: prediction_foreground_mock_test.go
           pkgname: client
-      SpinnerPresentation:
-        config:
-          dir: internal/usecase/client
-          filename: spinner_presentation_mock_test.go
-          pkgname: client
       AttachmentWorker:
         config:
           dir: internal/usecase/client

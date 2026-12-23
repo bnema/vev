@@ -161,12 +161,13 @@ With `agents.activity = on` (default), vev detects agent CLIs running in a pane 
 | Idle | nothing |
 
 - The cell shows one state, by priority: a bell or a waiting agent, then a finished agent, then a working agent. A tab with several agent panes and a session entry with several agent tabs follow the same order, so a finished agent shows even while another one works. The tab you are viewing does not show a finished agent it draws: it shows the spinner while another of its agents works, and nothing otherwise. A finished agent in a hidden floating pane or a collapsed stack member shows until the pane is drawn.
-- The bell-check uses the terminal's ANSI green (bright green when green is too dark against the bar). 16-color terminals use ANSI green in bold; monochrome terminals pulse in bold only. With `theme.palette = off`, `theme = dark`, or `theme = light`, it uses the text color of its tab or session entry. Pickers show it without animation, and always in the terminal's ANSI green.
+- The bell-check uses the terminal's ANSI green (bright green when green is too dark against the bar). 16-color terminals use ANSI green in bold; monochrome terminals pulse in bold only. With `theme.palette = off`, `theme = dark`, or `theme = light`, it uses the text color of its tab or session entry. Pickers show it without animation, in the terminal's ANSI green; the selected row and monochrome terminals use the row style.
 - `jump-attention` (Alt+a) reaches waiting agents through their bell and, once no bell is left, finished agents in this daemon's sessions, oldest first.
 - The status bar and the session picker show these states for sessions on every connected host. A host that cannot be reached shows no agent state. In the status bar, a session this client never visited appears only when its agent waits for you or has finished, or when it rings.
 - Detection reads the bottom of the screen and the terminal title. It is best effort.
 - Once an agent is detected, its terminal bell (agents ring one at the end of a turn) waits until the turn ends. A turn that finishes with Done (shown, or already seen in the tab you are viewing) or a bell rung while the agent waits for an answer raises no extra attention. A turn that ends without Done, such as a short one, rings the bell, and so does a later bell. A bell rung while the agent is still starting, before detection, still shows. Notifications and progress reports still raise attention.
 - `off` stops detection and clears the glyphs; bells from every pane show again.
+- Pickers read `agents.*` when the client starts. The bars follow a live reload.
 
 `agents.spinner` takes a preset or custom frames separated by spaces:
 

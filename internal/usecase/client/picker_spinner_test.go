@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/vev/internal/domain"
@@ -299,49 +299,144 @@ func TestPickerSpinnerStops(t *testing.T) {
 	}
 }
 
-func TestPickerSpinnerDuringRetryWaitUsesOneTicker(t *testing.T) {
+func TestPickerSpinnerTickAndToasts(t *testing.T) {
+	const message = "killed session: a notice long enough to reach across the whole picker box"
 	tests := []struct {
-		name       string
-		transition bool
+		name string
+		size domain.Size
+		// covered puts the working row under the toast.
+		covered bool
 	}{
-		{name: "transition spinner repaints", transition: true},
-		{name: "without a transition spinner"},
+		{name: "toast clear of the written cells", size: domain.Size{Cols: 100, Rows: 30}},
+		{name: "toast over a written cell", size: domain.Size{Cols: 40, Rows: 6}, covered: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				ticks := make(chan time.Time, 1)
-				var rig *spinnerRig
-				rig = startSpinnerRig(t, nil, func(cfg *SupervisorConfig) {
-					if !tt.transition {
-						return
-					}
-					spinner := NewMockSpinnerPresentation(t)
-					spinner.EXPECT().Spinner().RunAndReturn(func() <-chan time.Time {
-						if rig == nil || rig.sup == nil || rig.sup.State().Connectivity != ConnectivityRetryWait {
-							return nil
+				controller, _ := pickerTestController(t)
+				controller.renderer.glyphs = ui.ASCIIGlyphs()
+				controller.ApplySnapshot(routeTestSnapshot(routeTestLocal(spinnerTestSession(domain.AgentActivityWorking))))
+				controller.Notify(domain.Notification{Code: domain.NoticeUser, Severity: domain.NoticeInfo, Message: message})
+				notice := func() string {
+					return spinnerTestCSI.ReplaceAllString(string(controller.RenderNotice(tt.size)), "")
+				}
+				frame := func() {
+					require.NotEmpty(t, controller.Render(tt.size))
+				}
+				tick := func() {
+					controller.renderer.spinnerFrame++
+					controller.renderer.tick = true
+					frame()
+				}
+
+				frame()
+				require.Contains(t, notice(), "killed", "a first render draws the toast")
+				for range 2 {
+					tick()
+					require.Equal(t, tt.covered, strings.Contains(notice(), "killed"), "a tick")
+				}
+				frame()
+				require.Contains(t, notice(), "killed", "every other render redraws it")
+
+				tick()
+				controller.Notify(domain.Notification{Code: domain.NoticeUser, Severity: domain.NoticeWarn, Message: "changed " + message})
+				require.Contains(t, notice(), "changed", "a changed toast is redrawn")
+			})
+		})
+	}
+}
+
+// spinnerRetryTimer is the armed retry timer of a zero-jitter first backoff.
+func (r *spinnerRig) spinnerRetryTimer(t *testing.T) *supervisorTestTimer {
+	t.Helper()
+	for _, timer := range r.clock.snapshotTimers() {
+		if timer.delay == supervisorRetryInitial/2 && !timer.stopped() {
+			return timer
+		}
+	}
+	require.Fail(t, "no retry timer")
+	return nil
+}
+
+func TestPickerAgentActivityAcrossBrokerLoss(t *testing.T) {
+	belled := spinnerTestSession(domain.AgentActivityWorking)
+	belled.Tabs[0].Attention = true
+	tests := []struct {
+		name    string
+		session catalogue.RemoteCatalogSession
+		overlay bool
+		// epoch and revision are the reconnected broker's publication; a zero
+		// epoch makes the reconnection fail for good.
+		epoch    ports.BrokerEpoch
+		revision ports.BrokerRevision
+		shown    string
+		lost     string
+	}{
+		{name: "working, repeated publication", session: spinnerTestSession(domain.AgentActivityWorking), epoch: 3, revision: 2, shown: "shell |", lost: "shell"},
+		{name: "done, newer publication", session: spinnerTestSession(domain.AgentActivityDone), epoch: 3, revision: 3, shown: "shell *", lost: "shell"},
+		{name: "blocked, restarted broker", session: spinnerTestSession(domain.AgentActivityBlocked), epoch: 4, revision: 1, shown: "shell !", lost: "shell"},
+		{name: "bell stays", session: belled, epoch: 3, revision: 3, shown: "shell !", lost: "shell !"},
+		{name: "under the overlay", session: spinnerTestSession(domain.AgentActivityWorking), overlay: true, epoch: 3, revision: 3, shown: "shell |", lost: "shell"},
+		{name: "terminal failure", session: spinnerTestSession(domain.AgentActivityWorking), shown: "shell |", lost: "shell"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				second := newSupervisorTestService(t, ports.BrokerConnectionID{2})
+				if tt.epoch != 0 {
+					snapshot := routeTestSnapshot(routeTestLocal(tt.session))
+					snapshot.Epoch, snapshot.Revision = tt.epoch, tt.revision
+					second.publishSnapshot(snapshot)
+				}
+				rig := startSpinnerRig(t, nil, func(cfg *SupervisorConfig) {
+					first := cfg.Connector
+					var calls int
+					cfg.Connector = newSupervisorTestConnector(t, func(ctx context.Context, _ int) (ports.BrokerNavigator, error) {
+						calls++
+						switch {
+						case calls == 1:
+							return first.Connect(ctx)
+						case tt.epoch == 0:
+							return nil, ports.BrokerError{Code: ports.BrokerErrorIncompatible, Text: "incompatible"}
 						}
-						return ticks
-					}).Maybe()
-					spinner.EXPECT().AdvanceSpinner(mock.Anything).Run(func(state State) { cfg.Render(state) }).Maybe()
-					spinner.EXPECT().StopSpinner().Maybe()
-					cfg.Spinner = spinner
+						return second.port, nil
+					}).port
 				})
-				rig.publish(2, spinnerTestSession(domain.AgentActivityWorking))
+				row := func() string {
+					require.NoError(t, rig.picker.controller.catalogue.Snapshot().Validate())
+					rig.picker.invalidatePresentation()
+					rig.sup.renderCurrent()
+					text := rig.lastText()
+					_, after, found := strings.Cut(text, "shell")
+					require.True(t, found, text)
+					cell := strings.TrimRight(after, " ")
+					if len(cell) >= 2 && strings.ContainsRune("|*!", rune(cell[1])) {
+						return "shell " + cell[1:2]
+					}
+					return "shell"
+				}
+				rig.publish(2, tt.session)
+				require.Equal(t, tt.shown, row())
+				if tt.overlay {
+					openSpinnerOverlay(t, rig)
+				}
+
 				rig.service.lose(errors.New("lost"))
 				synctest.Wait()
 				require.Equal(t, ConnectivityRetryWait, rig.sup.State().Connectivity)
+				require.Equal(t, tt.lost, row())
+				require.Empty(t, rig.armedSpinners(), "nothing animates while retrying")
 
-				frames := rig.frameCount()
-				if tt.transition {
-					require.Empty(t, rig.armedSpinners(), "no second ticker")
-					ticks <- time.Now()
-					synctest.Wait()
-				} else {
-					rig.tick(t)
+				rig.spinnerRetryTimer(t).fire()
+				synctest.Wait()
+				if tt.epoch == 0 {
+					require.Equal(t, tt.lost, row())
+					require.Empty(t, rig.armedSpinners(), "nothing animates after termination")
+					rig.press("\x03")
+					return
 				}
-				require.Equal(t, frames+1, rig.frameCount())
-				require.Equal(t, "//", rig.lastText())
+				require.Equal(t, ConnectivityReady, rig.sup.State().Connectivity)
+				require.Equal(t, tt.shown, row())
 			})
 		})
 	}

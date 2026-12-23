@@ -48,6 +48,7 @@ var (
 	_ pickerContentHost  = (*Picker)(nil)
 	_ pickerKillResolver = (*Picker)(nil)
 	_ pickerAnimator     = (*Picker)(nil)
+	_ pickerBrokerLoss   = (*Picker)(nil)
 )
 
 // PickerPresentation reports whether composition-owned picker bytes may be
@@ -223,6 +224,21 @@ func (p *Picker) advanceSpinner() {
 	defer p.controller.mu.Unlock()
 	p.controller.renderer.spinnerFrame++
 	p.controller.renderer.tick = true
+}
+
+// brokerLost removes agent activity from the rows until the next publication.
+func (p *Picker) brokerLost() {
+	if p == nil || p.controller == nil {
+		return
+	}
+	p.controller.catalogue.dropAgentActivity()
+	p.controller.mu.Lock()
+	defer p.controller.mu.Unlock()
+	// The frame on screen may not be redrawn: nothing in it animates anymore.
+	p.controller.renderer.animating = false
+	if p.controller.catalogue.Epoch() != 0 {
+		p.controller.rebuildLocked()
+	}
 }
 
 // invalidatePresentation forces the next frame to redraw the whole box.

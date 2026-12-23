@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -105,6 +106,8 @@ type pickerController struct {
 	// noticeBounds are the toast boxes drawn last. The client cannot restore
 	// the session under them, so boxes that go away are blanked.
 	noticeBounds []domain.Rect
+	// drawnNotices are the toasts RenderNotice wrote last.
+	drawnNotices []drawnNotice
 	interaction  uint64
 	// sort is this client's picker ordering. It survives every picker
 	// reopen for the lifetime of the client process.
@@ -526,9 +529,21 @@ func (p *pickerController) RenderNotice(size domain.Size) []byte {
 		p.renderer.invalidate()
 	}
 	buffer := bytes.NewBuffer(blanks)
+	// After a spinner tick an unchanged toast is still on screen, unless the
+	// tick wrote into it. Every other render rewrote the box under the toasts.
+	tick := p.renderer.diffed
+	p.renderer.diffed = false
+	drawn := make([]drawnNotice, 0, len(p.noticeBounds))
 	for i, rect := range p.noticeBounds {
-		_ = writeClientToast(buffer, rect, clientToastLines(rect, toasts[i].Message, toastBorderSGRFor(toasts[i].Severity, p.renderer.profile)))
+		lines := clientToastLines(rect, toasts[i].Message, toastBorderSGRFor(toasts[i].Severity, p.renderer.profile))
+		notice := drawnNotice{bounds: rect, content: strings.Join(lines, "\n")}
+		drawn = append(drawn, notice)
+		if tick && slices.Contains(p.drawnNotices, notice) && !p.renderer.wroteOver(rect) {
+			continue
+		}
+		_ = writeClientToast(buffer, rect, lines)
 	}
+	p.drawnNotices = drawn
 	if buffer.Len() == 0 {
 		return nil
 	}
@@ -537,6 +552,12 @@ func (p *pickerController) RenderNotice(size domain.Size) []byte {
 		return appendPickerCursor(buffer.Bytes(), p.loop.model, pickerusecase.Modal.Resolve(size).Inner)
 	}
 	return buffer.Bytes()
+}
+
+// drawnNotice is one toast as written to the terminal.
+type drawnNotice struct {
+	bounds  domain.Rect
+	content string
 }
 
 // noticeStackLocked lays out the live notices for size and returns them with

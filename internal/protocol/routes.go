@@ -319,7 +319,8 @@ type RecentRouteEntry struct {
 	// observes: a smaller value is older. It is zero without attention.
 	AttentionSeq uint64
 	// Visited reports that this client attached to the route. The status-bar
-	// history and jump-recent ranks show visited routes plus ringing ones.
+	// history and jump-recent ranks show visited routes, plus ringing ones and
+	// those whose agent is Done or Blocked.
 	Visited bool
 	// Agent is the highest-priority agent activity of the session's tabs.
 	Agent domain.AgentActivity

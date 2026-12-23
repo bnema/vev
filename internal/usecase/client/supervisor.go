@@ -416,8 +416,8 @@ type AttachmentEnvironment struct {
 	// Glyphs is the resolved ui.glyphs set for the client-drawn picker and
 	// notices. The zero value draws Nerd Font glyphs.
 	Glyphs ui.GlyphSet
-	// Agents is the user's agents config for the client-drawn pickers. Nil
-	// keeps the defaults.
+	// Agents is the user's agents config for the client-drawn session picker.
+	// Nil keeps the defaults.
 	Agents *domain.AgentsConfig
 }
 
@@ -728,6 +728,9 @@ func (s *Supervisor) Run(ctx context.Context) (retErr error) {
 			s.transition(supervisorEvent{kind: supervisorTerminal, err: cause})
 			return cause
 		}
+		if host, ok := s.cfg.Picker.(pickerBrokerLoss); ok {
+			host.brokerLost()
+		}
 		s.notifyLifecycle(LifecycleNoticeBrokerLost)
 		if terminated, termErr := s.retryFailure(ctx, input, supervisorBrokerLoss, normalizeUnavailable(lossErr)); terminated {
 			return termErr
@@ -875,7 +878,6 @@ func (s *Supervisor) awaitAttempt(ctx context.Context, input *terminalInputLifet
 		case <-s.presentationInvalidation():
 			s.renderResizeInvalidation()
 		case <-s.spinnerTick():
-			s.advancePickerSpinner()
 			s.cfg.Spinner.AdvanceSpinner(s.State())
 		}
 	}
@@ -1029,6 +1031,10 @@ func (s *Supervisor) takePickerClose() bool {
 	return op.close && op.exit
 }
 
+// pickerBrokerLoss is the optional surface of the real picker that reacts to
+// the loss of the broker connection.
+type pickerBrokerLoss interface{ brokerLost() }
+
 // pickerPresentationHost is the optional presentation surface of the real
 // picker. Scripted pickers may omit it.
 type pickerPresentationHost interface {
@@ -1130,27 +1136,12 @@ func (s *Supervisor) waitBackoff(ctx context.Context, input *terminalInputLifeti
 	defer stopSupervisorTimer(timer)
 	notices := noticeWake{clock: s.cfg.Clock}
 	defer notices.stop()
-	spin := spinnerWake{clock: s.cfg.Clock}
-	defer spin.stop()
 	for {
-		// The transition spinner already repaints the picker on its own tick,
-		// so the picker's timer runs only without it.
-		transition := s.spinnerTick()
-		var animation <-chan time.Time
-		if transition == nil {
-			animation = spin.arm(s.cfg.Picker)
-		} else {
-			spin.stop()
-		}
 		select {
 		case <-s.pickerOps():
 			if s.takePickerClose() {
 				return true, nil
 			}
-		case <-animation:
-			spin.stop()
-			s.advancePickerSpinner()
-			s.renderCurrent()
 		case <-timer.C():
 			return false, nil
 		case <-ctx.Done():
@@ -1159,8 +1150,7 @@ func (s *Supervisor) waitBackoff(ctx context.Context, input *terminalInputLifeti
 			return true, terminalReadCause(err)
 		case <-s.presentationInvalidation():
 			s.renderResizeInvalidation()
-		case <-transition:
-			s.advancePickerSpinner()
+		case <-s.spinnerTick():
 			s.cfg.Spinner.AdvanceSpinner(s.State())
 		case <-notices.arm(s.cfg.Picker):
 			s.renderCurrent()

@@ -215,6 +215,9 @@ type pickerCatalogue struct {
 	// current is the attachment the picker is presented over; it only
 	// decides where a fresh cursor starts.
 	current pickerCurrent
+	// unvouched is set from the loss of the broker connection until the next
+	// publication: nothing vouches for live agent activity, so no row shows it.
+	unvouched bool
 }
 
 // newPickerCatalogue builds an empty projection.
@@ -254,9 +257,13 @@ func (c *pickerCatalogue) Apply(snapshot ports.BrokerSnapshot) bool {
 	if err := snapshot.Validate(); err != nil {
 		return false
 	}
-	if !snapshot.Supersedes(c.snapshot) {
+	// A reconnected broker may repeat the applied publication, which vouches
+	// for it again.
+	repeated := c.unvouched && snapshot.Epoch == c.snapshot.Epoch && snapshot.Revision == c.snapshot.Revision
+	if !snapshot.Supersedes(c.snapshot) && !repeated {
 		return false
 	}
+	c.unvouched = false
 	if c.snapshot.Epoch != 0 && snapshot.Epoch != c.snapshot.Epoch {
 		// A new broker process is a full resynchronization: every key, row, and
 		// retired fence from the previous epoch is invalid.
@@ -266,6 +273,17 @@ func (c *pickerCatalogue) Apply(snapshot ports.BrokerSnapshot) bool {
 	c.mergeHostsLocked()
 	c.projectLocked()
 	return true
+}
+
+// dropAgentActivity reprojects the applied publication without agent activity
+// until the next one is applied.
+func (c *pickerCatalogue) dropAgentActivity() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.unvouched = true
+	if c.snapshot.Epoch != 0 {
+		c.projectLocked()
+	}
 }
 
 // Epoch reports the applied broker epoch, or zero before the first publication.
