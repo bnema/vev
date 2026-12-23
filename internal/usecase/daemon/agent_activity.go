@@ -853,7 +853,7 @@ func (d *Daemon) routeAgentLookup() func(domain.SessionLifecycleID, domain.Agent
 		if indicator, ok := index[lifecycle]; ok {
 			return indicator
 		}
-		if _, owned := d.ownedLifecycles.Load(lifecycle); owned {
+		if d.ownsLifecycle(lifecycle) {
 			return agentactivity.IndicatorNone
 		}
 		return agentIndicatorOf(reported)

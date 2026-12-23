@@ -152,28 +152,12 @@ func oldestRouteAttention(snapshot protocol.RecentRouteSnapshot, owned func(doma
 	return protocol.RouteNavigationAction{SnapshotGeneration: snapshot.Generation, Key: best.Key, Generation: best.Generation}, true
 }
 
-// ownsLifecycle reports whether this daemon holds the lifecycle, live or
-// stopped.
+// ownsLifecycle reports whether this daemon holds or has held the lifecycle
+// (see Daemon.ownedLifecycles). A removed session a lagging catalogue still
+// lists stays this daemon's. It takes no lock.
 func (d *Daemon) ownsLifecycle(lifecycle domain.SessionLifecycleID) bool {
-	d.mu.Lock()
-	sessions := sessionsSnapshot(d.sessions)
-	stopped := false
-	for _, inactive := range d.inactive {
-		stopped = stopped || inactive.incarnation == lifecycle
-	}
-	d.mu.Unlock()
-	if stopped {
-		return true
-	}
-	for _, sess := range sessions {
-		sess.mu.Lock()
-		owned := sess.incarnation == lifecycle
-		sess.mu.Unlock()
-		if owned {
-			return true
-		}
-	}
-	return false
+	_, owned := d.ownedLifecycles.Load(lifecycle)
+	return owned
 }
 
 func oldestAttentionTab(sess *session) (int, bool) {
@@ -375,7 +359,7 @@ func (d *Daemon) raisesRouteAgent(old, next protocol.RecentRouteSnapshot) bool {
 		if e.Agent < domain.AgentActivityDone {
 			continue
 		}
-		if _, owned := d.ownedLifecycles.Load(e.Target.LifecycleID); owned {
+		if d.ownsLifecycle(e.Target.LifecycleID) {
 			continue
 		}
 		if !slices.ContainsFunc(old.Entries, func(prev protocol.RecentRouteEntry) bool {
