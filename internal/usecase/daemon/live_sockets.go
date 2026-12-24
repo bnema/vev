@@ -160,7 +160,7 @@ func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveStat
 			live.deadAgent = agent
 		}
 	}
-	if agent == "" || live.deadAgent != "" {
+	if live.sshAgent == "" {
 		unlink(ports.LiveSocketSSHAgent)
 	}
 	return live

@@ -73,6 +73,8 @@ func TestLinkLiveSockets(t *testing.T) {
 			env:  []string{"WAYLAND_DISPLAY=wayland-1", "SSH_AUTH_SOCK=/agent"},
 			mock: func(m expect) {
 				m.Link(id, mock.Anything, "", mock.Anything).Return("", errors.New("read-only")).Twice()
+				// Running programs must not keep the previous client's agent.
+				m.Unlink(id, ports.LiveSocketSSHAgent).Return(nil).Once()
 			},
 			want: []string{"WAYLAND_DISPLAY=wayland-1", "SSH_AUTH_SOCK=/agent"},
 		},
