@@ -420,6 +420,14 @@ func (w *sessionAttachmentWorker) pumpAttached(ctx context.Context, fg Attachmen
 		}
 		if reason, ok := pendingDetached(raw, incoming); ok {
 			event = detached(reason)
+			return
+		}
+		// The write failed and no loss was published, usually because the daemon
+		// ended the stream without confirming the user's detach. The user still
+		// leaves, as when a stalled link never takes the request (see
+		// drainOutboxTimeout). A published loss is kept.
+		if requested != nil && raw.Err() == nil && errors.Is(event.Err, stream.failure()) {
+			event = *requested
 		}
 	}()
 	// repaintOwed is set while a picker in-place switch replaced the closing

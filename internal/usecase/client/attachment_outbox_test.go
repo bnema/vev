@@ -467,20 +467,29 @@ func TestAttachmentWorkerStalledLink(t *testing.T) {
 
 // TestAttachmentWorkerReportsWhyStreamEnded fails a write because the daemon
 // ended the stream, before the worker read the daemon's last messages: the
-// reason among them still decides the outcome.
+// reason among them still decides the outcome. Without a reason, a requested
+// detach decides it, unless a loss was published.
 func TestAttachmentWorkerReportsWhyStreamEnded(t *testing.T) {
 	loss := testStreamLoss()
 	for _, tt := range []struct {
 		name string
 		last []protocol.ServerMessage
 		lost bool
-		// detach asks for the picker before the stream ends.
-		detach   bool
+		// lostOnClose publishes the loss only once the worker closes the stream,
+		// after a write already failed.
+		lostOnClose bool
+		// detach, when set, is requested before the stream ends.
+		detach   AttachmentLifecycleActionKind
 		wantKind AttachmentEventKind
 		wantErr  error
 	}{
-		{name: "session removed during a detach", last: []protocol.ServerMessage{protocol.Detached{Reason: protocol.ReasonSessionKilled}}, detach: true, wantKind: AttachmentEventEnded, wantErr: errDetachToPicker},
+		{name: "session removed during a detach", last: []protocol.ServerMessage{protocol.Detached{Reason: protocol.ReasonSessionKilled}}, detach: AttachmentDetachToPicker, wantKind: AttachmentEventEnded, wantErr: errDetachToPicker},
 		{name: "session removed", last: []protocol.ServerMessage{protocol.UIReceipt{}, protocol.Detached{Reason: protocol.ReasonSessionKilled}}, wantKind: AttachmentEventEnded, wantErr: errSessionGone},
+		{name: "detach confirmed", last: []protocol.ServerMessage{protocol.Detached{Reason: protocol.ReasonDetach}}, detach: AttachmentDetachToPicker, wantKind: AttachmentEventEnded, wantErr: errDetachToPicker},
+		{name: "detach never confirmed", detach: AttachmentDetachToPicker, wantKind: AttachmentEventEnded, wantErr: errDetachToPicker},
+		{name: "detach and exit never confirmed", detach: AttachmentDetachAndExit, wantKind: AttachmentEventEnded, wantErr: errDetachAndExit},
+		{name: "lost stream during a detach", lost: true, detach: AttachmentDetachToPicker, wantKind: AttachmentEventLost, wantErr: loss},
+		{name: "loss published after a detach failed", lostOnClose: true, detach: AttachmentDetachToPicker, wantKind: AttachmentEventFailed, wantErr: errors.ErrUnsupported},
 		{name: "no reason", wantKind: AttachmentEventFailed, wantErr: errSessionTestClosed},
 		{name: "lost stream", last: []protocol.ServerMessage{protocol.Detached{Reason: protocol.ReasonSessionKilled}}, lost: true, wantKind: AttachmentEventLost, wantErr: loss},
 	} {
@@ -512,13 +521,22 @@ func TestAttachmentWorkerReportsWhyStreamEnded(t *testing.T) {
 				s.stall.Store(true)
 				h.send("a")
 				<-s.entered
-				if tt.detach {
-					h.host.requestDetach(AttachmentToken{Generation: 4, Attempt: 1})
+				if tt.detach != 0 {
+					h.host.internalActions <- AttachmentLifecycleAction{Token: AttachmentToken{Generation: 4, Attempt: 1}, Kind: tt.detach}
 					synctest.Wait()
 				}
-				if tt.lost {
+				switch {
+				case tt.lost:
 					base.fail(loss)
-				} else {
+				case tt.lostOnClose:
+					base.closeHook = func() {
+						base.mu.Lock()
+						defer base.mu.Unlock()
+						base.err = loss
+					}
+					s.failErr = errors.ErrUnsupported
+					close(s.release)
+				default:
 					require.NoError(t, base.conn.Close())
 				}
 				synctest.Wait()
