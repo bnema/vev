@@ -332,7 +332,8 @@ func (s *Sockets) DiscoverWayland(runtimeDir string) (string, bool, error) {
 // nothing but dangling links, temporary files and the environment file. It
 // never removes anything else and never descends through a link. Call
 // it only at daemon startup, before any link is made. The directory of an ended
-// session stays until then: panes moved to another session still use its
+// session stays at least until the next daemon start, and as long as one of its
+// links still works, because panes moved to another session still use its
 // addresses.
 func (s *Sockets) Prune() error {
 	if info, err := os.Lstat(s.root); errors.Is(err, fs.ErrNotExist) {

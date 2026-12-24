@@ -134,7 +134,7 @@ func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveStat
 		address, dead := link(ports.LiveSocketWayland, wayland)
 		live.wayland = address
 		if dead {
-			// As if the client had no display.
+			// Discover a desktop instead; the display group is already replaced.
 			live.deadWayland, wayland = wayland, ""
 		}
 	}

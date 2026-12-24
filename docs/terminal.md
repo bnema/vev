@@ -116,7 +116,7 @@ When your outer terminal supports the kitty keyboard protocol (kitty, foot, ghos
   - Each address points at the real socket. If the client's value is a symlink of yours and you repoint it, panes follow at the next attach.
   - A session without a `WAYLAND_DISPLAY`, for example one started over SSH, uses the first `wayland-N` socket in its `XDG_RUNTIME_DIR`. A pane opened before any desktop session exists on the host has no address.
   - A session with `XDG_SESSION_TYPE=x11` and no `WAYLAND_DISPLAY` has no Wayland address. A session without an SSH agent has no agent address.
-  - An address of another session that leads nowhere, which a client started in one of its panes can carry, is not handed out: panes get no agent, and find a desktop as if `WAYLAND_DISPLAY` were unset.
+  - An address of another session that leads nowhere, which a client started in one of its panes can carry, is not handed out: panes get no agent. Such a `WAYLAND_DISPLAY` still replaces the display group, then vev looks for a desktop as if it were unset.
   - If an address cannot be created, panes get the client's own value and do not follow later attaches.
   - A pane moved to another session keeps the addresses of the session it was opened in, and its fish hook keeps following that session.
 - New panes get the current values. Other variables of a running program change only when you restart it.
