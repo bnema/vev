@@ -267,6 +267,79 @@ func TestNewEndpointConnectorValidation(t *testing.T) {
 	})
 }
 
+// TestEndpointConnectorSetupTimeout proves Connect is bounded without a caller
+// deadline, that a slow ssh login still fits, and that the limit ends with setup:
+// the live connection does not depend on it.
+func TestEndpointConnectorSetupTimeout(t *testing.T) {
+	binding := mustServerBinding(t)
+	endpoint := muxEndpoint(binding.Identity(), binding.Policy(), "raw://slow")
+
+	t.Run("stalled dial", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			connector, err := NewEndpointConnector(func(ctx context.Context, _ ports.BrokerDialTarget) (RawFramedTransport, error) {
+				<-ctx.Done()
+				return nil, fmt.Errorf("dial: %w", ctx.Err())
+			}, DefaultMuxCeilings())
+			require.NoError(t, err)
+			start := time.Now()
+			physical, err := connector.Connect(context.Background(), endpoint)
+			require.Nil(t, physical)
+			// The pool reports this error as BrokerErrorTimeout.
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Equal(t, connectorSetupTimeout, time.Since(start))
+		})
+	})
+
+	t.Run("silent peer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			client, server := rawCarriagePair(t)
+			defer func() { _ = server.Close() }()
+			go func() { _, _ = server.RecvBounded(testEnvelopeCeiling) }()
+			connector, err := NewEndpointConnector(func(context.Context, ports.BrokerDialTarget) (RawFramedTransport, error) {
+				return client, nil
+			}, DefaultMuxCeilings())
+			require.NoError(t, err)
+			start := time.Now()
+			physical, err := connector.Connect(context.Background(), endpoint)
+			require.Nil(t, physical)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Equal(t, connectorSetupTimeout, time.Since(start))
+		})
+	})
+
+	t.Run("slow login", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			const sshdLoginGraceTime = 120 * time.Second
+			server := newSuperviseServer(t, binding, DefaultMuxCeilings(), 0, nil)
+			server.serve()
+			dial := server.dial()
+			connector, err := NewEndpointConnector(func(ctx context.Context, target ports.BrokerDialTarget) (RawFramedTransport, error) {
+				select {
+				case <-time.After(sshdLoginGraceTime):
+					return dial(ctx, target)
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}, DefaultMuxCeilings())
+			require.NoError(t, err)
+			physical, err := connector.Connect(context.Background(), endpoint)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = physical.Close() })
+			require.NoError(t, server.awaitAdoption(t))
+
+			time.Sleep(2 * connectorSetupTimeout)
+			require.False(t, channelClosed(physical.Done()))
+			logical, err := openTyped(t, physical, context.Background(), muxOpenRequest(1, binding.Policy()))
+			require.NoError(t, err)
+			require.NoError(t, logical.SendClient(protocol.Ping{}))
+			message, err := logical.ReceiveServer()
+			require.NoError(t, err)
+			require.Equal(t, protocol.Pong{}, message)
+			require.NoError(t, logical.Close())
+		})
+	})
+}
+
 // TestEndpointConnectorRefusesPolicyMismatch proves the resolved endpoint stays
 // authoritative: a daemon that does not accept the endpoint policy is refused,
 // no physical connection is published, and the daemon admits no child.

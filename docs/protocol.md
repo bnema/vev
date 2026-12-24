@@ -273,6 +273,7 @@ than `KillResult` and `CommandResult`.
 | `CatalogueUpdate` document | 1 MiB (`CatalogueUpdateMaxBytes`) | `protocol/catalogue_watch.go` |
 | Route snapshot publication | 32 entries | `protocol/routes.go` |
 | Route label | 256 bytes, UTF-8, no controls | `protocol/routes.go` |
+| Broker connection setup, dial and daemonmux handshake | 150 s, or the earlier deadline of the caller; leaves time for an ssh login prompt | `daemonmux/connector.go` |
 | SSH shutdown wait | 3 s | `libnefer/mux/ssh` |
 
 Framing on IPC/SSH stdio/QUIC stream: 4-byte big-endian length, then one complete

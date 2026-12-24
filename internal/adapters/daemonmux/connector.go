@@ -14,9 +14,9 @@
 // connector sees it; the resolved endpoint's identity and policy are the
 // authoritative values the handshake verifies the daemon's response against.
 //
-// One caller-supplied setup context (or its deadline) bounds dial and handshake
-// as a single unit: the same context goes to the dial function and to
-// RunClientHandshake, and no timer is created here. A successful connection is
+// One setup context bounds dial and handshake as a single unit: it ends with the
+// caller's context, or after connectorSetupTimeout if that comes first, and goes
+// to both the dial function and RunClientHandshake. A successful connection is
 // deliberately detached from that setup context: the pump is started on a
 // context that preserves the setup values but not its cancellation, so a caller
 // that cancels or lets its setup deadline elapse after Connect returned never
@@ -39,6 +39,7 @@ import (
 	"fmt"
 	"os/exec"
 	"sync"
+	"time"
 
 	"bnema.dev/libnefer/mux/ssh"
 
@@ -51,6 +52,15 @@ import (
 // function or with an invalid ceiling advertisement, or a Connect call with an
 // invalid resolved endpoint. It is a caller bug, not a peer refusal.
 var ErrConnectorConfig = errors.New("daemonmux: invalid endpoint connector configuration")
+
+// connectorSetupTimeout bounds one Connect whose caller sets no earlier deadline,
+// as the pool does. Without it, a remote command that never ends would hold its
+// endpoint until the last waiting user left.
+//
+// It must leave time to log in: ssh can wait there for a passphrase dialog or the
+// touch of a security key. sshd allows 120 s for that by default; the rest is for
+// connecting and the handshake.
+const connectorSetupTimeout = 150 * time.Second
 
 // RawCarrierDialer establishes one already authenticated raw framed carriage
 // for one resolved dial target. It returns a carriage the daemonmux
@@ -73,6 +83,8 @@ type RawCarrierDialer func(ctx context.Context, target ports.BrokerDialTarget) (
 type EndpointConnector struct {
 	dial     RawCarrierDialer
 	ceilings MuxCeilings
+	// setupTimeout is connectorSetupTimeout; tests narrow it.
+	setupTimeout time.Duration
 }
 
 var _ ports.BrokerEndpointConnector = (*EndpointConnector)(nil)
@@ -89,7 +101,7 @@ func NewEndpointConnector(dial RawCarrierDialer, ceilings MuxCeilings) (*Endpoin
 	if err := ceilings.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConnectorConfig, err)
 	}
-	return &EndpointConnector{dial: dial, ceilings: ceilings}, nil
+	return &EndpointConnector{dial: dial, ceilings: ceilings, setupTimeout: connectorSetupTimeout}, nil
 }
 
 // Connect dials the resolved endpoint, completes the daemonmux physical
@@ -97,8 +109,8 @@ func NewEndpointConnector(dial RawCarrierDialer, ceilings MuxCeilings) (*Endpoin
 // returns a live ports.BrokerPhysicalConnection. The resolved target is handed
 // to the dial function whole, after validation, so the carriage owner sees the
 // exact start authorization and fence the connector is about to verify. The
-// caller's ctx (or its deadline) bounds dial and handshake together; every
-// failure closes the carriage, so no half-open physical connection survives. A
+// caller's ctx and connectorSetupTimeout, whichever ends first, bound dial and
+// handshake together; every failure closes the carriage, so no half-open physical connection survives. A
 // successful connection is detached from ctx: cancelling or expiring ctx
 // afterwards never stops the pooled physical connection, which Close alone
 // owns.
@@ -112,6 +124,8 @@ func (c *EndpointConnector) Connect(ctx context.Context, endpoint ports.BrokerDi
 	if err := endpoint.Validate(); err != nil {
 		return nil, ports.BrokerError{Code: ports.BrokerErrorIncompatible, Cause: err}
 	}
+	ctx, cancel := context.WithTimeout(ctx, c.setupTimeout)
+	defer cancel()
 
 	raw, err := c.dial(ctx, endpoint)
 	if err != nil {

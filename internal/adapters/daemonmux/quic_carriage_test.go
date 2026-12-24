@@ -18,6 +18,7 @@ package daemonmux
 import (
 	"context"
 	"net"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -26,6 +27,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/quic"
+	"bnema.dev/libnefer/mux/ssh"
+	"bnema.dev/libnefer/mux/sshquic"
 
 	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/domain"
@@ -486,6 +489,39 @@ func TestQUICCarriageCanceledSetupAdmitsNothing(t *testing.T) {
 	require.Nil(t, physical)
 	require.Zero(t, daemon.supervisor.Children())
 	require.Zero(t, daemon.acceptedCount())
+}
+
+// TestQUICCarriageSetupTimeoutEndsAStuckBootstrap proves a remote command that
+// prints its readiness and never exits cannot hold a dial that has no deadline of
+// its own, and that the command is ended.
+// real I/O: a real subprocess and a QUIC UDP socket
+func TestQUICCarriageSetupTimeoutEndsAStuckBootstrap(t *testing.T) {
+	binding := mustServerBinding(t)
+	_, readiness, _ := quicCarriageEndpoint(t)
+	line, err := quic.EncodeReadiness(readiness)
+	require.NoError(t, err)
+	pidPath := filepath.Join(t.TempDir(), "ssh.pid")
+	command := ssh.Command{Path: "sh", Args: []string{"-c", `echo $$ >"$1"; printf '%s\n' "$2"; exec sleep 60`, "sh", pidPath, string(line)}}
+
+	connector, err := NewEndpointConnector(func(ctx context.Context, _ ports.BrokerDialTarget) (RawFramedTransport, error) {
+		conn, err := sshquic.Dial(ctx, sshquic.Options{Command: command, Host: "127.0.0.1", QUIC: carriage.QUICConfig()})
+		if err != nil {
+			return nil, err
+		}
+		return carriage.NewTransport(conn), nil
+	}, DefaultMuxCeilings())
+	require.NoError(t, err)
+	connector.setupTimeout = 500 * time.Millisecond
+
+	// This deadline only ends a failing test.
+	ctx, cancel := context.WithTimeout(context.Background(), quicCarriageDeadline)
+	defer cancel()
+	start := time.Now()
+	physical, err := connector.Connect(ctx, muxEndpoint(binding.Identity(), binding.Policy(), "ssh://stuck"))
+	require.Nil(t, physical)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(start), quicCarriageDeadline/2, "the setup timeout must end a stuck bootstrap")
+	require.True(t, sshMuxProcessGone(sshMuxReadPID(t, pidPath)), "the stuck command must be reaped")
 }
 
 // TestQUICCarriageSetupDeadlineBoundsTheMuxHandshake proves the setup deadline
