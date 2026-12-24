@@ -227,3 +227,42 @@ func TestPendingCopyDoesNotDelayKillMoveOrShutdown(t *testing.T) {
 		})
 	})
 }
+
+// A copy the worker drops while its pane keeps its owner must still be released.
+func TestDroppedCopyIsReleased(t *testing.T) {
+	tests := []struct {
+		name string
+		drop func(*testing.T, *session, *attachedClient)
+	}{
+		{"client replaced its transport", func(t *testing.T, _ *session, ac *attachedClient) {
+			ac.replaceTransport(newQuietConnection(t))
+		}},
+		{"session ended", func(_ *testing.T, sess *session, _ *attachedClient) { sess.cancel() }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				quiet, release := newBlockingPTY(t)
+				defer release()
+				d, sess, ac, sends := newManualSessionWithPTYs(t, quiet)
+				publishActiveClipboardCapability(d, sess, ac, ac.transport())
+				sess.mu.Lock()
+				sess.clipboardWorkerRunning = true // hold the worker
+				sess.mu.Unlock()
+				p := sess.tabs[0].focusedPane()
+				pending := func() int {
+					p.mu.Lock()
+					defer p.mu.Unlock()
+					return p.clipboardSends.pending
+				}
+				d.forwardClipboardAsync(clipboardOwnerLease(t, sess), "aGVsbG8=")
+				require.Equal(t, 1, pending())
+
+				test.drop(t, sess, ac)
+				d.clipboardWorker(sess)
+				require.Zero(t, pending())
+				require.Empty(t, sends, "the copy must be dropped")
+			})
+		})
+	}
+}
