@@ -113,8 +113,10 @@ When your outer terminal supports the kitty keyboard protocol (kitty, foot, ghos
   - `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR` update when the client has them and are never removed. With systemd, all your graphical sessions share them.
   - `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `SSH_CONNECTION`, `SSH_CLIENT`, and `SSH_TTY` always match the last client and are removed when it has none.
 - In panes, `WAYLAND_DISPLAY` and `SSH_AUTH_SOCK` are stable per-session addresses (symlinks in `live/` under vev's socket directory) that every attach repoints, so programs already running follow the desktop and agent sockets.
+  - Each address points at the real socket. If the client's value is a symlink of yours and you repoint it, panes follow at the next attach.
   - A session without a `WAYLAND_DISPLAY`, for example one started over SSH, uses the first `wayland-N` socket in its `XDG_RUNTIME_DIR`. A pane opened before any desktop session exists on the host has no address.
-  - An X11 session has no Wayland address. A session without an SSH agent has no agent address.
+  - A session with `XDG_SESSION_TYPE=x11` and no `WAYLAND_DISPLAY` has no Wayland address. A session without an SSH agent has no agent address.
+  - An address of another session that leads nowhere, which a client started in one of its panes can carry, is not handed out: panes get no agent, and find a desktop as if `WAYLAND_DISPLAY` were unset.
   - If an address cannot be created, panes get the client's own value and do not follow later attaches.
   - A pane moved to another session keeps the addresses of the session it was opened in, and its fish hook keeps following that session.
 - New panes get the current values. Other variables of a running program change only when you restart it.
@@ -131,7 +133,7 @@ When your outer terminal supports the kitty keyboard protocol (kitty, foot, ghos
   ```
 
   This hook overrides values you set by hand in that shell, such as `SSH_AUTH_SOCK` after `eval "$(ssh-agent)"`.
-- `vev env fish | source` applies the current values once in any fish shell.
+- `vev env fish | source` applies the current values once in any fish shell inside a pane.
 - `vev cmd env` lists the set variables as `KEY=value` for reading. Scripts should use `vev cmd env --json`, which also lists the variables to unset as `null`.
 - In fish, only global variables are erased; a universal variable (`set -U`) with the same name shows through when the session has no value for it.
 - vev always sets `TERM`, `COLORTERM`, `TERM_PROGRAM`, and `VEV`. `SHELL` picks the shell.
