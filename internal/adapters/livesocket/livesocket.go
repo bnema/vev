@@ -91,16 +91,23 @@ func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, ru
 		}
 		value = filepath.Join(runtimeDir, value)
 	}
+	// The live root must exist for resolve to recognize addresses under it.
 	if err := s.ensureDirs(filepath.Dir(address)); err != nil {
 		return "", err
 	}
-	target, ok := s.resolve(filepath.Clean(value))
-	if !ok {
-		if info, err := os.Lstat(address); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-			return address, nil
+	end := s.resolve(session, filepath.Clean(value))
+	if end.dead() {
+		if end.own {
+			if info, err := os.Lstat(address); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+				return address, nil
+			}
 		}
+		return "", fmt.Errorf("livesocket: %s: %w", value, ports.ErrDeadLiveAddress)
+	}
+	if end.target == "" {
 		return "", fmt.Errorf("livesocket: cannot resolve %s", value)
 	}
+	target := end.target
 	if current, err := os.Readlink(address); err == nil && current == target {
 		return address, nil
 	}
@@ -137,33 +144,54 @@ func (s *Sockets) isLiveAddress(path string) bool {
 	return err == nil && os.SameFile(root, parent)
 }
 
-// resolve returns the path to link for target: the end of its symlink chain,
-// which may not exist yet. No link ever points at another symlink, so one that
-// the user later points back at a live address cannot close a loop; the price
-// is that a repointed user symlink is followed only at the next Link. It fails
-// on a cycle, or when a chain through the live root ends nowhere.
-func (s *Sockets) resolve(target string) (string, bool) {
-	path, live := target, false
+// chainEnd is where a symlink chain leads.
+type chainEnd struct {
+	// target is the final path, empty on a cycle or a chain that cannot be used.
+	target string
+	// live and own report that the chain passed a live address, and one of the
+	// linking session.
+	live, own bool
+}
+
+func (e chainEnd) dead() bool { return e.live && e.target == "" }
+
+// resolve follows target's symlink chain to the path to link, which may not
+// exist yet. No link ever points at another symlink, so one that the user later
+// points back at a live address cannot close a loop; the price is that a
+// repointed user symlink is followed only at the next Link. A cycle, or a chain
+// through the live root that ends nowhere, has no target.
+func (s *Sockets) resolve(session domain.IncarnationID, target string) chainEnd {
+	path := target
+	var end chainEnd
 	for range maxLinkHops {
 		inRoot := s.isLiveAddress(path)
-		live = live || inRoot
+		if inRoot {
+			end.live = true
+			end.own = end.own || filepath.Base(realDir(path)) == session.String()
+		}
 		info, err := os.Lstat(path)
 		if err != nil {
-			return path, !live
+			if !end.live {
+				end.target = path
+			}
+			return end
 		}
 		if info.Mode()&fs.ModeSymlink == 0 {
-			return path, !inRoot
+			if !inRoot {
+				end.target = path
+			}
+			return end
 		}
 		next, err := os.Readlink(path)
 		if err != nil {
-			return "", false
+			return end
 		}
 		if !filepath.IsAbs(next) {
 			next = filepath.Join(realDir(path), next)
 		}
 		path = next
 	}
-	return "", false
+	return end
 }
 
 // PublishEnvironment implements ports.LiveSockets.

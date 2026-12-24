@@ -1,6 +1,7 @@
 package livesocket
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -118,20 +119,13 @@ func TestLinkResolvesLiveAddresses(t *testing.T) {
 			want: func(current, _ string) string { return current },
 		},
 		{
-			name: "an unresolvable live address keeps the current link",
-			value: func(_ *testing.T, _ *Sockets, _, other, _, _ string) string {
-				return other
+			name: "the own address keeps a link whose target is gone",
+			value: func(t *testing.T, _ *Sockets, own, _, current, _ string) string {
+				require.NoError(t, os.Remove(own))
+				require.NoError(t, os.Symlink(current+"-gone", own))
+				return own
 			},
-			want: func(current, _ string) string { return current },
-		},
-		{
-			name: "a cycle through the live directory keeps the current link",
-			value: func(t *testing.T, s *Sockets, _, other, _, _ string) string {
-				require.NoError(t, os.MkdirAll(filepath.Dir(other), 0o700))
-				require.NoError(t, os.Symlink(other, other))
-				return other
-			},
-			want: func(current, _ string) string { return current },
+			want: func(current, _ string) string { return current + "-gone" },
 		},
 	}
 	for _, tt := range tests {
@@ -175,12 +169,6 @@ func TestLinkFailures(t *testing.T) {
 				return filepath.Join(shortTempDir(t), strings.Repeat("d", 100))
 			},
 			value: func(*Sockets) string { return "/run/agent" },
-		},
-		{
-			name: "unresolvable live address without a current link",
-			value: func(s *Sockets) string {
-				return filepath.Join(s.root, sessionOne.String(), "ssh-agent")
-			},
 		},
 		{
 			name: "socket directory is not private",
@@ -438,5 +426,76 @@ func requireDial(t *testing.T, paths ...string) {
 		conn, err := net.Dial("unix", path)
 		require.NoError(t, err)
 		require.NoError(t, conn.Close())
+	}
+}
+
+// real I/O: real filesystem.
+func TestLinkReportsDeadLiveAddresses(t *testing.T) {
+	tests := []struct {
+		name string
+		// value prepares and returns a live address leading nowhere. other is
+		// sessionTwo's agent address.
+		value func(t *testing.T, s *Sockets, other string) string
+	}{
+		{
+			name:  "another session without a directory",
+			value: func(_ *testing.T, _ *Sockets, other string) string { return other },
+		},
+		{
+			name: "another session without the link",
+			value: func(t *testing.T, s *Sockets, other string) string {
+				require.NoError(t, s.ensureDirs(filepath.Dir(other)))
+				return other
+			},
+		},
+		{
+			name: "another session with a dangling link",
+			value: func(t *testing.T, s *Sockets, other string) string {
+				_, err := s.Link(sessionTwo, ports.LiveSocketSSHAgent, "", "/run/gone")
+				require.NoError(t, err)
+				return other
+			},
+		},
+		{
+			name: "another session in a cycle",
+			value: func(t *testing.T, s *Sockets, other string) string {
+				require.NoError(t, s.ensureDirs(filepath.Dir(other)))
+				require.NoError(t, os.Symlink(other, other))
+				return other
+			},
+		},
+		{
+			name: "a user symlink to another session",
+			value: func(t *testing.T, _ *Sockets, other string) string {
+				link := filepath.Join(shortTempDir(t), "sock")
+				require.NoError(t, os.Symlink(other, link))
+				return link
+			},
+		},
+		{
+			name: "the own address without a link",
+			value: func(_ *testing.T, s *Sockets, _ string) string {
+				return filepath.Join(s.root, sessionOne.String(), "ssh-agent")
+			},
+		},
+	}
+	for _, tt := range tests {
+		for _, existing := range []bool{false, true} {
+			// The own address keeps an existing link instead.
+			if existing && tt.name == "the own address without a link" {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s/existing link %t", tt.name, existing), func(t *testing.T) {
+				s := New(shortTempDir(t))
+				if existing {
+					_, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", "/run/previous")
+					require.NoError(t, err)
+				}
+				value := tt.value(t, s, filepath.Join(s.root, sessionTwo.String(), "ssh-agent"))
+				address, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", value)
+				require.ErrorIs(t, err, ports.ErrDeadLiveAddress)
+				require.Empty(t, address)
+			})
+		}
 	}
 }

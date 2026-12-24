@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +23,21 @@ type liveState struct {
 	wayland  string
 	sshAgent string
 	fishHook string
+	// deadWayland and deadAgent are client values that are live addresses
+	// leading nowhere. They are never handed out.
+	deadWayland string
+	deadAgent   string
+}
+
+// usable returns a copy of the raw environment env without its dead values.
+func (a liveState) usable(env []string) []string {
+	out := copyEnvironment(env)
+	for key, dead := range map[string]string{"WAYLAND_DISPLAY": a.deadWayland, "SSH_AUTH_SOCK": a.deadAgent} {
+		if value, _ := lookupEnvironment(env, key); dead != "" && value == dead {
+			out = setEnvironment(out, key, nil)
+		}
+	}
+	return out
 }
 
 // WithLiveSockets gives panes stable per-session addresses for the Wayland and
@@ -34,7 +50,7 @@ func WithLiveSockets(sockets ports.LiveSockets) Option {
 // substituted. It rechecks env, which may be newer than the addresses, and
 // drops a hook baseline inherited from an outer pane.
 func (a liveState) apply(env []string) []string {
-	out := setEnvironment(env, ports.ShellEnvironmentVariable, nil)
+	out := setEnvironment(a.usable(env), ports.ShellEnvironmentVariable, nil)
 	wayland, _ := lookupEnvironment(env, "WAYLAND_DISPLAY")
 	sessionType, _ := lookupEnvironment(env, "XDG_SESSION_TYPE")
 	if a.wayland != "" && (wayland != "" || sessionType != "x11") {
@@ -94,13 +110,13 @@ func (d *Daemon) publishLive(id domain.IncarnationID, env []string) liveState {
 
 func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveState {
 	runtimeDir, _ := lookupEnvironment(env, "XDG_RUNTIME_DIR")
-	link := func(socket ports.LiveSocket, value string) string {
+	link := func(socket ports.LiveSocket, value string) (address string, dead bool) {
 		address, err := d.liveSockets.Link(id, socket, runtimeDir, value)
 		if err != nil {
 			d.log.Warn("linking live socket failed", "err", err, "target", value)
-			return ""
+			return "", errors.Is(err, ports.ErrDeadLiveAddress)
 		}
-		return address
+		return address, false
 	}
 	unlink := func(socket ports.LiveSocket) {
 		if err := d.liveSockets.Unlink(id, socket); err != nil {
@@ -111,9 +127,16 @@ func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveStat
 	var live liveState
 	wayland, _ := lookupEnvironment(env, "WAYLAND_DISPLAY")
 	sessionType, _ := lookupEnvironment(env, "XDG_SESSION_TYPE")
+	if wayland != "" {
+		address, dead := link(ports.LiveSocketWayland, wayland)
+		live.wayland = address
+		if dead {
+			// As if the client had no display.
+			live.deadWayland, wayland = wayland, ""
+		}
+	}
 	switch {
 	case wayland != "":
-		live.wayland = link(ports.LiveSocketWayland, wayland)
 	case sessionType == "x11":
 		unlink(ports.LiveSocketWayland)
 	default:
@@ -123,12 +146,18 @@ func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveStat
 		if err != nil {
 			d.log.Warn("discovering wayland socket failed", "err", err)
 		} else if found {
-			live.wayland = link(ports.LiveSocketWayland, path)
+			live.wayland, _ = link(ports.LiveSocketWayland, path)
 		}
 	}
-	if agent, _ := lookupEnvironment(env, "SSH_AUTH_SOCK"); agent != "" {
-		live.sshAgent = link(ports.LiveSocketSSHAgent, agent)
-	} else {
+	agent, _ := lookupEnvironment(env, "SSH_AUTH_SOCK")
+	if agent != "" {
+		address, dead := link(ports.LiveSocketSSHAgent, agent)
+		live.sshAgent = address
+		if dead {
+			live.deadAgent = agent
+		}
+	}
+	if agent == "" || live.deadAgent != "" {
 		unlink(ports.LiveSocketSSHAgent)
 	}
 	return live

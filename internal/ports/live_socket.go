@@ -1,6 +1,14 @@
 package ports
 
-import "bnema.dev/vev/internal/domain"
+import (
+	"errors"
+
+	"bnema.dev/vev/internal/domain"
+)
+
+// ErrDeadLiveAddress reports that a value is a live address leading nowhere. It
+// must not be handed to any program.
+var ErrDeadLiveAddress = errors.New("ports: live socket address leads nowhere")
 
 // LiveSocket names one of the stable socket addresses of a session.
 type LiveSocket uint8
@@ -22,9 +30,10 @@ const ShellEnvironmentVariable = "VEV_SHELL_ENV"
 type LiveSockets interface {
 	// Link points the session's address for socket at value and returns that
 	// absolute address. A relative value is resolved against runtimeDir. A
-	// value that is itself a live address is resolved to its real target; when
-	// that fails, an existing link is kept and its address returned. Any other
-	// failure returns an error and no address.
+	// value that is itself a live address is resolved to its real target. When
+	// that fails for the session's own address, an existing link is kept and its
+	// address returned; a live address leading nowhere otherwise returns
+	// ErrDeadLiveAddress. Any other failure returns an error and no address.
 	Link(session domain.IncarnationID, socket LiveSocket, runtimeDir, value string) (string, error)
 	// Unlink removes the session's address for socket, if any.
 	Unlink(session domain.IncarnationID, socket LiveSocket) error

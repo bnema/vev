@@ -85,6 +85,47 @@ func TestLinkLiveSockets(t *testing.T) {
 			want: []string{"XDG_RUNTIME_DIR=/run/u"},
 		},
 		{
+			name: "a dead agent address is dropped and unlinked",
+			env:  []string{"XDG_SESSION_TYPE=x11", "SSH_AUTH_SOCK=/dead", "A=1"},
+			mock: func(m expect) {
+				m.Unlink(id, ports.LiveSocketWayland).Return(nil).Once()
+				m.Link(id, ports.LiveSocketSSHAgent, "", "/dead").Return("", ports.ErrDeadLiveAddress).Once()
+				m.Unlink(id, ports.LiveSocketSSHAgent).Return(nil).Once()
+			},
+			want: []string{"XDG_SESSION_TYPE=x11", "A=1"},
+		},
+		{
+			name: "a dead wayland address falls back to discovery",
+			env:  []string{"XDG_RUNTIME_DIR=/run/u", "WAYLAND_DISPLAY=/dead"},
+			mock: func(m expect) {
+				m.Link(id, ports.LiveSocketWayland, "/run/u", "/dead").Return("", ports.ErrDeadLiveAddress).Once()
+				m.DiscoverWayland("/run/u").Return("/run/u/wayland-0", true, nil).Once()
+				m.Link(id, ports.LiveSocketWayland, "/run/u", "/run/u/wayland-0").Return(liveWayland, nil).Once()
+				m.Unlink(id, ports.LiveSocketSSHAgent).Return(nil).Once()
+			},
+			want: []string{"XDG_RUNTIME_DIR=/run/u", "WAYLAND_DISPLAY=" + liveWayland},
+		},
+		{
+			name: "a dead wayland address without a desktop is omitted",
+			env:  []string{"XDG_RUNTIME_DIR=/run/u", "WAYLAND_DISPLAY=/dead"},
+			mock: func(m expect) {
+				m.Link(id, ports.LiveSocketWayland, "/run/u", "/dead").Return("", ports.ErrDeadLiveAddress).Once()
+				m.DiscoverWayland("/run/u").Return("", false, nil).Once()
+				m.Unlink(id, ports.LiveSocketSSHAgent).Return(nil).Once()
+			},
+			want: []string{"XDG_RUNTIME_DIR=/run/u"},
+		},
+		{
+			name: "a dead wayland address in an x11 session is omitted",
+			env:  []string{"XDG_SESSION_TYPE=x11", "WAYLAND_DISPLAY=/dead"},
+			mock: func(m expect) {
+				m.Link(id, ports.LiveSocketWayland, "", "/dead").Return("", ports.ErrDeadLiveAddress).Once()
+				m.Unlink(id, ports.LiveSocketWayland).Return(nil).Once()
+				m.Unlink(id, ports.LiveSocketSSHAgent).Return(nil).Once()
+			},
+			want: []string{"XDG_SESSION_TYPE=x11"},
+		},
+		{
 			name: "without the port the environment is unchanged",
 			env:  []string{"WAYLAND_DISPLAY=wayland-1", "SSH_AUTH_SOCK=/agent"},
 			want: []string{"WAYLAND_DISPLAY=wayland-1", "SSH_AUTH_SOCK=/agent"},
@@ -334,4 +375,52 @@ func TestShellHookLaunch(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestDeadLiveAddressesAreNotHandedOut covers a client inside a pane whose
+// session lost its sockets, creating a session and then attaching to it again.
+func TestDeadLiveAddressesAreNotHandedOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		factory, closeFactory := newControlPTYFactory(t, nil)
+		d := newTestDaemon(t, factory, newStubClock(t))
+		t.Cleanup(func() { closeFactory(); d.sessWg.Wait() })
+		sockets := portsmocks.NewMockLiveSockets(t)
+		WithLiveSockets(sockets)(d)
+		sockets.EXPECT().Link(mock.Anything, mock.Anything, "", mock.Anything).Return("", ports.ErrDeadLiveAddress)
+		sockets.EXPECT().DiscoverWayland("").Return("", false, nil)
+		sockets.EXPECT().Unlink(mock.Anything, ports.LiveSocketSSHAgent).Return(nil)
+		sockets.EXPECT().PublishEnvironment(mock.Anything, []byte("SSH_CONNECTION=c\n")).Return(nil)
+		sockets.EXPECT().FishHook(mock.Anything).Return("source hook", true)
+
+		env := []string{"SHELL=/usr/bin/fish", "WAYLAND_DISPLAY=/dead-wayland", "SSH_AUTH_SOCK=/dead-agent", "SSH_CONNECTION=c"}
+		check := func(sess *session) {
+			t.Helper()
+			_, barEnv, _ := d.collectBarScriptContext(sess, "")
+			require.Equal(t, []string{"SHELL=/usr/bin/fish", "SSH_CONNECTION=c"}, barEnv)
+			exported, err := controlExec{d: d, sess: sess}.SessionEnvironment(true)
+			require.NoError(t, err)
+			var values map[string]*string
+			require.NoError(t, json.Unmarshal([]byte(exported), &values))
+			require.Contains(t, values, "SSH_AUTH_SOCK")
+			require.Nil(t, values["SSH_AUTH_SOCK"])
+			require.NotContains(t, values, "WAYLAND_DISPLAY")
+		}
+
+		sess, err := createSessionForTest(d, "work", true, "/", defaultSize, terminalEnv{}, env)
+		require.NoError(t, err)
+		synctest.Wait()
+		for _, call := range factory.Calls {
+			opened := call.Arguments.Get(3).([]string)
+			baseline, ok := lookupEnvironment(opened, ports.ShellEnvironmentVariable)
+			require.True(t, ok)
+			require.Equal(t, "SSH_CONNECTION=c\n", baseline)
+			for _, key := range []string{"WAYLAND_DISPLAY", "SSH_AUTH_SOCK"} {
+				_, ok := lookupEnvironment(opened, key)
+				require.False(t, ok, key)
+			}
+		}
+		check(sess)
+		d.syncLiveSockets(sess)
+		check(sess)
+	})
 }
