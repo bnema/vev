@@ -219,10 +219,11 @@ func (s *Sockets) FishHook(session domain.IncarnationID) (string, bool) {
 		return "", false
 	}
 	env := filepath.Join(s.root, session.String(), envFileName)
-	return "source " + fishQuote(script) + " " + fishQuote(env), true
+	return "source " + FishQuote(script) + " " + FishQuote(env), true
 }
 
-func fishQuote(value string) string {
+// FishQuote quotes value as one fish word.
+func FishQuote(value string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }
 

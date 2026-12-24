@@ -7,6 +7,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"bnema.dev/vev/internal/adapters/livesocket"
 )
 
 const envHelp = `usage: vev env <fish|sh> [-s <session>]
@@ -105,7 +107,7 @@ func writeShellEnvironment(out io.Writer, shell, encoded string) error {
 			// universal variable for every fish session.
 			code.WriteString("set -e -g " + key + "\n")
 		case shell == "fish":
-			code.WriteString("set -gx " + key + " " + fishQuote(*value) + "\n")
+			code.WriteString("set -gx " + key + " " + livesocket.FishQuote(*value) + "\n")
 		case value == nil:
 			code.WriteString("unset " + key + "\n")
 		default:
@@ -131,8 +133,4 @@ func isEnvironmentName(name string) bool {
 
 func shQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
-}
-
-func fishQuote(value string) string {
-	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }

@@ -362,7 +362,8 @@ func TestPublishEnvironment(t *testing.T) {
 
 // real I/O: real filesystem.
 func TestFishHook(t *testing.T) {
-	dir := filepath.Join(shortTempDir(t), `it's a \ dir`)
+	parent := shortTempDir(t)
+	dir := filepath.Join(parent, `it's a \ dir`)
 	require.NoError(t, os.Mkdir(dir, 0o700))
 	s := New(dir)
 	require.NoError(t, s.ensureDirs(s.root))
@@ -376,8 +377,7 @@ func TestFishHook(t *testing.T) {
 	require.Equal(t, fishHook, written)
 	command, ok := s.FishHook(sessionOne)
 	require.True(t, ok)
-	quoted := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s.root)
-	require.Equal(t, "source '"+quoted+"/vev.fish' '"+quoted+"/"+sessionOne.String()+"/env'", command)
+	require.Equal(t, "source '"+parent+`/it\'s a \\ dir/live/vev.fish' '`+parent+`/it\'s a \\ dir/live/01000000000000000000000000000000/env'`, command)
 }
 
 // real I/O: real unix sockets and symlinks.
