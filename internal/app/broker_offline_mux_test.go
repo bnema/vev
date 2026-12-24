@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -22,12 +24,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/quic"
+
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/quic"
-	"bnema.dev/vev/internal/adapters/sshstdio"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
 )
@@ -320,6 +323,10 @@ func TestSSHMuxCommandSpecPreservesTrustAndNoPTY(t *testing.T) {
 	require.Contains(t, spec.Args, "--")
 	require.Contains(t, spec.Args, "UserKnownHostsFile=/etc/ssh/known_hosts")
 	require.Contains(t, spec.Args, "ConnectTimeout=30")
+	require.Equal(t, []string{
+		"-T", "-o", "ConnectTimeout=30", "-o", "UserKnownHostsFile=/etc/ssh/known_hosts", "--", "user@host:2222",
+		"'vev' '_broker-mux-stdio' '--production' '--daemon-start' 'if-needed'",
+	}, spec.Args)
 	joined := strings.Join(spec.Args, " ")
 	require.Contains(t, joined, "-- user@host:2222 ")
 	require.Contains(t, joined, ports.BrokerMuxStdioCommand)
@@ -378,33 +385,6 @@ func TestSSHMuxCommandSpecTargetQuotesSpacesInsideArgv(t *testing.T) {
 	require.Contains(t, spec.Args[len(spec.Args)-1], "'"+brokerDaemonStartArg+"' 'existing-only'")
 }
 
-// TestBrokerQUICPeerAddr pins the host-independent address composition.
-func TestBrokerQUICPeerAddr(t *testing.T) {
-	tests := []struct {
-		target  string
-		port    int
-		want    string
-		wantErr bool
-	}{
-		{target: "user@host", port: 2222, want: "host:2222"},
-		{target: "user@host:22", port: 2222, want: "host:2222"},
-		{target: "host", port: 1, want: "host:1"},
-		{target: "user@[::1]", port: 7, want: "[::1]:7"},
-		{target: "host", port: 0, wantErr: true},
-		{target: "host", port: 65536, wantErr: true},
-		{target: "user@", port: 7, wantErr: true},
-	}
-	for _, tt := range tests {
-		got, err := brokerQUICPeerAddr(tt.target, tt.port)
-		if tt.wantErr {
-			require.Error(t, err)
-			continue
-		}
-		require.NoError(t, err)
-		require.Equal(t, tt.want, got)
-	}
-}
-
 func TestBrokerMuxHelperReturnsTypedNoDaemonExit(t *testing.T) {
 	emptyProductionBrokerLayout(t, "")
 	emptyProductionBrokerLayout(t, "")
@@ -413,7 +393,7 @@ func TestBrokerMuxHelperReturnsTypedNoDaemonExit(t *testing.T) {
 	err = runBrokerMuxStdioCommand(context.Background(), parsed.brokerMux)
 	var coded *exitCoded
 	require.ErrorAs(t, err, &coded)
-	require.Equal(t, sshstdio.MuxExitNoDaemon, coded.code)
+	require.Equal(t, carriage.ExitNoDaemon, coded.code)
 }
 
 // TestBrokerServeSSHStdioRouteRoundTrip drives the full broker path over an SSH
@@ -436,7 +416,7 @@ func TestBrokerServeSSHStdioRouteRoundTrip(t *testing.T) {
 	requireBrokerPing(t, socketPath)
 	require.Positive(t, fixture.streams.Load())
 
-	// The exact ssh argv was built by BuildCommandForMux with OpenSSH trust policy.
+	// The exact ssh argv was built by ssh.RemoteCommand with OpenSSH trust policy.
 	argv := readFileString(t, argsFile)
 	require.Contains(t, argv, "-T\n")
 	require.Contains(t, argv, "--\nuser@muxhost:2222\n")
@@ -471,12 +451,145 @@ func TestBrokerServeSSHQUICRouteRoundTrip(t *testing.T) {
 	stop()
 }
 
+// TestBrokerMuxQUICWithoutDaemonFailsPromptly proves the remote proxy stays
+// alive until the end of its connection is delivered. Otherwise one lost packet
+// would leave the broker waiting for a daemon that does not exist until the QUIC
+// idle timeout of 60 s. The proxy is a real process, reached through a relay that
+// loses the first packets it sends after the handshake.
+// real I/O: real subprocesses and QUIC UDP sockets.
+func TestBrokerMuxQUICWithoutDaemonFailsPromptly(t *testing.T) {
+	env := newMuxTestEnv(t)
+	config, route := loadTestRouteAndConfig(t, map[string]any{
+		"kind":   "ssh-quic",
+		"target": "127.0.0.1",
+		"argv":   []any{"vev", ports.BrokerMuxQUICBootstrapCommand, "--production"},
+	})
+	target := testMuxDialTarget(t, config, route, ports.BrokerDaemonExistingOnly)
+	// The deadline only ends a failing test: it is later than the bound below.
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Second)
+	defer cancel()
+
+	line, err := exec.CommandContext(ctx, os.Args[0], ports.BrokerMuxQUICBootstrapCommand, "--production", brokerDaemonStartArg, "existing-only").Output()
+	require.NoError(t, err)
+	readiness, err := quic.ParseReadiness(line)
+	require.NoError(t, err)
+	proxy := readPID(t, filepath.Join(env.recordDir, brokerMuxQUICProxyCommand+".pids"))
+	require.NotEqual(t, os.Getpid(), proxy)
+	port, lost := startLossyQUICRelay(t, readiness.Port, 500*time.Millisecond)
+	readiness.Port = port
+	argsFile := installFakeSSH(t, fakeSSHEmitReadiness)
+	t.Setenv(fakeSSHReadyEnv, string(mustJSON(t, readiness)))
+
+	connector, err := daemonmux.NewEndpointConnector(func(ctx context.Context, target ports.BrokerDialTarget) (daemonmux.RawFramedTransport, error) {
+		return dialBrokerRoute(ctx, route, target, nil)
+	}, daemonmux.DefaultMuxCeilings())
+	require.NoError(t, err)
+	start := time.Now()
+	physical, err := connector.Connect(ctx, target)
+	elapsed := time.Since(start)
+	require.Nil(t, physical)
+	require.Error(t, err)
+	require.Less(t, elapsed, 10*time.Second, "a missing daemon must end the dial before the QUIC idle timeout")
+	require.Positive(t, lost.Load(), "the relay must have lost packets")
+	var brokerErr ports.BrokerError
+	require.ErrorAs(t, err, &brokerErr)
+	require.Equal(t, ports.BrokerErrorUnavailable, brokerErr.Code)
+	require.Contains(t, readFileString(t, argsFile), "'"+brokerDaemonStartArg+"' 'existing-only'")
+	require.NoError(t, waitForProcessExit(proxy, 5*time.Second))
+}
+
+// startLossyQUICRelay forwards UDP packets between one client and the loopback
+// server port. It loses every packet the server sends after the handshake,
+// during a window that starts with the first one, and counts them.
+func startLossyQUICRelay(t *testing.T, serverPort int, window time.Duration) (int, *atomic.Int64) {
+	t.Helper()
+	loopback := net.IPv4(127, 0, 0, 1)
+	front, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback})
+	require.NoError(t, err)
+	back, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: loopback, Port: serverPort})
+	require.NoError(t, err)
+	var client atomic.Pointer[net.UDPAddr]
+	lost := new(atomic.Int64)
+	var relays sync.WaitGroup
+	t.Cleanup(func() {
+		_ = front.Close()
+		_ = back.Close()
+		relays.Wait()
+	})
+	relays.Go(func() {
+		buf := make([]byte, 64<<10)
+		for {
+			n, from, err := front.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			client.Store(from)
+			_, _ = back.Write(buf[:n]) // fails once the proxy is gone
+		}
+	})
+	relays.Go(func() {
+		buf := make([]byte, 64<<10)
+		var end time.Time
+		for {
+			n, err := back.Read(buf)
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			if err != nil || n == 0 {
+				continue // the proxy is gone
+			}
+			// Handshake packets have a long header: the first bit is set.
+			if buf[0]&0x80 == 0 {
+				if end.IsZero() {
+					end = time.Now().Add(window)
+				}
+				if time.Now().Before(end) {
+					lost.Add(1)
+					continue
+				}
+			}
+			_, _ = front.WriteToUDP(buf[:n], client.Load())
+		}
+	})
+	return front.LocalAddr().(*net.UDPAddr).Port, lost
+}
+
+// TestBrokerMuxQUICBootstrapExitIsNotNoDaemon proves the reserved exit code only
+// means "no daemon" on an SSH stdio route: a QUIC bootstrap never reports it.
+// real I/O: real subprocesses and a QUIC UDP socket.
+func TestBrokerMuxQUICBootstrapExitIsNotNoDaemon(t *testing.T) {
+	server, readiness, err := quic.NewServer(carriage.QUICConfig())
+	require.NoError(t, err)
+	defer func() { _ = server.Close() }()
+	emptyProductionBrokerLayout(t, "")
+	installFakeSSH(t, strings.Replace(fakeSSHEmitReadiness, "exit 0", "exit "+strconv.Itoa(carriage.ExitNoDaemon), 1))
+	t.Setenv(fakeSSHReadyEnv, string(mustJSON(t, readiness)))
+	route, target := loadTestRouteTarget(t, map[string]any{
+		"kind":   "ssh-quic",
+		"target": "127.0.0.1",
+		"argv":   []any{"vev", ports.BrokerMuxQUICBootstrapCommand, "--production"},
+	})
+	connector, err := daemonmux.NewEndpointConnector(func(ctx context.Context, target ports.BrokerDialTarget) (daemonmux.RawFramedTransport, error) {
+		return dialBrokerRoute(ctx, route, target, nil)
+	}, daemonmux.DefaultMuxCeilings())
+	require.NoError(t, err)
+
+	_, err = connector.Connect(context.Background(), target)
+	requireBrokerErrorHasNoReadiness(t, err, readiness)
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	require.Equal(t, carriage.ExitNoDaemon, exit.ExitCode())
+	var brokerErr ports.BrokerError
+	require.ErrorAs(t, err, &brokerErr)
+	require.Equal(t, ports.BrokerErrorUnavailable, brokerErr.Code)
+}
+
 // TestBrokerMuxRemoteDialFailureIsLogged proves a failed remote dial, such as a
 // wrong certificate pin, fails closed and is logged once with its stage, and
 // that the one-time credential reaches neither the error nor the log.
 // real I/O: real subprocesses and QUIC UDP sockets.
 func TestBrokerMuxRemoteDialFailureIsLogged(t *testing.T) {
-	server, readiness, err := quic.NewServer()
+	server, readiness, err := quic.NewServer(carriage.QUICConfig())
 	require.NoError(t, err)
 	defer func() { _ = server.Close() }()
 	// Flip the pin: the TLS handshake must fail before any token is accepted.
@@ -573,27 +686,6 @@ func TestBrokerMuxRemoteDialFailureIsLogged(t *testing.T) {
 	}
 }
 
-func TestSSHServerAddress(t *testing.T) {
-	tests := []struct {
-		name       string
-		connection string
-		want       string
-	}{
-		{name: "IPv4", connection: "203.0.113.5 51000 203.0.113.7 22", want: "203.0.113.7"},
-		{name: "IPv6", connection: "2001:db8::5 51000 2001:db8::7 22", want: "2001:db8::7"},
-		{name: "loopback", connection: "127.0.0.1 51000 127.0.0.1 22"},
-		{name: "empty"},
-		{name: "too few fields", connection: "203.0.113.5 51000 203.0.113.7"},
-		{name: "too many fields", connection: "203.0.113.5 51000 203.0.113.7 22 extra"},
-		{name: "garbage", connection: "not an ssh connection"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			require.Equal(t, test.want, sshServerAddress(test.connection))
-		})
-	}
-}
-
 // TestBrokerMuxQUICBootstrapReportsSSHAddress runs the real bootstrap helper
 // and reads the readiness line it prints.
 // real I/O: real subprocesses and QUIC UDP sockets.
@@ -665,7 +757,7 @@ func TestBrokerMuxDialCancellationReapsBootstrap(t *testing.T) {
 }
 
 // TestBrokerMuxDialFloodedStderrIsReapedAndSanitized is the regression for the
-// stderr DiagnosticSink race: a bootstrap that floods stderr and never prints
+// captured stderr race: a bootstrap that floods stderr and never prints
 // readiness must be killed and reaped before the captured sink is read, and the
 // diagnostic that reaches the log must stay bounded and control-byte-free. Run
 // under -race with -count>1, this fails if the os/exec copy goroutine is ever

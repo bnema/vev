@@ -16,9 +16,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/ssh"
+
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/sshstdio"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
@@ -39,7 +41,7 @@ func TestDialErrorClassifiesMissingDaemonSeparately(t *testing.T) {
 		err := cmd.Run()
 		var exit *exec.ExitError
 		require.ErrorAs(t, err, &exit)
-		return errors.Join(sshstdio.ErrMuxSSHExit, exit)
+		return errors.Join(ssh.ErrExit, exit)
 	}
 
 	tests := []struct {
@@ -47,10 +49,10 @@ func TestDialErrorClassifiesMissingDaemonSeparately(t *testing.T) {
 		err  error
 		want ports.BrokerErrorCode
 	}{
-		{name: "reserved helper status means no daemon", err: exitError(t, sshstdio.MuxExitNoDaemon), want: ports.BrokerErrorNoDaemon},
+		{name: "reserved helper status means no daemon", err: exitError(t, carriage.ExitNoDaemon), want: ports.BrokerErrorNoDaemon},
 		{name: "ssh transport status remains unavailable", err: exitError(t, 255), want: ports.BrokerErrorUnavailable},
 		{name: "other helper status remains unavailable", err: exitError(t, 127), want: ports.BrokerErrorUnavailable},
-		{name: "zero exit after carriage end remains unavailable", err: errors.Join(sshstdio.ErrMuxSSHExit, io.EOF), want: ports.BrokerErrorUnavailable},
+		{name: "zero exit after carriage end remains unavailable", err: errors.Join(ssh.ErrExit, io.EOF), want: ports.BrokerErrorUnavailable},
 		{name: "other mux failure remains unavailable", err: errors.New("socket timeout"), want: ports.BrokerErrorUnavailable},
 	}
 	for _, tt := range tests {

@@ -40,7 +40,9 @@ import (
 	"os/exec"
 	"sync"
 
-	"bnema.dev/vev/internal/adapters/sshstdio"
+	"bnema.dev/libnefer/mux/ssh"
+
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 )
@@ -195,11 +197,11 @@ func dialError(err error) error {
 // missingRemoteDaemon only accepts the reserved helper exit after SSH has
 // started; SSH's own failures (including exit 255) remain unavailable.
 func missingRemoteDaemon(err error) bool {
-	if !errors.Is(err, sshstdio.ErrMuxSSHExit) {
+	if !errors.Is(err, ssh.ErrExit) {
 		return false
 	}
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == sshstdio.MuxExitNoDaemon
+	return errors.As(err, &exit) && exit.ExitCode() == carriage.ExitNoDaemon
 }
 
 // handshakeError classifies one handshake failure: cancellation and deadline
