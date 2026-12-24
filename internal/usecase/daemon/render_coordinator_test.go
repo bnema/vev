@@ -682,14 +682,24 @@ func TestRenderCoordinatorSyncGateFollowsDynamicRenderability(t *testing.T) {
 			h.rc.noteSyncBeginWithRenderability(p, 1, visible.Load)
 			visible.Store(true)
 			h.rc.invalidate(renderInvalidation{class: invalidateUrgent, producer: "activation"})
+			// Expire every render deadline but not the sync watchdog, which
+			// is meant to force a wake and would break the gate under test.
+			fired := 0
 			for _, timer := range h.armedTimers(t) {
-				timer.ch <- time.Time{}
+				if timer.duration != maxSyncUpdateDuration {
+					timer.ch <- time.Time{}
+					fired++
+				}
 			}
+			require.Positive(t, fired, "the urgent deadline must have expired")
+			synctest.Wait()
 			requireNoWake(t, h.wakes)
 
 			h.rc.noteSyncEnd(p, 1)
 			w := awaitWake(t, h.wakes)
 			require.True(t, w.urgent)
+			require.False(t, w.watchdog)
+			synctest.Wait()
 			requireNoWake(t, h.wakes)
 		})
 	})
