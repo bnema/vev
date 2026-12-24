@@ -115,6 +115,16 @@ func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, ru
 	return address, nil
 }
 
+// realDir returns the directory holding path with its symlinks resolved, or as
+// spelled when it does not exist.
+func realDir(path string) string {
+	dir := filepath.Dir(path)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
 // isLiveAddress reports whether path has the shape of an address under the live
 // root. It compares directories, not spellings, so an alias of the runtime
 // directory cannot make a link point at itself.
@@ -123,36 +133,33 @@ func (s *Sockets) isLiveAddress(path string) bool {
 	if err != nil {
 		return false
 	}
-	parent, err := os.Stat(filepath.Dir(filepath.Dir(path)))
+	parent, err := os.Stat(filepath.Dir(realDir(path)))
 	return err == nil && os.SameFile(root, parent)
 }
 
-// resolve returns the path to link for target. A target outside the live root
-// is kept as is, so a symlink the user repoints stays followed. A chain that
-// enters the live root resolves to what the last live link names, so no link
-// ever points at another one or at itself. It fails on a cycle, or when a chain
-// through the live root ends nowhere.
+// resolve returns the path to link for target: the end of its symlink chain,
+// which may not exist yet. No link ever points at another symlink, so one that
+// the user later points back at a live address cannot close a loop; the price
+// is that a repointed user symlink is followed only at the next Link. It fails
+// on a cycle, or when a chain through the live root ends nowhere.
 func (s *Sockets) resolve(target string) (string, bool) {
-	result, path, live := target, target, false
+	path, live := target, false
 	for range maxLinkHops {
 		inRoot := s.isLiveAddress(path)
 		live = live || inRoot
 		info, err := os.Lstat(path)
 		if err != nil {
-			return result, !live
+			return path, !live
 		}
 		if info.Mode()&fs.ModeSymlink == 0 {
-			return result, !inRoot
+			return path, !inRoot
 		}
 		next, err := os.Readlink(path)
 		if err != nil {
 			return "", false
 		}
 		if !filepath.IsAbs(next) {
-			next = filepath.Join(filepath.Dir(path), next)
-		}
-		if inRoot {
-			result = next
+			next = filepath.Join(realDir(path), next)
 		}
 		path = next
 	}

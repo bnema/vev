@@ -371,3 +371,72 @@ func TestFishHook(t *testing.T) {
 	quoted := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s.root)
 	require.Equal(t, "source '"+quoted+"/vev.fish' '"+quoted+"/"+sessionOne.String()+"/env'", command)
 }
+
+// real I/O: real unix sockets and symlinks.
+func TestLinkStoresTheEndOfAUserSymlinkChain(t *testing.T) {
+	tests := []struct {
+		name string
+		// build returns the user's symlink, leading to agent.
+		build func(t *testing.T, dir, agent string) string
+	}{
+		{
+			name: "absolute link",
+			build: func(t *testing.T, dir, agent string) string {
+				link := filepath.Join(dir, "sock")
+				require.NoError(t, os.Symlink(agent, link))
+				return link
+			},
+		},
+		{
+			name: "relative link in a symlinked directory",
+			build: func(t *testing.T, dir, agent string) string {
+				rel, err := filepath.Rel(dir, agent)
+				require.NoError(t, err)
+				require.NoError(t, os.Symlink(rel, filepath.Join(dir, "sock")))
+				alias := filepath.Join(shortTempDir(t), "a", "b")
+				require.NoError(t, os.MkdirAll(filepath.Dir(alias), 0o700))
+				require.NoError(t, os.Symlink(dir, alias))
+				return filepath.Join(alias, "sock")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := listenUnix(t, filepath.Join(shortTempDir(t), "agent"))
+			user := tt.build(t, shortTempDir(t), agent)
+			s := New(shortTempDir(t))
+			address, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", user)
+			require.NoError(t, err)
+
+			// A shell rc file points the user's symlink at the pane address.
+			require.NoError(t, os.Remove(user))
+			require.NoError(t, os.Symlink(address, user))
+			requireDial(t, address, user)
+
+			again, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", user)
+			require.NoError(t, err)
+			require.Equal(t, address, again)
+			requireDial(t, address, user)
+		})
+	}
+}
+
+// real I/O: real filesystem.
+func TestLinkStoresAMissingEndOfChain(t *testing.T) {
+	dir := shortTempDir(t)
+	missing := filepath.Join(dir, "later")
+	user := filepath.Join(dir, "sock")
+	require.NoError(t, os.Symlink(missing, user))
+	address, err := New(shortTempDir(t)).Link(sessionOne, ports.LiveSocketSSHAgent, "", user)
+	require.NoError(t, err)
+	requireTarget(t, address, missing)
+}
+
+func requireDial(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		conn, err := net.Dial("unix", path)
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+	}
+}
