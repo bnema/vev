@@ -252,6 +252,13 @@ func TestHandleCommandTimeoutRetiresConnectionAfterOneResult(t *testing.T) {
 		require.Equal(t, uint64(23), results[0].RequestID)
 		require.Equal(t, protocol.CommandOutcomeUnknown, results[0].Outcome)
 		require.True(t, captureLog.Closed(), "a one-shot control connection is retired after its result")
+
+		// Let the parked command commit before cleanup: its late worker start
+		// must not overlap cleanup's sessWg.Wait.
+		factory.releaseOpen()
+		requireReceived(t, factory.firstReadStarted(), "late completion never committed its tab")
+		synctest.Wait()
+		require.Len(t, commandResultsOf(t, captureLog), 1, "a late completion answers nothing")
 	})
 }
 
