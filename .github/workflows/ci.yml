@@ -35,6 +35,13 @@ jobs:
         run: go build -o vev .
       - name: Lint
         run: make lint
+      # The fish prompt hook test is Linux-only and skips without fish.
+      - name: Install fish
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          if [ "$(id -u)" -ne 0 ]; then SUDO=sudo; fi
+          $SUDO apt-get update
+          $SUDO apt-get install -y fish
       - name: Test
         run: make test
       - name: Test installer
