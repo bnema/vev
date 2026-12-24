@@ -295,7 +295,7 @@ func brokerQUICDialFailure(log *slog.Logger, err error) (brokerDialStage, error)
 	if failure.Stage == sshquic.StageDial {
 		stage = brokerDialStageQUIC
 	}
-	cause := classifyBootstrapFailure(failure.Stderr, failure.Err)
+	cause := classifyBootstrapFailure(failure.Failure, failure.Err)
 	return stage, fmt.Errorf("broker mux QUIC unavailable: %s: %w", failure.Action, cause)
 }
 
@@ -308,11 +308,11 @@ func logBrokerBootstrapStderr(log *slog.Logger, diagnostic string) {
 	log.Warn("broker_mux_bootstrap_stderr", "diagnostic", diagnostic)
 }
 
-// classifyBootstrapFailure wraps err in a typed remote failure when the
-// captured ssh stderr names a recognizable cause (authentication, host key,
-// timeout), so the picker explains the failure. The raw text stays in the log.
-func classifyBootstrapFailure(stderr string, err error) error {
-	if kind := remoteFailureKind(ssh.Classify(stderr)); kind != domain.RemoteFailureNone {
+// classifyBootstrapFailure wraps err in a typed remote failure when ssh gave a
+// recognizable cause (authentication, host key, timeout), so the picker explains
+// the failure. The raw text stays in the log.
+func classifyBootstrapFailure(failure ssh.Failure, err error) error {
+	if kind := remoteFailureKind(failure); kind != domain.RemoteFailureNone {
 		return fmt.Errorf("%w: %w", domain.RemoteFailure{Kind: kind}, err)
 	}
 	return err
