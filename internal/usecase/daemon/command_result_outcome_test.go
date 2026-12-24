@@ -253,12 +253,44 @@ func TestHandleCommandTimeoutRetiresConnectionAfterOneResult(t *testing.T) {
 		require.Equal(t, protocol.CommandOutcomeUnknown, results[0].Outcome)
 		require.True(t, captureLog.Closed(), "a one-shot control connection is retired after its result")
 
-		// Let the parked command commit before cleanup: its late worker start
-		// must not overlap cleanup's sessWg.Wait.
+		// Let the parked command commit, so its late completion is checked too.
 		factory.releaseOpen()
 		requireReceived(t, factory.firstReadStarted(), "late completion never committed its tab")
 		synctest.Wait()
 		require.Len(t, commandResultsOf(t, captureLog), 1, "a late completion answers nothing")
+	})
+}
+
+// TestShutdownJoinsCommandItsHandlerLeftRunning proves that a command still
+// running when shutdown releases its connection handler is itself a session
+// worker: shutdown waits for it, so the workers it starts never race that wait.
+func TestShutdownJoinsCommandItsHandlerLeftRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		factory := newGatedControlFactory(t)
+		clock, _ := newSignalClock(t, 16)
+		d := newTestDaemon(t, factory.factory, clock)
+		d.serveCtx, d.serveCancel = context.WithCancel(t.Context())
+		addControlSession(t, d, "work", "t_work", "p_work")
+
+		tr, _ := newTrackedConnection(t)
+		frame := commandFrame(t, protocol.CommandRequest{RequestID: 29, Slug: "new-tab", TargetSession: "work"})
+		done := make(chan error, 1)
+		go func() { done <- d.handleCommandFrame(tr, frame) }()
+		requireReceived(t, factory.entered, "command was not dispatched")
+
+		d.serveCancel()
+		require.NoError(t, <-done, "shutdown must release the handler")
+		joined := waitGroupDone(&d.sessWg)
+		synctest.Wait()
+		select {
+		case <-joined:
+			t.Error("shutdown did not wait for the running command")
+		default:
+		}
+
+		factory.releaseOpen()
+		factory.close()
+		<-joined
 	})
 }
 

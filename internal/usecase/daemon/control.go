@@ -60,11 +60,15 @@ func (d *Daemon) handleCommand(tr ports.ServerConnection, request protocol.Comma
 			<-readerDone
 		}()
 	}
-	go func() {
+	// The command may outlive this handler: a timeout or shutdown ends the wait
+	// below, not the command. It is a session worker, registered while Serve
+	// still waits for this handler, so shutdown joins it before the panes it may
+	// start.
+	d.sessWg.Go(func() {
 		result := d.dispatchCommand(commandCtx, request)
 		result.RequestID = request.RequestID
 		tracker.Complete(generation, result)
-	}()
+	})
 	commandClock := d.clock
 	if commandClock == nil {
 		commandClock = systemClock{}

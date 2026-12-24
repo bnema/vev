@@ -244,7 +244,8 @@ type Daemon struct {
 	doneOnce sync.Once
 
 	// sessWg owns attention animation, bar-script polling, CWD sampling,
-	// snapshot save/restore, and floating-session launch goroutines.
+	// snapshot save/restore, floating-session launch, and one-shot command
+	// goroutines.
 	sessWg sync.WaitGroup
 	connWg sync.WaitGroup // per-connection handler goroutines
 	// attachmentCleanupWg owns replacement transport closes and retired render
@@ -956,8 +957,9 @@ func (d *Daemon) terminateAllForShutdown(reason uint8, deadline *snapshotShutdow
 
 // waitSessionWorkersWithSnapshotDeadline joins in-memory workers when possible,
 // but never extends Serve beyond the shared repository shutdown budget. By this
-// point connection handlers are joined and every session has been cancelled, so
-// no new session worker can be registered while the waiter is active.
+// point connection handlers are joined and every session has been cancelled.
+// Only a worker that is itself joined here, such as a running command, can still
+// register another one, so the group never restarts from zero under the waiter.
 func (d *Daemon) waitSessionWorkersWithSnapshotDeadline(deadline *snapshotShutdownDeadline) {
 	done := make(chan struct{})
 	go func() {
