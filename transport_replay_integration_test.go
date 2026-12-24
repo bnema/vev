@@ -6,11 +6,12 @@ import (
 	"sync"
 	"testing"
 
+	"bnema.dev/libnefer/mux/ssh"
 	vt "bnema.dev/libnefer/vt"
 	renderer "bnema.dev/libnefer/vt/ansi"
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/sessionwire"
-	"bnema.dev/vev/internal/adapters/sshstdio"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
 	"bnema.dev/vev/internal/testutil/replaytest"
@@ -85,16 +86,10 @@ func TestThemeGenerationTransportSequences(t *testing.T) {
 			pair: func(t *testing.T) (wire.Transport, wire.Transport) {
 				clientRead, serverWrite := io.Pipe()
 				serverRead, clientWrite := io.Pipe()
-				closeClient := func() error {
-					_ = clientRead.Close()
-					return clientWrite.Close()
-				}
-				closeServer := func() error {
-					_ = serverRead.Close()
-					return serverWrite.Close()
-				}
-				t.Cleanup(func() { _ = closeClient(); _ = closeServer() })
-				return sshstdio.NewTransport(clientRead, clientWrite, closeClient), sshstdio.NewTransport(serverRead, serverWrite, closeServer)
+				client := carriage.NewTransport(ssh.NewConn(clientRead, clientWrite, nil))
+				server := carriage.NewTransport(ssh.NewConn(serverRead, serverWrite, nil))
+				t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
+				return client, server
 			},
 		},
 	}

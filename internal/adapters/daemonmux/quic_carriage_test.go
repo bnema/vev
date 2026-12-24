@@ -2,7 +2,7 @@
 //
 // These tests exercise the daemonmux multiplexer over an actual loopback QUIC
 // connection authenticated by quic.NewServer's ephemeral certificate plus
-// one-time token/nonce and dialed by quic.DialMuxContext, not over the
+// one-time token/nonce and dialed by quic.Dial, not over the
 // in-memory carrier used by the unit tests or the Unix socket of P3.2d. One
 // QUIC connection is one physical daemonmux connection: every logical stream
 // rides its single bidirectional stream, and no logical attachment is ever
@@ -25,7 +25,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/vev/internal/adapters/quic"
+	"bnema.dev/libnefer/mux/quic"
+
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
@@ -43,23 +45,23 @@ const quicCarriageDeadline = 10 * time.Second
 // record: daemonmux only ever sees the host-independent address.
 func quicCarriageEndpoint(t *testing.T) (*quic.Server, quic.Readiness, string) {
 	t.Helper()
-	server, readiness, err := quic.NewServer()
+	server, readiness, err := quic.NewServer(carriage.QUICConfig())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
 	return server, readiness, net.JoinHostPort("127.0.0.1", strconv.Itoa(readiness.Port))
 }
 
 // quicDialer returns a RawCarrierDialer that establishes the real QUIC mux
-// carriage through quic.DialMuxContext - exact ephemeral certificate pin plus
+// carriage through quic.Dial - exact ephemeral certificate pin plus
 // single-use token/nonce - and hands the raw bounded transport to the connector
 // unmodified.
 func quicDialer(readiness quic.Readiness) RawCarrierDialer {
 	return func(ctx context.Context, target ports.BrokerDialTarget) (RawFramedTransport, error) {
-		raw, err := quic.DialMuxContext(ctx, target.Address, readiness, quic.Config{}, quicCarriageDeadline)
+		conn, err := quic.Dial(ctx, target.Address, readiness, carriage.QUICConfig(), quicCarriageDeadline)
 		if err != nil {
 			return nil, err
 		}
-		return raw, nil
+		return carriage.NewTransport(conn), nil
 	}
 }
 
@@ -81,11 +83,11 @@ func (s *superviseServer) serveQUIC(t *testing.T, server *quic.Server) {
 	t.Cleanup(cancel)
 	go func() {
 		for {
-			raw, err := server.AcceptMux(ctx)
+			conn, err := server.Accept(ctx)
 			if err != nil {
 				return
 			}
-			s.adopt(ctx, raw)
+			s.adopt(ctx, carriage.NewTransport(conn))
 		}
 	}()
 }
@@ -99,10 +101,11 @@ func (s *superviseServer) serveQUICCapturing(t *testing.T, server *quic.Server) 
 	t.Cleanup(cancel)
 	captured := make(chan RawFramedTransport, 1)
 	go func() {
-		raw, err := server.AcceptMux(ctx)
+		conn, err := server.Accept(ctx)
 		if err != nil {
 			return
 		}
+		raw := carriage.NewTransport(conn)
 		captured <- raw
 		s.adopt(ctx, raw)
 	}()
@@ -126,13 +129,13 @@ func quicDaemonPump(t *testing.T) (*Pump, RawFramedTransport, admissions) {
 	t.Cleanup(cancel)
 
 	type acceptOutcome struct {
-		raw RawFramedTransport
-		err error
+		conn *quic.Conn
+		err  error
 	}
 	accepted := make(chan acceptOutcome, 1)
 	go func() {
-		raw, err := server.AcceptMux(ctx)
-		accepted <- acceptOutcome{raw: raw, err: err}
+		conn, err := server.Accept(ctx)
+		accepted <- acceptOutcome{conn: conn, err: err}
 	}()
 
 	client := quicDialCarriage(t, ctx, addr, readiness)
@@ -141,11 +144,11 @@ func quicDaemonPump(t *testing.T) (*Pump, RawFramedTransport, admissions) {
 	select {
 	case outcome := <-accepted:
 		require.NoError(t, outcome.err)
-		require.NotNil(t, outcome.raw)
-		daemon = outcome.raw
+		require.NotNil(t, outcome.conn)
+		daemon = carriage.NewTransport(outcome.conn)
 		t.Cleanup(func() { _ = daemon.Close() })
 	case <-time.After(quicCarriageDeadline):
-		t.Fatal("AcceptMux did not return")
+		t.Fatal("Accept did not return")
 	}
 
 	carrier, err := NewPreambleCarrier(daemon)

@@ -36,17 +36,18 @@ Every result keeps its request ID for strict correlation.
   decode-failure classification.
 - `internal/adapters/brokerwire`: typed broker messages ↔ the broker Protobuf conversation (`schema/broker.proto`). See [Broker](#broker).
 - `internal/adapters/brokeripc`: the private `broker.sock` endpoint. Implements `ports.BrokerListener` and `ports.BrokerService`.
-- `internal/adapters/quic`: one-stream QUIC carriage (TLS 1.3, epoch ALPN,
-  exact SHA-256 pin, single bidirectional stream, bounded admission) plus
-  the short-lived SSH bootstrap (ephemeral certificate, 32-byte token,
-  nonce, ≤4 KiB readiness, ≤15 s expiry, atomic one-time consumption).
-  QUIC library types never leave the package.
+- `internal/adapters/carriage`: carries wire envelopes over the SSH and QUIC
+  connections of `bnema.dev/libnefer/mux`, and owns vev's QUIC names (ALPN
+  `vev/1`) and the exit code of a remote helper without a daemon. The library
+  owns the connections: `mux/ssh` runs the ssh child, `mux/quic` is the
+  one-stream QUIC connection with its pinned certificate and one-time
+  credentials, and `mux/sshquic` opens one through SSH.
 - `internal/adapters/brokerconfig`: parses `broker.json` (registrations, local binding, warm-transport settings) and provides the immutable `ports.BrokerEndpointResolver`.
 - `internal/adapters/uidriver`: owns strict JSONL decoding, response serialization, bounded controller queues, private Unix sockets, peer credentials, and the stdio bridge. It consumes `ports.UIService` and never creates an attachment.
 - `internal/adapters/webterm`: owns the authenticated loopback HTTP/WebSocket frontend, browser event encoding, VT-backed terminal and transactional HTML output. It implements `ports.Terminal`; application composition supplies the ordinary client `Supervisor`.
 - `internal/adapters/livesocket`: the per-session state running programs follow, under `<socket dir>/live/<session incarnation>/`: stable socket addresses (symlinks) and the `env` file read by the embedded fish prompt hook. Implements `ports.LiveSockets`; the daemon use case decides which variables get an address, what is published, and which launches get the hook.
 - `internal/adapters/uiterm`: owns the immutable VT mirror/snapshot and deterministic headless terminal. The concrete terminal writer (`adapters/term`) taps successful writes and flushes into this sink only when observation is enabled.
-- `internal/adapters`: IPC, QUIC, SSH stdio, PTY, terminal, VT-backed UI terminal/observation, JSONL UI-driver sockets, persistence-facing, broker-wire, and observability implementations. `bnema.dev/libnefer/mux/frame` owns the shared 4-byte big-endian length framing of one complete Protobuf envelope used by every stream carriage.
+- `internal/adapters`: IPC, SSH and QUIC carriage, PTY, terminal, VT-backed UI terminal/observation, JSONL UI-driver sockets, persistence-facing, broker-wire, and observability implementations. `bnema.dev/libnefer/mux/frame` owns the shared 4-byte big-endian length framing of one complete Protobuf envelope used by every stream carriage.
 - `internal/app`: CLI parsing and composition. It selects local or remote carriage, wraps raw dialers with `sessionwire`, and injects typed ports into use cases. The UI driver keeps no endpoint authority of its own: it composes the process' production broker connector and delegates every transport, daemon, and session decision to the broker.
 - `pkg`: reusable packages that never import `internal`.
 
@@ -124,7 +125,7 @@ client or daemon use case
   ↕ ports.ClientConnection / ports.ServerConnection
 adapters/sessionwire
   ↕ protocol/wire.Transport carrying wire.Envelope (Protobuf)
-IPC, QUIC, or SSH stdio adapter
+IPC adapter, or carriage adapter over SSH stdio or QUIC
 ```
 
 Use cases exchange `protocol.ClientMessage` and `protocol.ServerMessage` values. `sessionwire` alone maps those values to directional `oneof` envelopes. Blind proxies may forward raw envelopes, but no proxy path exposes bytes to a use case.

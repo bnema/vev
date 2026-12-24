@@ -1,5 +1,5 @@
 // This file holds the documentable QUIC performance benchmarks. They reuse the
-// harness in perf_evidence_test.go: the real internal/adapters/quic transport
+// harness in perf_evidence_test.go: the real QUIC carriage
 // behind a [quicnettest.Proxy] and a real sessionwire conversation whose
 // representative exchange is "Input -> valid Output -> Ack".
 //

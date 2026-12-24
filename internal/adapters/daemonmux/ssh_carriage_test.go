@@ -2,11 +2,10 @@
 //
 // These tests exercise the daemonmux multiplexer over an actual SSH stdio
 // carriage: a real owned subprocess whose stdio is the physical carriage,
-// dialed by sshstdio.DialMuxContext and served by the helper half,
-// sshstdio.NewStdioTransport, not over the in-memory carrier used by the unit
-// tests or the socket/QUIC carriages. One subprocess is one physical daemonmux
-// connection: every logical stream rides its stdio, and no logical attachment
-// is ever mapped to a second process.
+// dialed by ssh.Dial and served by the helper half, ssh.Stdio, not over the
+// in-memory carrier used by the unit tests or the socket/QUIC carriages. One
+// subprocess is one physical daemonmux connection: every logical stream rides
+// its stdio, and no logical attachment is ever mapped to a second process.
 //
 // The broker half (EndpointConnector, PhysicalConnection, LogicalConnector)
 // runs in the test process exactly as it would in the client. The daemon half
@@ -37,7 +36,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/vev/internal/adapters/sshstdio"
+	"bnema.dev/libnefer/mux/ssh"
+
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
@@ -93,7 +94,7 @@ func runSSHMuxDaemonHelper(t *testing.T, pidPath string) {
 			sshMuxHelperFatal(err)
 		}
 	}
-	raw := sshstdio.NewStdioTransport()
+	raw := carriage.NewTransport(ssh.Stdio())
 	binding := mustServerBinding(t)
 	aggregate := NewAggregateListener()
 	supervisor, err := NewServerSupervisor(aggregate, binding, DefaultMuxCeilings(), 0)
@@ -175,24 +176,28 @@ func sshMuxSilenceStdout() {
 // sshMuxHelperCommand builds an explicit command specification that re-executes
 // this test binary in one helper mode. The command is never the session
 // `_broker-mux-stdio` command: the mux carriage takes its whole command from the caller.
-func sshMuxHelperCommand(mode string, extra ...string) sshstdio.CommandSpec {
+func sshMuxHelperCommand(mode string, extra ...string) ssh.Command {
 	args := append([]string{"-test.run=^TestSSHMuxHelperProcess$", sshMuxHelperMarker, mode}, extra...)
-	return sshstdio.CommandSpec{Path: os.Args[0], Args: args}
+	return ssh.Command{Path: os.Args[0], Args: args}
 }
 
 // sshMuxDialer returns a RawCarrierDialer over one explicit command
 // specification and a counter of how many physical carriages it opened.
-func sshMuxDialer(spec sshstdio.CommandSpec) (RawCarrierDialer, *atomic.Int32) {
+func sshMuxDialer(spec ssh.Command) (RawCarrierDialer, *atomic.Int32) {
 	dials := &atomic.Int32{}
 	return func(ctx context.Context, _ ports.BrokerDialTarget) (RawFramedTransport, error) {
 		dials.Add(1)
-		return sshstdio.DialMuxContext(ctx, spec, nil)
+		conn, err := ssh.Dial(ctx, spec, ssh.Options{})
+		if err != nil {
+			return nil, err
+		}
+		return carriage.NewTransport(conn), nil
 	}, dials
 }
 
 // sshMuxConnect dials one helper carriage and returns the live broker physical
 // connection, registering its teardown.
-func sshMuxConnect(t *testing.T, binding ServerBinding, spec sshstdio.CommandSpec) ports.BrokerPhysicalConnection {
+func sshMuxConnect(t *testing.T, binding ServerBinding, spec ssh.Command) ports.BrokerPhysicalConnection {
 	t.Helper()
 	dial, _ := sshMuxDialer(spec)
 	connector, err := NewEndpointConnector(dial, DefaultMuxCeilings())
@@ -226,7 +231,7 @@ func requireNoGoroutineLeak(t *testing.T, baseline int) {
 
 // TestSSHCarriageSupervisorTwoThenHundredTypedAdmissions drives the full daemon
 // path over one real SSH stdio physical connection: EndpointConnector dials a
-// real subprocess started by DialMuxContext, the helper process adopts it with
+// real subprocess started by ssh.Dial, the helper process adopts it with
 // ServerSupervisor/AggregateListener, and the typed Listener delivers
 // independent daemon admissions. Only one physical connection and one process
 // exist for all 102 streams.
@@ -461,7 +466,7 @@ func TestSSHCarriageConnectErrorBoundedAndSanitized(t *testing.T) {
 	const marker = "remote-secret-value"
 	binding := mustServerBinding(t)
 	script := "sleep 0.2; printf '\\033[31m" + marker + "\\033[0m' >&2; printf 'B%.0s' $(seq 1 20000) >&2; exit 3"
-	spec := sshstdio.CommandSpec{Path: "sh", Args: []string{"-c", script}}
+	spec := ssh.Command{Path: "sh", Args: []string{"-c", script}}
 	dial, _ := sshMuxDialer(spec)
 	connector, err := NewEndpointConnector(dial, DefaultMuxCeilings())
 	require.NoError(t, err)
@@ -483,7 +488,7 @@ func TestSSHCarriageConnectErrorBoundedAndSanitized(t *testing.T) {
 
 // sshRawCarriagePair establishes one real SSH stdio carriage whose subprocess is
 // a transparent relay to an in-process Unix socket, and returns its two raw
-// ends: the ssh client end (the subprocess stdio DialMuxContext owns) and the
+// ends: the ssh client end (the subprocess stdio ssh.Dial owns) and the
 // in-process relay end. Every byte crosses the real subprocess pipes.
 // real I/O: real ssh stdio subprocess relayed over a unix socket.
 func sshRawCarriagePair(t *testing.T) (RawFramedTransport, RawFramedTransport) {
@@ -504,8 +509,9 @@ func sshRawCarriagePair(t *testing.T) (RawFramedTransport, RawFramedTransport) {
 		accepted <- conn
 	}()
 
-	client, err := sshstdio.DialMuxContext(context.Background(), sshMuxHelperCommand("relay", sockPath), nil)
+	dialed, err := ssh.Dial(context.Background(), sshMuxHelperCommand("relay", sockPath), ssh.Options{})
 	require.NoError(t, err)
+	client := carriage.NewTransport(dialed)
 	t.Cleanup(func() { _ = client.Close() })
 
 	var conn net.Conn
@@ -517,7 +523,7 @@ func sshRawCarriagePair(t *testing.T) (RawFramedTransport, RawFramedTransport) {
 		t.Fatal("relay subprocess never connected")
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	daemon := sshstdio.NewTransport(conn, conn, conn.Close).(wire.BoundedTransport)
+	daemon := carriage.NewTransport(ssh.NewConn(conn, conn, nil))
 	return client, daemon
 }
 

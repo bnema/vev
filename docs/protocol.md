@@ -218,7 +218,7 @@ typed picker messages act.
 ## Ordering, close, and admission semantics
 
 - Each connection is one ordered reliable stream. Concurrent `Send` calls
-  are serialized by a single writer (IPC) or a mutex (SSH stdio);
+  are serialized by the single writer of `libnefer/mux/frame`;
   exactly one `Recv` caller at a time.
 - `Close` is concurrent-safe, idempotent, and unblocks in-flight
   `Send`/`Recv` with a terminal error (`io.EOF` on clean close).
@@ -265,15 +265,15 @@ than `KillResult` and `CommandResult`.
 | Output states in flight | 8 (`MaxOutputWindow`) preferred for QUIC/IPC/SSH | daemon, negotiated down |
 | Unacknowledged Output bytes | 2 MiB (`MaxOutputWindowBytes`); one frame always allowed when none is in flight | daemon |
 | Broker stream window | 4 MiB per stream and direction (`brokerwire.StreamWindowBytes`), returned by `StreamWindowUpdate` | `adapters/brokerwire`, enforced in `adapters/brokeripc` |
-| QUIC unauthenticated peers | 4 connections, 3 s auth deadline, one bidirectional stream each; extra/unidirectional streams rejected | `adapters/quic` |
-| QUIC bootstrap | 32-byte token + 16-byte nonce (base64), ≤4 KiB readiness (schema v1, host-independent port, optional SSH server address, SHA-256 pin, ≤15 s expiry), one bounded (512 B) auth record, atomic one-time consumption, token erasure on close | `adapters/quic` bootstrap, `app/_broker-mux-quic-bootstrap` + `_broker-mux-quic-proxy` |
+| QUIC unauthenticated peers | 4 connections, 3 s auth deadline, one bidirectional stream each; extra/unidirectional streams rejected | `libnefer/mux/quic` |
+| QUIC bootstrap | 32-byte token + 16-byte nonce (base64), ≤4 KiB readiness (schema v1, host-independent port, optional SSH server address, SHA-256 pin, ≤15 s expiry), one bounded (512 B) auth record, atomic one-time consumption, token erasure on close | `libnefer/mux/quic` credentials, `app/_broker-mux-quic-bootstrap` + `_broker-mux-quic-proxy` |
 | Handshake, dial → first committed publication | 15 s, single absolute deadline propagated unchanged, never reset | both ends |
 | Command result | 10 s per request | `daemon/command_tracker.go` |
 | `RemotePreview` viewport | 256×128 cells, 1 MiB | `protocol/preview.go` |
 | `CatalogueUpdate` document | 1 MiB (`CatalogueUpdateMaxBytes`) | `protocol/catalogue_watch.go` |
 | Route snapshot publication | 32 entries | `protocol/routes.go` |
 | Route label | 256 bytes, UTF-8, no controls | `protocol/routes.go` |
-| SSH shutdown wait | 3 s (`sshCloseTimeout`) | `adapters/sshstdio` |
+| SSH shutdown wait | 3 s | `libnefer/mux/ssh` |
 
 Framing on IPC/SSH stdio/QUIC stream: 4-byte big-endian length, then one complete
 serialized Protobuf envelope (no type byte). Zero-length envelopes and
@@ -286,7 +286,7 @@ fields before generated unmarshal.
 No session bytes are accepted before authentication and version
 acceptance. Local carriage requires the preamble + `Hello`/`Welcome`
 inside the 15-second budget; a failed handshake closes the exact
-connection. Broker-owned remote carriage uses QUIC (`internal/adapters/quic`,
+connection. Broker-owned remote carriage uses QUIC (`libnefer/mux/quic`,
 TLS 1.3, ALPN `vev/1`, exact SHA-256 pin, one bidirectional stream,
 no 0-RTT); a host added with `vev host add --transport ssh` uses SSH stdio instead.
 For the QUIC route the broker starts one short-lived `_broker-mux-quic-bootstrap --production` over SSH
@@ -333,19 +333,10 @@ budgets and reproducible evidence commands live in [performance.md](performance.
 
 ## Tooling
 
-- QUIC: `github.com/quic-go/quic-go v0.62.0` (MIT). Verified API surface:
-  TLS 1.3 (`MinVersion: tls.VersionTLS13`), ALPN-gated single bidirectional
-  stream (`AcceptStream` server / `OpenStreamSync` client,
-  `MaxIncomingStreams: 1`, `MaxIncomingUniStreams: 0`, extra streams
-  rejected), stream cancellation (`CancelRead`/`CancelWrite`), stream
-  deadlines (`SetDeadline`/`SetReadDeadline`/`SetWriteDeadline`),
-  keepalive/idle limits (`KeepAlivePeriod`, `MaxIdleTimeout`,
-  `HandshakeIdleTimeout`), listener ownership (`Listener.Accept/Close`),
-  explicit close mapping (`CloseWithError`), 0-RTT disabled by using only
-  `DialAddr`/`ListenAddr` (never `*Early`), resumption observable via
-  `ConnectionState.Used0RTT`, tracing hook for observability.
-  No QUIC types leak past `internal/adapters/quic` + `internal/app`
-  composition; no datagrams, no 0-RTT mutations.
+- QUIC: `github.com/quic-go/quic-go` (MIT), used only through
+  `bnema.dev/libnefer/mux/quic`: TLS 1.3, one ALPN-gated bidirectional stream
+  per connection, extra streams rejected, no datagrams, and no 0-RTT. vev never
+  imports quic-go itself.
 - Protobuf: `google.golang.org/protobuf v1.36.12` runtime +
   `protoc-gen-go v1.36.12` pinned as a Go tool
   (`tool google.golang.org/protobuf/cmd/protoc-gen-go` in `go.mod`);

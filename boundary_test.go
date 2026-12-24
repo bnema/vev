@@ -72,7 +72,8 @@ func TestImportBoundaries(t *testing.T) {
 // never touches QUIC either (carriage lives in adapters).
 var externalDependencyOwners = map[string][]packageLayer{
 	"google.golang.org/protobuf/": {layerAdapter, layerApp, layerWire, layerTestSupport, layerScript},
-	"github.com/quic-go/quic-go":  {layerAdapter, layerApp},
+	// Only bnema.dev/libnefer/mux/quic touches quic-go.
+	"github.com/quic-go/quic-go": {},
 	// vev's shared terminal building blocks, confined like other technology
 	// imports. A mux package without an entry here is refused everywhere.
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},

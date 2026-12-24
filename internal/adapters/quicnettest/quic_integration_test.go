@@ -1,9 +1,9 @@
 // Package quicnettest_test holds the end-to-end integration tests for the
 // adverse-network proxy. It is deliberately an external test package: the
-// concrete production adapters (internal/adapters/quic, sessionwire, protocol,
-// ports) are imported only from these _test.go files, so the simulator package
-// itself stays free of production dependencies and the hexagonal boundary
-// policy still holds.
+// production packages (libnefer's mux/quic, internal/adapters/carriage,
+// sessionwire, protocol, ports) are imported only from these _test.go files, so
+// the simulator package itself stays free of production dependencies and the
+// hexagonal boundary policy still holds.
 package quicnettest_test
 
 import (
@@ -17,7 +17,9 @@ import (
 	"testing"
 	"time"
 
-	quicadapter "bnema.dev/vev/internal/adapters/quic"
+	"bnema.dev/libnefer/mux/quic"
+
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/adapters/quicnettest"
 	"bnema.dev/vev/internal/adapters/sessionwire"
 	"bnema.dev/vev/internal/domain"
@@ -26,15 +28,15 @@ import (
 	"bnema.dev/vev/internal/protocol/wire"
 )
 
-// These tests run the real internal/adapters/quic transport through the proxy
+// These tests run the real QUIC carriage through the proxy
 // and drive a real typed sessionwire conversation over it. The proxy is the
 // only impairment source: no netem, no root, no hooks in production code.
 
 const typedConversationTimeout = 25 * time.Second
 
 type acceptResult struct {
-	transport wire.Transport
-	err       error
+	conn *quic.Conn
+	err  error
 }
 
 // trainProfile is the deterministic "4G/train" adverse link: tens of
@@ -53,24 +55,29 @@ func trainProfile() quicnettest.LinkConfig {
 	}
 }
 
-// startQUICFixture starts a real QUIC listener, puts a proxy in front of it,
-// and returns the proxy plus the pinned fingerprint the client must dial with.
-func startQUICFixture(t *testing.T, cfg quicnettest.Config) (*quicnettest.Proxy, *quicadapter.Listener, []byte) {
-	t.Helper()
-	cert, fingerprint, err := quicadapter.GenerateEphemeralCert()
+// listenQUIC starts a real QUIC server and returns its one-time credentials and
+// its loopback address.
+func listenQUIC(tb testing.TB) (*quic.Server, quic.Readiness, *net.UDPAddr) {
+	tb.Helper()
+	server, readiness, err := quic.NewServer(carriage.QUICConfig())
 	if err != nil {
-		t.Fatalf("generate cert: %v", err)
+		tb.Fatalf("listen quic: %v", err)
 	}
-	listener, err := quicadapter.ListenConfig("127.0.0.1:0", cert, quicadapter.Config{}, 4)
-	if err != nil {
-		t.Fatalf("listen quic: %v", err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
+	tb.Cleanup(func() { _ = server.Close() })
+	return server, readiness, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: readiness.Port}
+}
 
-	serverAddr, err := net.ResolveUDPAddr("udp", listener.Addr())
-	if err != nil {
-		t.Fatalf("resolve listener address %q: %v", listener.Addr(), err)
-	}
+// dialQUIC dials the server behind proxy with its one-time credentials.
+func dialQUIC(ctx context.Context, proxy *quicnettest.Proxy, readiness quic.Readiness) (*quic.Conn, error) {
+	readiness.Port = proxy.Addr().Port
+	return quic.Dial(ctx, proxy.Addr().String(), readiness, carriage.QUICConfig(), 15*time.Second)
+}
+
+// startQUICFixture starts a real QUIC server, puts a proxy in front of it, and
+// returns both plus the one-time credentials the client must dial with.
+func startQUICFixture(t *testing.T, cfg quicnettest.Config) (*quicnettest.Proxy, *quic.Server, quic.Readiness) {
+	t.Helper()
+	server, readiness, serverAddr := listenQUIC(t)
 	// The event sink must never block a reader goroutine; the deterministic
 	// counters in Stats are what the assertions use.
 	events := make(chan quicnettest.Event, 1<<16)
@@ -86,32 +93,32 @@ func startQUICFixture(t *testing.T, cfg quicnettest.Config) (*quicnettest.Proxy,
 		t.Fatalf("new proxy: %v", err)
 	}
 	t.Cleanup(func() { _ = proxy.Close() })
-	return proxy, listener, fingerprint
+	return proxy, server, readiness
 }
 
-func goAccept(listener *quicadapter.Listener) <-chan acceptResult {
+func goAccept(listener *quic.Server) <-chan acceptResult {
 	accepted := make(chan acceptResult, 1)
 	go func() {
-		transport, err := listener.Accept()
-		accepted <- acceptResult{transport: transport, err: err}
+		conn, err := listener.Accept(context.Background())
+		accepted <- acceptResult{conn: conn, err: err}
 	}()
 	return accepted
 }
 
-// dialRealQUIC accepts on the listener and dials the proxy with the pinned
-// fingerprint, returning both ends of the real QUIC carriage.
+// dialRealQUIC accepts on the listener and dials the proxy with the
+// one-time credentials, returning both ends of the real QUIC carriage.
 //
 //testpolicy:realtime real QUIC over UDP through the lossy UDP proxy
-func dialRealQUIC(t *testing.T, proxy *quicnettest.Proxy, listener *quicadapter.Listener, fingerprint []byte) (wire.Transport, wire.Transport) {
+func dialRealQUIC(t *testing.T, proxy *quicnettest.Proxy, listener *quic.Server, readiness quic.Readiness) (wire.Transport, wire.Transport) {
 	t.Helper()
 	accepted := goAccept(listener)
-	dialer := quicadapter.DialConfig(proxy.Addr().String(), "vev-bootstrap", fingerprint, quicadapter.Config{}, 15*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), typedConversationTimeout)
 	defer cancel()
-	client, err := dialer.Dial(ctx)
+	conn, err := dialQUIC(ctx, proxy, readiness)
 	if err != nil {
 		t.Fatalf("dial through proxy: %v", err)
 	}
+	client := carriage.NewTransport(conn)
 	t.Cleanup(func() { _ = client.Close() })
 
 	select {
@@ -119,8 +126,9 @@ func dialRealQUIC(t *testing.T, proxy *quicnettest.Proxy, listener *quicadapter.
 		if result.err != nil {
 			t.Fatalf("accept: %v", result.err)
 		}
-		t.Cleanup(func() { _ = result.transport.Close() })
-		return client, result.transport
+		server := carriage.NewTransport(result.conn)
+		t.Cleanup(func() { _ = server.Close() })
+		return client, server
 	case <-time.After(typedConversationTimeout):
 		t.Fatal("timed out waiting for the QUIC listener to accept")
 		return nil, nil
@@ -189,9 +197,9 @@ func serverReceiveFrom(server ports.ServerConnection) <-chan serverReceive {
 
 // startTypedConversation performs the real QUIC handshake through the proxy and
 // completes the typed session preamble with a Hello/Welcome exchange.
-func startTypedConversation(t *testing.T, proxy *quicnettest.Proxy, listener *quicadapter.Listener, fingerprint []byte) (ports.ClientConnection, ports.ServerConnection) {
+func startTypedConversation(t *testing.T, proxy *quicnettest.Proxy, listener *quic.Server, readiness quic.Readiness) (ports.ClientConnection, ports.ServerConnection) {
 	t.Helper()
-	clientRaw, serverRaw := dialRealQUIC(t, proxy, listener, fingerprint)
+	clientRaw, serverRaw := dialRealQUIC(t, proxy, listener, readiness)
 	client := sessionwire.NewClientConnection(clientRaw)
 	server := sessionwire.NewServerConnection(serverRaw)
 	t.Cleanup(func() { _ = client.Close() })
@@ -245,13 +253,13 @@ func TestRealQUICTypedConversationOverTrainProfile(t *testing.T) {
 
 	before := runtime.NumGoroutine()
 	profile := trainProfile()
-	proxy, listener, fingerprint := startQUICFixture(t, quicnettest.Config{
+	proxy, listener, readiness := startQUICFixture(t, quicnettest.Config{
 		Seed:          20260913,
 		QueueCapacity: 1024,
 		ToServer:      profile,
 		ToClient:      profile,
 	})
-	client, server := startTypedConversation(t, proxy, listener, fingerprint)
+	client, server := startTypedConversation(t, proxy, listener, readiness)
 
 	// Forward direction: the client pipelines the whole sequenced transcript
 	// while the server drains it. The blackout starts once the transcript is
@@ -348,13 +356,13 @@ func TestRealQUICTypedConversationOverTrainProfile(t *testing.T) {
 // real I/O: exchanges QUIC traffic over real UDP sockets.
 func TestRealQUICNATRebindKeepsTypedConversation(t *testing.T) {
 	before := runtime.NumGoroutine()
-	proxy, listener, fingerprint := startQUICFixture(t, quicnettest.Config{
+	proxy, listener, readiness := startQUICFixture(t, quicnettest.Config{
 		Seed:          20260914,
 		QueueCapacity: 1024,
 		ToServer:      quicnettest.LinkConfig{BaseLatency: 5 * time.Millisecond},
 		ToClient:      quicnettest.LinkConfig{BaseLatency: 5 * time.Millisecond},
 	})
-	client, server := startTypedConversation(t, proxy, listener, fingerprint)
+	client, server := startTypedConversation(t, proxy, listener, readiness)
 
 	// Baseline typed round trip before the address change.
 	if reply := exchangeWithReply(t, client, server, protocol.Ping{}, protocol.Pong{}); reply == nil {
@@ -423,7 +431,7 @@ func accounted(link quicnettest.LinkStats) bool {
 // goroutine count to return near its pre-test baseline.
 //
 //testpolicy:realtime real QUIC over UDP through the lossy UDP proxy
-func assertBoundedCleanup(t *testing.T, proxy *quicnettest.Proxy, listener *quicadapter.Listener, client, server interface{ Close() error }, baseline int) {
+func assertBoundedCleanup(t *testing.T, proxy *quicnettest.Proxy, listener *quic.Server, client, server interface{ Close() error }, baseline int) {
 	t.Helper()
 	closed := make(chan error, 1)
 	go func() {

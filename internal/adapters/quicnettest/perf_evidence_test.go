@@ -1,6 +1,6 @@
 // This file holds the QUIC performance-measurement harness and its bounded
 // evidence test. It is deliberately an external test package: it drives the
-// real internal/adapters/quic transport through the adverse-network proxy and a
+// real QUIC carriage through the adverse-network proxy and a
 // real sessionwire conversation, exactly like quic_integration_test.go, while
 // keeping the simulator package itself free of production dependencies.
 //
@@ -30,7 +30,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"runtime"
 	"sort"
 	"sync/atomic"
@@ -38,7 +37,9 @@ import (
 	"testing"
 	"time"
 
-	quicadapter "bnema.dev/vev/internal/adapters/quic"
+	"bnema.dev/libnefer/mux/quic"
+
+	"bnema.dev/vev/internal/adapters/carriage"
 	"bnema.dev/vev/internal/adapters/quicnettest"
 	"bnema.dev/vev/internal/adapters/sessionwire"
 	"bnema.dev/vev/internal/domain"
@@ -90,9 +91,9 @@ func perfCleanProfile() quicnettest.LinkConfig { return quicnettest.LinkConfig{}
 // perfFixture is a real QUIC listener behind a [quicnettest.Proxy] plus the
 // atomically accumulated proxy carriage counters used for bytes/work.
 type perfFixture struct {
-	proxy       *quicnettest.Proxy
-	listener    *quicadapter.Listener
-	fingerprint []byte
+	proxy     *quicnettest.Proxy
+	listener  *quic.Server
+	readiness quic.Readiness
 
 	packets      atomic.Uint64
 	wireToServer atomic.Uint64
@@ -108,21 +109,8 @@ func (f *perfFixture) wireBytes() uint64 {
 // the train profile's impairment decisions are reproducible.
 func startPerfFixture(tb testing.TB, link quicnettest.LinkConfig) *perfFixture {
 	tb.Helper()
-	cert, fingerprint, err := quicadapter.GenerateEphemeralCert()
-	if err != nil {
-		tb.Fatalf("generate cert: %v", err)
-	}
-	listener, err := quicadapter.ListenConfig("127.0.0.1:0", cert, quicadapter.Config{}, 4)
-	if err != nil {
-		tb.Fatalf("listen quic: %v", err)
-	}
-	tb.Cleanup(func() { _ = listener.Close() })
-
-	serverAddr, err := net.ResolveUDPAddr("udp", listener.Addr())
-	if err != nil {
-		tb.Fatalf("resolve listener address %q: %v", listener.Addr(), err)
-	}
-	fixture := &perfFixture{listener: listener, fingerprint: fingerprint}
+	listener, readiness, serverAddr := listenQUIC(tb)
+	fixture := &perfFixture{listener: listener, readiness: readiness}
 	proxy, err := quicnettest.New(quicnettest.Config{
 		ServerAddr:    serverAddr,
 		Seed:          20260913,
@@ -159,25 +147,14 @@ type perfServerReceive struct {
 //testpolicy:realtime real QUIC over UDP through the lossy UDP proxy
 func startPerfConversation(tb testing.TB, fx *perfFixture) (ports.ClientConnection, ports.ServerConnection) {
 	tb.Helper()
-	accepted := make(chan struct {
-		transport wire.Transport
-		err       error
-	}, 1)
-	go func() {
-		transport, err := fx.listener.Accept()
-		accepted <- struct {
-			transport wire.Transport
-			err       error
-		}{transport: transport, err: err}
-	}()
-
-	dialer := quicadapter.DialConfig(fx.proxy.Addr().String(), "vev-bootstrap", fx.fingerprint, quicadapter.Config{}, 15*time.Second)
+	accepted := goAccept(fx.listener)
 	ctx, cancel := context.WithTimeout(context.Background(), perfExchangeTimeout)
 	defer cancel()
-	clientRaw, err := dialer.Dial(ctx)
+	conn, err := dialQUIC(ctx, fx.proxy, fx.readiness)
 	if err != nil {
 		tb.Fatalf("dial through proxy: %v", err)
 	}
+	clientRaw := carriage.NewTransport(conn)
 	tb.Cleanup(func() { _ = clientRaw.Close() })
 
 	var serverRaw wire.Transport
@@ -186,7 +163,7 @@ func startPerfConversation(tb testing.TB, fx *perfFixture) (ports.ClientConnecti
 		if result.err != nil {
 			tb.Fatalf("accept: %v", result.err)
 		}
-		serverRaw = result.transport
+		serverRaw = carriage.NewTransport(result.conn)
 	case <-time.After(perfExchangeTimeout):
 		tb.Fatalf("timed out waiting for the QUIC listener to accept")
 	}
