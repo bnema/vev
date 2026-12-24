@@ -83,6 +83,7 @@ func (p *pane) publishOwnerLocked(sess *session, tb *tab, floatingSlotGeneration
 		floatingSlotGeneration: floatingSlotGeneration,
 	}
 	p.owner.Store(next)
+	p.clipboardSends.resetLocked()
 	return old, paneEffectLease{pane: p, owner: next}
 }
 
@@ -96,6 +97,7 @@ func (p *pane) clearOwnerLocked() paneEffectLease {
 	if old.owner != nil {
 		p.ownerGeneration++
 		p.owner.Store(nil)
+		p.clipboardSends.resetLocked()
 	}
 	return old
 }

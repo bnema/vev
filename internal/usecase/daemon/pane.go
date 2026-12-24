@@ -110,7 +110,7 @@ type pane struct {
 	id       layout.PaneID
 	stableID string
 	pty      ports.PTY
-	mu       sync.Mutex // guards screen, history, syncGen, rect, geometry, graphics scene geometry, resize state, PTY side effects, title, and owner publication
+	mu       sync.Mutex // guards screen, history, syncGen, rect, geometry, graphics scene geometry, resize state, PTY side effects, title, clipboard sends, and owner publication
 	owner    atomic.Pointer[paneOwner]
 	// ownerGeneration is advanced only while mu is held. Readers consume the
 	// generation through the immutable owner pointer above.
@@ -136,6 +136,7 @@ type pane struct {
 	resizePending    []byte
 	ptyResponses     []byte
 	ptyClipboards    []string
+	clipboardSends   clipboardSends
 	ptyAttention     bool
 	ptyBell          bool             // a BEL since the last effects drain; see pendingBell
 	popupGeometry    floatingGeometry // last geometry committed after a successful floating resize

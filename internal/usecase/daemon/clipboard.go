@@ -6,6 +6,7 @@ package daemon
 import (
 	"errors"
 	"os"
+	"time"
 
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
@@ -218,6 +219,84 @@ type clipboardForward struct {
 	seq   []byte
 }
 
+// clipboardExitWait bounds how long a pane whose program exited stays open for
+// the copies that program made. A client that does not read must not keep it.
+const clipboardExitWait = 500 * time.Millisecond
+
+// clipboardSends counts the copies of a pane's current owner that are queued or
+// being sent. pane.mu guards it. A new owner, or none, starts again from zero:
+// the copies of the former owner are dropped, so nothing waits for them.
+type clipboardSends struct {
+	pending int
+	idle    chan struct{} // closed when pending reaches zero; nil without a waiter
+}
+
+func (s *clipboardSends) resetLocked() {
+	s.pending = 0
+	if s.idle != nil {
+		close(s.idle)
+		s.idle = nil
+	}
+}
+
+// beginClipboardSends counts n copies, unless owner is no longer current.
+func beginClipboardSends(owner paneEffectLease, n int) bool {
+	p := owner.pane
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.owner.Load() != owner.owner {
+		return false
+	}
+	p.clipboardSends.pending += n
+	return true
+}
+
+// finish ends one copy, sent or dropped. It takes pane.mu.
+func (f clipboardForward) finish() {
+	p := f.owner.pane
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.owner.Load() != f.owner.owner {
+		return // already reset
+	}
+	p.clipboardSends.pending--
+	if p.clipboardSends.pending == 0 {
+		p.clipboardSends.resetLocked()
+	}
+}
+
+// awaitClipboardSends lets the copies made by an exited program reach the
+// clients before its pane is torn down, for at most clipboardExitWait. It
+// returns at once without such copies, and stops waiting when the pane is
+// killed or moved or the daemon shuts down. Only the PTY reader of p calls it,
+// holding no lock.
+func (d *Daemon) awaitClipboardSends(p *pane) {
+	var stopped <-chan struct{}
+	if p.ctx != nil {
+		if p.ctx.Err() != nil {
+			return
+		}
+		stopped = p.ctx.Done()
+	}
+	p.mu.Lock()
+	if p.clipboardSends.pending == 0 {
+		p.mu.Unlock()
+		return
+	}
+	idle := make(chan struct{})
+	p.clipboardSends.idle = idle
+	p.mu.Unlock()
+
+	timer := d.clock.NewTimer(clipboardExitWait)
+	defer timer.Stop()
+	select {
+	case <-idle:
+	case <-stopped:
+	case <-timer.C():
+		d.log.Warn("closing pane before its clipboard copies were sent", "pane", p.stableID)
+	}
+}
+
 // forwardClipboardAsync re-emits an app-originated OSC 52 clipboard set
 // request (already captured off the pane's screen while ptyReader held pane.mu,
 // then handed here after that lock is released) to the session's attached
@@ -254,7 +333,7 @@ func (d *Daemon) forwardClipboardAsync(owner paneEffectLease, b64 string) {
 			items = append(items, clipboardForward{owner: owner, token: token, seq: seq})
 		}
 	}
-	if len(items) == 0 {
+	if len(items) == 0 || !beginClipboardSends(owner, len(items)) {
 		return
 	}
 	sess.mu.Lock()
@@ -341,10 +420,12 @@ func (d *Daemon) clipboardWorker(sess *session) {
 			return
 		}
 		if !item.owner.Current() {
+			item.finish()
 			continue
 		}
 		ticket, admitted := item.token.ac.beginAttachmentEffect(item.token)
 		if !admitted {
+			item.finish()
 			continue
 		}
 		failed, err := d.boundedSendClipboardForward(item, ticket)
@@ -352,7 +433,10 @@ func (d *Daemon) clipboardWorker(sess *session) {
 			_ = item.token.ac.closeCapturedTransport(failed)
 		}
 		ticket.End()
-		if err != nil && item.owner.Current() {
+		// The pane may be torn down as soon as its last copy is finished.
+		detach := err != nil && item.owner.Current()
+		item.finish()
+		if detach {
 			d.detachOnAttachmentSendError(item.token, failed)
 		}
 	}
@@ -364,6 +448,9 @@ func nextClipboardForward(sess *session) (clipboardForward, bool) {
 	if sess.ctx != nil {
 		select {
 		case <-sess.ctx.Done():
+			for _, item := range sess.clipboardQueue {
+				item.finish()
+			}
 			sess.clipboardQueue = nil
 			sess.clipboardWorkerRunning = false
 			return clipboardForward{}, false

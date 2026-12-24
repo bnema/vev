@@ -76,6 +76,7 @@ func (d *Daemon) readPanePTY(p *pane) {
 			} else {
 				d.log.Info("pane pty closed", "err", err)
 			}
+			d.awaitClipboardSends(p)
 			if p.onExit != nil {
 				p.onExit()
 			} else {
