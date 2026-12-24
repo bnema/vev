@@ -287,6 +287,26 @@ func TestPrune(t *testing.T) {
 			build: func(t *testing.T, path string) { require.NoError(t, os.WriteFile(path, nil, 0o600)) },
 		},
 		{
+			name: "leftover temporary file and link", entry: domain.IncarnationID{8}.String(),
+			build: func(t *testing.T, path string) {
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(path, ".tmp-1"), nil, 0o600))
+				require.NoError(t, os.Symlink(filepath.Join(outside, "gone"), filepath.Join(path, ".tmp-2")))
+			},
+		},
+		{
+			name: "a temporary file beside a live link", entry: domain.IncarnationID{9}.String(), kept: true,
+			build: func(t *testing.T, path string) {
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(path, ".tmp-1"), nil, 0o600))
+				require.NoError(t, os.Symlink(alive, filepath.Join(path, "ssh-agent")))
+			},
+		},
+		{
+			name: "a leftover temporary file in the live root", entry: ".tmp-3",
+			build: func(t *testing.T, path string) { require.NoError(t, os.WriteFile(path, nil, 0o600)) },
+		},
+		{
 			name: "a regular file keeps the directory", entry: domain.IncarnationID{4}.String(), kept: true,
 			build: func(t *testing.T, path string) {
 				require.NoError(t, os.Mkdir(path, 0o700))

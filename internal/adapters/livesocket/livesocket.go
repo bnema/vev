@@ -28,7 +28,10 @@ const (
 	maxLinkHops   = 40
 	waylandPrefix = "wayland-"
 	envFileName   = "env"
-	fishHookName  = "vev.fish"
+	// tempPrefix marks files and links not yet renamed into place; a daemon
+	// that dies can leave them behind.
+	tempPrefix   = ".tmp-"
+	fishHookName = "vev.fish"
 )
 
 //go:embed vev.fish
@@ -111,7 +114,7 @@ func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, ru
 	if current, err := os.Readlink(address); err == nil && current == target {
 		return address, nil
 	}
-	temp := filepath.Join(filepath.Dir(address), "."+rand.Text())
+	temp := filepath.Join(filepath.Dir(address), tempPrefix+rand.Text())
 	if err := os.Symlink(target, temp); err != nil {
 		return "", fmt.Errorf("livesocket: creating link: %w", err)
 	}
@@ -242,7 +245,7 @@ func (s *Sockets) writeFile(path string, data []byte) (retErr error) {
 	if err := s.ensureDirs(filepath.Dir(path)); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	temp, err := os.CreateTemp(filepath.Dir(path), tempPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("livesocket: creating file: %w", err)
 	}
@@ -306,8 +309,9 @@ func (s *Sockets) DiscoverWayland(runtimeDir string) (string, bool, error) {
 	return found, found != "", nil
 }
 
-// Prune removes the session directories that hold nothing but dangling links
-// and the environment file. It never removes anything else and never descends through a link. Call
+// Prune removes leftover temporary files and the session directories that hold
+// nothing but dangling links, temporary files and the environment file. It
+// never removes anything else and never descends through a link. Call
 // it only at daemon startup, before any link is made.
 func (s *Sockets) Prune() error {
 	if info, err := os.Lstat(s.root); errors.Is(err, fs.ErrNotExist) {
@@ -323,6 +327,12 @@ func (s *Sockets) Prune() error {
 	}
 	var errs []error
 	for _, entry := range entries {
+		if isTempFile(entry) {
+			if err := os.Remove(filepath.Join(s.root, entry.Name())); err != nil {
+				errs = append(errs, fmt.Errorf("livesocket: pruning temporary file: %w", err))
+			}
+			continue
+		}
 		var session domain.IncarnationID
 		if !entry.IsDir() || session.UnmarshalText([]byte(entry.Name())) != nil {
 			continue
@@ -332,13 +342,17 @@ func (s *Sockets) Prune() error {
 	return errors.Join(errs...)
 }
 
+func isTempFile(entry fs.DirEntry) bool {
+	return strings.HasPrefix(entry.Name(), tempPrefix) && entry.Type().IsRegular()
+}
+
 func pruneSession(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("livesocket: reading %s: %w", dir, err)
 	}
 	for _, entry := range entries {
-		if entry.Name() == envFileName && entry.Type().IsRegular() {
+		if entry.Name() == envFileName && entry.Type().IsRegular() || isTempFile(entry) {
 			continue
 		}
 		if entry.Type()&fs.ModeSymlink == 0 {
