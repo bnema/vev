@@ -170,6 +170,10 @@ func newPreviewFixture(t *testing.T, target domain.RemoteSessionTarget) *preview
 	sub, err := service.SubscribePreview(previewRequestFor(service, 1, target))
 	require.NoError(t, err)
 	t.Cleanup(sub.Close)
+	// testify formats every mock argument by reflection, including the live
+	// pooled stream handed to codec.Client. Let the watch settle before the
+	// caller, or cleanup, can cancel and close that stream under it.
+	synctest.Wait()
 	return &previewFixture{t: t, service: service, sub: sub, connector: connector, clock: clock}
 }
 
