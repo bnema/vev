@@ -1,7 +1,7 @@
 bnema.dev/libnefer/mux v0.1.0 h1:l3S55V5M7yyw7hSyn8Q3dLjSyej3h0FJNe5Q0n8mmWs=
 bnema.dev/libnefer/mux v0.1.0/go.mod h1:Apa1HYDX1kYa/SthOl+EjgcnItwWkWlzcb5P9SsaF8I=
-bnema.dev/libnefer/vt v0.10.0 h1:pjM622BmP/TlsWpHrHwcNxBKxi5ZuQ2RYVgLqIoK0lY=
-bnema.dev/libnefer/vt v0.10.0/go.mod h1:tsngiRhNVr2J5jfsnuu/w8x7rdC0KKTnPK8RVusLtg8=
+bnema.dev/libnefer/vt v0.12.0 h1:mS7bWugoPn6w8/nO9YWKzJ+VAJHJ9nFZdM174MniXao=
+bnema.dev/libnefer/vt v0.12.0/go.mod h1:tsngiRhNVr2J5jfsnuu/w8x7rdC0KKTnPK8RVusLtg8=
 buf.build/gen/go/bufbuild/bufplugin/protocolbuffers/go v1.36.12-20261002170247-538130002972.2 h1:nNNsSGs3l9F8q4NfHaIa8RdGfucw957dlFuNf9Z3H/w=
 buf.build/gen/go/bufbuild/bufplugin/protocolbuffers/go v1.36.12-20261002170247-538130002972.2/go.mod h1:Owcuj2phVyvThVYCD74iSV8ki0dAXw/uxkdcdZScdCc=
 buf.build/gen/go/bufbuild/protodescriptor/protocolbuffers/go v1.36.12-20261012172039-ff528c23443f.2 h1:V79UG2jSfa0l9sH7leKvETpJZZriK6t+WGm4P17l/Hw=
