@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/libnefer/mux/unixsock"
@@ -96,7 +97,8 @@ func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, ru
 	end := s.resolve(session, filepath.Clean(value))
 	keep := false
 	if end.dead() {
-		if end.own {
+		// The session's own link survives a missing end, never a cycle.
+		if end.own && !end.cycle {
 			info, err := os.Lstat(address)
 			keep = err == nil && info.Mode()&fs.ModeSymlink != 0
 		}
@@ -164,15 +166,19 @@ type chainEnd struct {
 	// live and own report that the chain passed a live address, and one of the
 	// linking session.
 	live, own bool
+	// cycle reports a chain that never ends, as opposed to a missing end.
+	cycle bool
 }
 
 func (e chainEnd) dead() bool { return e.live && e.target == "" }
 
 // resolve follows target's symlink chain to the path to link, which may not
-// exist yet. No link ever points at another symlink, so one that the user later
-// points back at a live address cannot close a loop; the price is that a
-// repointed user symlink is followed only at the next Link. A cycle, or a chain
-// through the live root that ends nowhere, has no target.
+// exist yet. No link ever points at an existing symlink, so one that the user
+// later points back at a live address closes no loop; the price is that a
+// repointed user symlink is followed only at the next Link. A target that did
+// not exist and is later created as such a symlink does close one, which the
+// next Link reports. A cycle, or a chain through the live root that ends
+// nowhere, has no target.
 func (s *Sockets) resolve(session domain.IncarnationID, target string) chainEnd {
 	path := target
 	var end chainEnd
@@ -184,7 +190,8 @@ func (s *Sockets) resolve(session domain.IncarnationID, target string) chainEnd 
 		}
 		info, err := os.Lstat(path)
 		if err != nil {
-			if !end.live {
+			end.cycle = errors.Is(err, syscall.ELOOP)
+			if !end.live && !end.cycle {
 				end.target = path
 			}
 			return end
@@ -204,6 +211,7 @@ func (s *Sockets) resolve(session domain.IncarnationID, target string) chainEnd 
 		}
 		path = next
 	}
+	end.cycle = true
 	return end
 }
 

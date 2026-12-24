@@ -31,9 +31,9 @@ type LiveSockets interface {
 	// Link points the session's address for socket at value and returns that
 	// absolute address. A relative value is resolved against runtimeDir. A
 	// value that is itself a live address is resolved to its real target. When
-	// that fails for the session's own address, an existing link is kept and its
-	// address returned; a live address leading nowhere otherwise returns
-	// ErrDeadLiveAddress. Any other failure returns an error and no address.
+	// that target is missing behind the session's own address, an existing link
+	// is kept and its address returned; a live address otherwise leading
+	// nowhere, including in a cycle, returns ErrDeadLiveAddress. Any other failure returns an error and no address.
 	Link(session domain.IncarnationID, socket LiveSocket, runtimeDir, value string) (string, error)
 	// Unlink removes the session's address for socket, if any.
 	Unlink(session domain.IncarnationID, socket LiveSocket) error

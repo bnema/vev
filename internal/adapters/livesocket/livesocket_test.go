@@ -551,3 +551,25 @@ func TestLinkReportsDeadLiveAddressBeforeOtherFailures(t *testing.T) {
 		})
 	}
 }
+
+// The client's value does not exist when it is linked, and an rc file then
+// makes it a symlink to the address.
+// real I/O: real unix sockets and symlinks.
+func TestLinkReportsACycleClosedAfterLinking(t *testing.T) {
+	dir := shortTempDir(t)
+	user := filepath.Join(dir, "sock")
+	s := New(shortTempDir(t))
+	address, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", user)
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(address, user))
+
+	again, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", user)
+	require.ErrorIs(t, err, ports.ErrDeadLiveAddress)
+	require.Empty(t, again)
+
+	agent := listenUnix(t, filepath.Join(dir, "agent"))
+	repaired, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", agent)
+	require.NoError(t, err)
+	require.Equal(t, address, repaired)
+	requireDial(t, address, user)
+}
