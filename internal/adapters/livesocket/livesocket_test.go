@@ -1,0 +1,316 @@
+package livesocket
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"bnema.dev/vev/internal/domain"
+	"bnema.dev/vev/internal/ports"
+)
+
+var (
+	sessionOne = domain.IncarnationID{1}
+	sessionTwo = domain.IncarnationID{2}
+)
+
+// shortTempDir keeps addresses under the unix socket path limit, which
+// t.TempDir can exceed with long test names.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ls")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+func listenUnix(t *testing.T, path string) string {
+	t.Helper()
+	ln, err := net.Listen("unix", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	return path
+}
+
+func requireTarget(t *testing.T, address, want string) {
+	t.Helper()
+	got, err := os.Readlink(address)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+}
+
+// real I/O: real unix sockets and symlinks.
+func TestLinkRepointsStableAddress(t *testing.T) {
+	runtimeDir := shortTempDir(t)
+	first := listenUnix(t, filepath.Join(runtimeDir, "wayland-0"))
+	second := listenUnix(t, filepath.Join(runtimeDir, "wayland-1"))
+	s := New(filepath.Join(shortTempDir(t), "vev"))
+
+	address, err := s.Link(sessionOne, ports.LiveSocketWayland, runtimeDir, "wayland-0")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(s.root, sessionOne.String(), "wayland"), address)
+	requireTarget(t, address, first)
+
+	again, err := s.Link(sessionOne, ports.LiveSocketWayland, "", second)
+	require.NoError(t, err)
+	require.Equal(t, address, again)
+	requireTarget(t, address, second)
+
+	other, err := s.Link(sessionTwo, ports.LiveSocketWayland, runtimeDir, first)
+	require.NoError(t, err)
+	require.NotEqual(t, address, other)
+	requireTarget(t, address, second)
+
+	entries, err := os.ReadDir(filepath.Dir(address))
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "no temporary link is left behind")
+	info, err := os.Stat(filepath.Dir(address))
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+}
+
+// real I/O: real unix sockets and symlinks.
+func TestLinkResolvesLiveAddresses(t *testing.T) {
+	tests := []struct {
+		name string
+		// value prepares links and returns the value linked for sessionOne's
+		// agent, which already points at current.
+		value   func(t *testing.T, s *Sockets, own, other, current, next string) string
+		want    func(current, next string) string
+		wantErr bool
+	}{
+		{
+			name:  "own address keeps the real target",
+			value: func(_ *testing.T, _ *Sockets, own, _, _, _ string) string { return own },
+			want:  func(current, _ string) string { return current },
+		},
+		{
+			name: "another session's address resolves to its target",
+			value: func(t *testing.T, s *Sockets, _, other, _, next string) string {
+				_, err := s.Link(sessionTwo, ports.LiveSocketSSHAgent, "", next)
+				require.NoError(t, err)
+				return other
+			},
+			want: func(_, next string) string { return next },
+		},
+		{
+			name: "an alias of the live directory is still recognized",
+			value: func(t *testing.T, s *Sockets, own, _, _, _ string) string {
+				alias := filepath.Join(shortTempDir(t), "alias")
+				require.NoError(t, os.Symlink(s.dir, alias))
+				rel, err := filepath.Rel(s.dir, own)
+				require.NoError(t, err)
+				return filepath.Join(alias, rel)
+			},
+			want: func(current, _ string) string { return current },
+		},
+		{
+			name: "a user symlink into the live directory resolves",
+			value: func(t *testing.T, _ *Sockets, own, _, _, _ string) string {
+				link := filepath.Join(shortTempDir(t), "agent")
+				require.NoError(t, os.Symlink(own, link))
+				return link
+			},
+			want: func(current, _ string) string { return current },
+		},
+		{
+			name: "an unresolvable live address keeps the current link",
+			value: func(_ *testing.T, _ *Sockets, _, other, _, _ string) string {
+				return other
+			},
+			want: func(current, _ string) string { return current },
+		},
+		{
+			name: "a cycle through the live directory keeps the current link",
+			value: func(t *testing.T, s *Sockets, _, other, _, _ string) string {
+				require.NoError(t, os.MkdirAll(filepath.Dir(other), 0o700))
+				require.NoError(t, os.Symlink(other, other))
+				return other
+			},
+			want: func(current, _ string) string { return current },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sockets := shortTempDir(t)
+			current := listenUnix(t, filepath.Join(sockets, "a"))
+			next := listenUnix(t, filepath.Join(sockets, "b"))
+			s := New(shortTempDir(t))
+			own, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", current)
+			require.NoError(t, err)
+			other := filepath.Join(s.root, sessionTwo.String(), "ssh-agent")
+
+			value := tt.value(t, s, own, other, current, next)
+			address, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", value)
+			require.NoError(t, err)
+			require.Equal(t, own, address)
+			requireTarget(t, address, tt.want(current, next))
+		})
+	}
+}
+
+// real I/O: real filesystem.
+func TestLinkFailures(t *testing.T) {
+	tests := []struct {
+		name       string
+		dir        func(t *testing.T) string
+		runtimeDir string
+		value      func(s *Sockets) string
+	}{
+		{
+			name:  "relative target without a runtime directory",
+			value: func(*Sockets) string { return "wayland-0" },
+		},
+		{
+			name:  "empty target",
+			value: func(*Sockets) string { return "" },
+		},
+		{
+			name: "address over the unix socket path limit",
+			dir: func(t *testing.T) string {
+				return filepath.Join(shortTempDir(t), strings.Repeat("d", 100))
+			},
+			value: func(*Sockets) string { return "/run/agent" },
+		},
+		{
+			name: "unresolvable live address without a current link",
+			value: func(s *Sockets) string {
+				return filepath.Join(s.root, sessionOne.String(), "ssh-agent")
+			},
+		},
+		{
+			name: "socket directory is not private",
+			dir: func(t *testing.T) string {
+				dir := shortTempDir(t)
+				require.NoError(t, os.Chmod(dir, 0o755))
+				return dir
+			},
+			value: func(*Sockets) string { return "/run/agent" },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := shortTempDir(t)
+			if tt.dir != nil {
+				dir = tt.dir(t)
+			}
+			s := New(dir)
+			address, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, tt.runtimeDir, tt.value(s))
+			require.Error(t, err)
+			require.Empty(t, address)
+		})
+	}
+}
+
+// real I/O: real filesystem.
+func TestUnlink(t *testing.T) {
+	s := New(shortTempDir(t))
+	require.NoError(t, s.Unlink(sessionOne, ports.LiveSocketWayland), "nothing to remove")
+	address, err := s.Link(sessionOne, ports.LiveSocketWayland, "", "/run/gone")
+	require.NoError(t, err)
+	require.NoError(t, s.Unlink(sessionOne, ports.LiveSocketWayland))
+	_, err = os.Lstat(address)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// real I/O: real unix sockets.
+func TestDiscoverWayland(t *testing.T) {
+	tests := []struct {
+		name    string
+		sockets []string
+		files   []string
+		want    string
+	}{
+		{name: "lowest number wins", sockets: []string{"wayland-10", "wayland-2"}, want: "wayland-2"},
+		{name: "lock and plain files are ignored", sockets: []string{"wayland-1"}, files: []string{"wayland-0", "wayland-0.lock", "wayland-1.lock"}, want: "wayland-1"},
+		{name: "other sockets are ignored", sockets: []string{"bus", "wayland-proxy"}},
+		{name: "headless host"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runtimeDir := shortTempDir(t)
+			for _, name := range tt.sockets {
+				listenUnix(t, filepath.Join(runtimeDir, name))
+			}
+			for _, name := range tt.files {
+				require.NoError(t, os.WriteFile(filepath.Join(runtimeDir, name), nil, 0o600))
+			}
+			path, found, err := New(shortTempDir(t)).DiscoverWayland(runtimeDir)
+			require.NoError(t, err)
+			require.Equal(t, tt.want != "", found)
+			if tt.want != "" {
+				require.Equal(t, filepath.Join(runtimeDir, tt.want), path)
+			}
+		})
+	}
+}
+
+// real I/O: real filesystem.
+func TestPrune(t *testing.T) {
+	outside := shortTempDir(t)
+	alive := filepath.Join(outside, "alive")
+	require.NoError(t, os.WriteFile(alive, nil, 0o600))
+	tests := []struct {
+		name  string
+		entry string
+		build func(t *testing.T, path string)
+		kept  bool
+	}{
+		{
+			name: "empty session directory", entry: domain.IncarnationID{1}.String(),
+			build: func(t *testing.T, path string) { require.NoError(t, os.Mkdir(path, 0o700)) },
+		},
+		{
+			name: "only dangling links", entry: domain.IncarnationID{2}.String(),
+			build: func(t *testing.T, path string) {
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.Symlink(filepath.Join(outside, "gone"), filepath.Join(path, "wayland")))
+			},
+		},
+		{
+			name: "one live link keeps the directory", entry: domain.IncarnationID{3}.String(), kept: true,
+			build: func(t *testing.T, path string) {
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.Symlink(filepath.Join(outside, "gone"), filepath.Join(path, "wayland")))
+				require.NoError(t, os.Symlink(alive, filepath.Join(path, "ssh-agent")))
+			},
+		},
+		{
+			name: "a regular file keeps the directory", entry: domain.IncarnationID{4}.String(), kept: true,
+			build: func(t *testing.T, path string) {
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(path, "notes"), nil, 0o600))
+			},
+		},
+		{
+			name: "a foreign directory is left alone", entry: "other", kept: true,
+			build: func(t *testing.T, path string) { require.NoError(t, os.Mkdir(path, 0o700)) },
+		},
+		{
+			name: "a linked directory is not followed", entry: domain.IncarnationID{5}.String(), kept: true,
+			build: func(t *testing.T, path string) { require.NoError(t, os.Symlink(shortTempDir(t), path)) },
+		},
+	}
+	s := New(shortTempDir(t))
+	require.NoError(t, s.Prune(), "nothing to prune before the first link")
+	require.NoError(t, os.Mkdir(s.root, 0o700))
+	for _, tt := range tests {
+		tt.build(t, filepath.Join(s.root, tt.entry))
+	}
+	require.NoError(t, s.Prune())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := os.Lstat(filepath.Join(s.root, tt.entry))
+			if tt.kept {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, os.ErrNotExist)
+			}
+		})
+	}
+	require.FileExists(t, alive)
+}

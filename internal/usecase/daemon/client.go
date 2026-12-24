@@ -10,6 +10,12 @@
 // a gate while holding any architecture lock. Freeze/drain always runs with
 // every architecture lock released.
 //
+// session.liveMu serializes repointing a session's live sockets (see
+// live_sockets.go). It is held across filesystem I/O and takes only session.mu
+// inside it, so it must never be acquired while holding d.mu, a session, tab, or
+// pane lock. Creating a session links its sockets under d.mu without liveMu:
+// the session is not yet published.
+//
 // Daemon-level gate order is moveLifecycleMu before d.mu: reserveMoveLifecycles
 // holds moveLifecycleMu while taking d.mu to reserve the KillAll purge-gate
 // counter, and releaseMoveAdmissionLocked does the same while releasing it.

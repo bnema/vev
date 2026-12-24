@@ -79,6 +79,8 @@ const defaultSuspendedSafetyExpiry = 24 * time.Hour
 var defaultSize = domain.Size{Cols: 80, Rows: 24}
 
 type Daemon struct {
+	// liveSockets is nil when panes receive raw socket paths.
+	liveSockets ports.LiveSockets
 	// sessionMarks publishes local mark aggregates for lock-free bar composition.
 	sessionMarks sync.Map // domain.SessionLifecycleID -> domain.MarkColor (presence = marked)
 	// ownedLifecycles holds every lifecycle this daemon has held, live or

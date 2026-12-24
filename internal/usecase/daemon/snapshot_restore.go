@@ -168,6 +168,7 @@ func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.S
 	// Restore runs before client Hello. Pane terminal identity is stable and does
 	// not depend on the daemon's startup environment.
 	restoreEnv := copyEnvironment(d.baseEnv)
+	restoreEnv = d.linkLiveSockets(d.restoredSessionIncarnation(snap.Name), restoreEnv).apply(restoreEnv)
 	allowlist := d.restoreProcessAllowlistSnapshot()
 	stoppedTabNames := d.restoredSessionTabNames(snap.Name)
 	opened := make([]*tab, 0, len(snap.Tabs))
@@ -196,6 +197,12 @@ func closeRestoredTabs(tabs []*tab) {
 	for _, tb := range tabs {
 		tb.closeAllPanes()
 	}
+}
+
+func (d *Daemon) restoredSessionIncarnation(name string) domain.IncarnationID {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.inactive[name].incarnation
 }
 
 func (d *Daemon) restoredSessionTabNames(name string) []string {
@@ -300,6 +307,7 @@ func (d *Daemon) newRestoredSession(snap snapcodec.Session, sctx context.Context
 		publishTiledPaneOwners(sess, tb)
 	}
 	sess.snapEligible.Store(true)
+	sess.live = d.linkLiveSockets(d.restoredSessionIncarnation(snap.Name), sess.env)
 	if len(snap.Tabs) > 0 && len(snap.Tabs[0].Panes) > 0 {
 		sess.cwd = snap.Tabs[0].Panes[0].Cwd
 	}

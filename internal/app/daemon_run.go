@@ -24,6 +24,7 @@ import (
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/lifecycle"
+	"bnema.dev/vev/internal/adapters/livesocket"
 	"bnema.dev/vev/internal/adapters/noticefile"
 	"bnema.dev/vev/internal/adapters/pty"
 	"bnema.dev/vev/internal/adapters/sessionwire"
@@ -211,6 +212,11 @@ func runDaemonOwnedWithLogger(ctx context.Context, log *slog.Logger) (retErr err
 	if observer != nil {
 		daemonOpts = append(daemonOpts, daemon.WithRuntimeObserver(observer))
 	}
+	liveSockets := livesocket.New(ipc.SocketDir())
+	if err := liveSockets.Prune(); err != nil {
+		log.Warn("pruning live sockets failed", "err", err)
+	}
+	daemonOpts = append(daemonOpts, daemon.WithLiveSockets(liveSockets))
 	configPath := platform.ConfigPath()
 	cfg := loadConfigOrDefaults(log, configPath)
 	daemonOpts = append(daemonOpts, daemon.WithConfig(cfg))

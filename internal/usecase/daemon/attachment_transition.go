@@ -152,6 +152,11 @@ func (d *Daemon) transitionAttachment(req attachmentTransitionRequest) (attachme
 	if err != nil {
 		return result, err
 	}
+	// Publication may have adopted a client environment. A preserved
+	// attachment never does.
+	if !req.preserveAttachment {
+		d.syncLiveSockets(result.published.sess)
+	}
 	return d.finishAttachmentTransition(req, result)
 }
 

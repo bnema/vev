@@ -994,9 +994,9 @@ func (e controlExec) ListTabs(asJSON bool) (string, error) {
 // children of the target session receive, so running shells can catch up.
 func (e controlExec) SessionEnvironment(asJSON bool) (string, error) {
 	e.sess.mu.Lock()
-	env := e.sess.env
+	raw, env := e.sess.env, e.sess.paneEnvironmentLocked()
 	e.sess.mu.Unlock()
-	return sessionEnvironmentExport(env, asJSON)
+	return sessionEnvironmentExport(raw, env, asJSON)
 }
 
 func (e controlExec) ListPanes(asJSON bool) (string, error) {

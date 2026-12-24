@@ -200,7 +200,10 @@ func lookupEnvironment(env []string, key string) (string, bool) {
 // Missing login variables are always unset. Missing display variables are
 // unset only when the session has a display; otherwise they are omitted, so a
 // shell keeps any value it obtained on its own.
-func sessionEnvironmentExport(env []string, asJSON bool) (string, error) {
+// env is what PTY children receive; raw, the session's own environment, alone
+// decides whether it has a display, so a discovered Wayland address never
+// unsets the rest of a display group.
+func sessionEnvironmentExport(raw, env []string, asJSON bool) (string, error) {
 	values := make(map[string]*string)
 	var text strings.Builder
 	for _, key := range sessionBoundEnvironment {
@@ -210,7 +213,7 @@ func sessionEnvironmentExport(env []string, asJSON bool) (string, error) {
 		}
 	}
 	unset := sessionLoginEnvironment
-	if hasDisplay(env) {
+	if hasDisplay(raw) {
 		unset = slices.Concat(sessionDisplayEnvironment, sessionLoginEnvironment)
 	}
 	for _, key := range unset {

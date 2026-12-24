@@ -71,8 +71,13 @@ type session struct {
 	// adoptClientEnvironmentLocked for the display-group exception); later
 	// ones refresh only session-bound variables. Guarded by mu.
 	envProvisional bool
-	snapDirty      atomic.Bool
-	snapEligible   atomic.Bool
+	// live holds the stable socket addresses substituted into env on output
+	// (see live_sockets.go). Guarded by mu. liveMu serializes repointing them
+	// and is acquired before mu.
+	live         liveAddresses
+	liveMu       sync.Mutex
+	snapDirty    atomic.Bool
+	snapEligible atomic.Bool
 	// snapshotMu serializes mutation revisions and repository publication
 	// generations with worker completion. It is intentionally independent from
 	// mu: persistence never holds session state locks while encoding or writing.
@@ -337,6 +342,10 @@ func (d *Daemon) createSessionLockedWithModeAndInactiveFence(name string, epheme
 		names = append([]string(nil), restoredTabNames[0]...)
 	}
 	tabs := make([]*tab, 0, max(1, len(names)))
+	// The links must exist before the first shell reads them. Like the spawns
+	// below, this runs under d.mu; the session is still private.
+	live := d.linkLiveSockets(incarnation, env)
+	paneEnv := live.apply(env)
 	for i := range max(1, len(names)) {
 		tabStableID, paneStableID, err := d.newTabPaneStableIDs()
 		if i < len(tabRecords) && tabRecords[i].StableID != "" {
@@ -348,7 +357,7 @@ func (d *Daemon) createSessionLockedWithModeAndInactiveFence(name string, epheme
 		}
 		launch := d.shellLaunch(env)
 		lifetime := d.newPaneProcessLifetime(d.serveCtx)
-		pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnvFrom(env, name, tabStableID, paneStableID), cwd, initialPaneGeometry)
+		pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnvFrom(paneEnv, name, tabStableID, paneStableID), cwd, initialPaneGeometry)
 		if err != nil {
 			lifetime.abort()
 			if pty != nil {
@@ -403,6 +412,7 @@ func (d *Daemon) createSessionLockedWithModeAndInactiveFence(name string, epheme
 		tabs:         tabs,
 		cwd:          cwd,
 		env:          env,
+		live:         live,
 		snapshotWake: d.snapshots.wake,
 	}
 	if !ephemeral && name != "" {
@@ -714,7 +724,7 @@ func (d *Daemon) createTabForAttachment(sess *session, ac *attachedClient, _ dom
 	sess.mu.Lock()
 	name := sess.name
 	cwd := sess.cwd
-	env := copyEnvironment(sess.env)
+	env := sess.paneEnvironmentLocked()
 	attachments := sess.snapshotAttachmentsLocked()
 	sess.mu.Unlock()
 	tbSize := contentSize(sess.fullViewportSize())

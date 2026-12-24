@@ -118,10 +118,7 @@ func (d *Daemon) collectBarScriptContext(sess *session, anchor string) (barScrip
 	}
 	sess.mu.Lock()
 	ctx.Session = sess.name
-	// No copy needed: every writer replaces sess.env with a whole fresh slice
-	// under sess.mu and nothing mutates the backing array in place, so
-	// capturing the header here is safe.
-	env := sess.env
+	env := sess.paneEnvironmentLocked()
 	attachments := sess.snapshotAttachmentsLocked()
 	ctx.PaneCWD = sess.cwd
 	sess.mu.Unlock()

@@ -48,7 +48,7 @@ func (d *Daemon) spawnPaneOpAt(
 
 	sess.mu.Lock()
 	name, cwd := sess.name, sess.cwd
-	env := copyEnvironment(sess.env)
+	env := sess.paneEnvironmentLocked()
 	sess.mu.Unlock()
 
 	tb.mu.Lock()

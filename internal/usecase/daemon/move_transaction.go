@@ -159,6 +159,10 @@ func (d *Daemon) executeMove(topology moveTopology) (result error) {
 		return errMoveStaleTarget
 	}
 	fences.Release()
+	// A following attachment's environment was adopted by the destination.
+	if t.followResult.published.ac != nil {
+		d.syncLiveSockets(t.destination)
+	}
 
 	postcommit := t.postcommitPlan(unlockDispatch, reservation)
 	t.effectsFrozen = false

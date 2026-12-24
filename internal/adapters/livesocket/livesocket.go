@@ -1,0 +1,246 @@
+// Package livesocket implements ports.LiveSockets with symlinks under a private
+// directory: <dir>/live/<session incarnation>/{wayland,ssh-agent}.
+package livesocket
+
+import (
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"bnema.dev/libnefer/mux/safedir"
+	"bnema.dev/libnefer/mux/unixsock"
+
+	"bnema.dev/vev/internal/domain"
+	"bnema.dev/vev/internal/ports"
+)
+
+const (
+	liveDirName = "live"
+	// maxLinkHops bounds symlink resolution, matching the kernel's ELOOP limit.
+	maxLinkHops   = 40
+	waylandPrefix = "wayland-"
+)
+
+// Sockets manages the live socket links of one daemon.
+type Sockets struct {
+	dir  string
+	root string
+}
+
+var _ ports.LiveSockets = (*Sockets)(nil)
+
+// New returns the live sockets rooted in dir, the daemon's socket directory.
+// Nothing is created until the first link.
+func New(dir string) *Sockets {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	return &Sockets{dir: dir, root: filepath.Join(dir, liveDirName)}
+}
+
+func socketName(socket ports.LiveSocket) (string, error) {
+	switch socket {
+	case ports.LiveSocketWayland:
+		return "wayland", nil
+	case ports.LiveSocketSSHAgent:
+		return "ssh-agent", nil
+	default:
+		return "", fmt.Errorf("livesocket: unknown socket %d", socket)
+	}
+}
+
+func (s *Sockets) address(session domain.IncarnationID, socket ports.LiveSocket) (string, error) {
+	name, err := socketName(socket)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(s.root, session.String(), name), nil
+}
+
+// Link implements ports.LiveSockets.
+func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, runtimeDir, value string) (string, error) {
+	address, err := s.address(session, socket)
+	if err != nil {
+		return "", err
+	}
+	if len(address) > unixsock.MaxPathLen {
+		return "", fmt.Errorf("livesocket: address %s exceeds the unix socket path limit", address)
+	}
+	if value == "" {
+		return "", errors.New("livesocket: empty target")
+	}
+	if !filepath.IsAbs(value) {
+		if !filepath.IsAbs(runtimeDir) {
+			return "", fmt.Errorf("livesocket: relative target %q without an absolute runtime directory", value)
+		}
+		value = filepath.Join(runtimeDir, value)
+	}
+	for _, dir := range []string{s.dir, s.root, filepath.Dir(address)} {
+		if err := safedir.EnsurePrivate(dir); err != nil {
+			return "", fmt.Errorf("livesocket: securing directory: %w", err)
+		}
+	}
+	target, ok := s.resolve(filepath.Clean(value))
+	if !ok {
+		if info, err := os.Lstat(address); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			return address, nil
+		}
+		return "", fmt.Errorf("livesocket: cannot resolve %s", value)
+	}
+	if current, err := os.Readlink(address); err == nil && current == target {
+		return address, nil
+	}
+	temp := filepath.Join(filepath.Dir(address), "."+rand.Text())
+	if err := os.Symlink(target, temp); err != nil {
+		return "", fmt.Errorf("livesocket: creating link: %w", err)
+	}
+	if err := os.Rename(temp, address); err != nil {
+		_ = os.Remove(temp)
+		return "", fmt.Errorf("livesocket: replacing link: %w", err)
+	}
+	return address, nil
+}
+
+// isLiveAddress reports whether path has the shape of an address under the live
+// root. It compares directories, not spellings, so an alias of the runtime
+// directory cannot make a link point at itself.
+func (s *Sockets) isLiveAddress(path string) bool {
+	root, err := os.Stat(s.root)
+	if err != nil {
+		return false
+	}
+	parent, err := os.Stat(filepath.Dir(filepath.Dir(path)))
+	return err == nil && os.SameFile(root, parent)
+}
+
+// resolve returns the path to link for target. A target outside the live root
+// is kept as is, so a symlink the user repoints stays followed. A chain that
+// enters the live root resolves to what the last live link names, so no link
+// ever points at another one or at itself. It fails on a cycle, or when a chain
+// through the live root ends nowhere.
+func (s *Sockets) resolve(target string) (string, bool) {
+	result, path, live := target, target, false
+	for range maxLinkHops {
+		inRoot := s.isLiveAddress(path)
+		live = live || inRoot
+		info, err := os.Lstat(path)
+		if err != nil {
+			return result, !live
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			return result, !inRoot
+		}
+		next, err := os.Readlink(path)
+		if err != nil {
+			return "", false
+		}
+		if !filepath.IsAbs(next) {
+			next = filepath.Join(filepath.Dir(path), next)
+		}
+		if inRoot {
+			result = next
+		}
+		path = next
+	}
+	return "", false
+}
+
+// Unlink implements ports.LiveSockets.
+func (s *Sockets) Unlink(session domain.IncarnationID, socket ports.LiveSocket) error {
+	address, err := s.address(session, socket)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(address); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("livesocket: removing link: %w", err)
+	}
+	return nil
+}
+
+// DiscoverWayland implements ports.LiveSockets.
+func (s *Sockets) DiscoverWayland(runtimeDir string) (string, bool, error) {
+	if !filepath.IsAbs(runtimeDir) {
+		return "", false, nil
+	}
+	entries, err := os.ReadDir(runtimeDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("livesocket: reading runtime directory: %w", err)
+	}
+	var found string
+	var lowest uint64
+	for _, entry := range entries {
+		suffix, ok := strings.CutPrefix(entry.Name(), waylandPrefix)
+		if !ok {
+			continue
+		}
+		// A non-numeric suffix also excludes the compositor's .lock files.
+		number, err := strconv.ParseUint(suffix, 10, 32)
+		if err != nil || found != "" && number >= lowest {
+			continue
+		}
+		path := filepath.Join(runtimeDir, entry.Name())
+		if info, err := os.Stat(path); err != nil || info.Mode()&fs.ModeSocket == 0 {
+			continue
+		}
+		found, lowest = path, number
+	}
+	return found, found != "", nil
+}
+
+// Prune removes the session directories that are empty or hold only dangling
+// links. It never removes anything else and never descends through a link. Call
+// it only at daemon startup, before any link is made.
+func (s *Sockets) Prune() error {
+	if info, err := os.Lstat(s.root); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("livesocket: inspecting %s: %w", s.root, err)
+	} else if !info.IsDir() {
+		return fmt.Errorf("livesocket: %s is not a directory", s.root)
+	}
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return fmt.Errorf("livesocket: reading %s: %w", s.root, err)
+	}
+	var errs []error
+	for _, entry := range entries {
+		var session domain.IncarnationID
+		if !entry.IsDir() || session.UnmarshalText([]byte(entry.Name())) != nil {
+			continue
+		}
+		errs = append(errs, pruneSession(filepath.Join(s.root, entry.Name())))
+	}
+	return errors.Join(errs...)
+}
+
+func pruneSession(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("livesocket: reading %s: %w", dir, err)
+	}
+	for _, entry := range entries {
+		if entry.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		if _, err := os.Stat(filepath.Join(dir, entry.Name())); !errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+	}
+	for _, entry := range entries {
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+			return fmt.Errorf("livesocket: pruning link: %w", err)
+		}
+	}
+	if err := os.Remove(dir); err != nil {
+		return fmt.Errorf("livesocket: pruning directory: %w", err)
+	}
+	return nil
+}
