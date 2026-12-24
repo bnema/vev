@@ -115,8 +115,10 @@ func TestRefreshSessionEnvironment(t *testing.T) {
 
 func TestSessionEnvironmentExport(t *testing.T) {
 	tests := []struct {
-		name   string
-		env    []string
+		name string
+		env  []string
+		// raw is the session's own environment when it differs from env.
+		raw    []string
 		asJSON bool
 		want   string
 	}{
@@ -144,6 +146,13 @@ func TestSessionEnvironmentExport(t *testing.T) {
 			want:   `{"DISPLAY":":1","SSH_AGENT_PID":null,"SSH_AUTH_SOCK":null,"SSH_CLIENT":null,"SSH_CONNECTION":null,"SSH_TTY":null,"WAYLAND_DISPLAY":null,"XAUTHORITY":null,"XDG_CURRENT_DESKTOP":null,"XDG_SESSION_CLASS":null,"XDG_SESSION_DESKTOP":null,"XDG_SESSION_ID":null,"XDG_SESSION_TYPE":null}` + "\n",
 		},
 		{
+			name:   "a discovered wayland address leaves the rest of the display group alone",
+			raw:    []string{"SSH_CONNECTION=c"},
+			env:    []string{"SSH_CONNECTION=c", "WAYLAND_DISPLAY=/vev/live/id/wayland"},
+			asJSON: true,
+			want:   `{"SSH_AGENT_PID":null,"SSH_AUTH_SOCK":null,"SSH_CLIENT":null,"SSH_CONNECTION":"c","SSH_TTY":null,"WAYLAND_DISPLAY":"/vev/live/id/wayland"}` + "\n",
+		},
+		{
 			name: "empty session exports nothing as text",
 			env:  []string{"SHELL=/bin/sh"},
 			want: "",
@@ -151,7 +160,11 @@ func TestSessionEnvironmentExport(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := sessionEnvironmentExport(tt.env, tt.env, tt.asJSON)
+			raw := tt.raw
+			if raw == nil {
+				raw = tt.env
+			}
+			got, err := sessionEnvironmentExport(raw, tt.env, tt.asJSON)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 		})

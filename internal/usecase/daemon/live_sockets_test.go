@@ -217,16 +217,6 @@ func TestLiveSocketsFollowAttach(t *testing.T) {
 	})
 }
 
-func TestSessionEnvironmentExportKeepsDiscoveredDisplayGroup(t *testing.T) {
-	raw := []string{"SSH_CONNECTION=c"}
-	got, err := sessionEnvironmentExport(raw, append(copyEnvironment(raw), "WAYLAND_DISPLAY="+liveWayland), true)
-	require.NoError(t, err)
-	var values map[string]*string
-	require.NoError(t, json.Unmarshal([]byte(got), &values))
-	require.Equal(t, liveWayland, *values["WAYLAND_DISPLAY"])
-	require.NotContains(t, values, "DISPLAY", "a shell keeps its own DISPLAY")
-}
-
 func TestRestoredPanesReceiveLiveAddresses(t *testing.T) {
 	factory, closeFactory := newControlPTYFactory(t, nil)
 	d := newTestDaemon(t, factory, newStubClock(t))
@@ -265,11 +255,14 @@ func TestConcurrentLiveSocketSyncs(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})
 		var targets []string
 		inFlight := false
+		sess := &session{sessionCore: sessionCore{incarnation: domain.IncarnationID{1}}, env: []string{"SSH_AUTH_SOCK=/old"}}
 		sockets.EXPECT().Link(mock.Anything, ports.LiveSocketSSHAgent, "", mock.Anything).
 			RunAndReturn(func(_ domain.IncarnationID, _ ports.LiveSocket, _, value string) (string, error) {
 				assert.False(t, inFlight, "repoints of one session overlap")
 				inFlight = true
 				if value == "/old" {
+					// A later attach must wait on liveMu, not repoint beside this one.
+					assert.False(t, sess.liveMu.TryLock(), "liveMu is not held while repointing")
 					close(entered)
 					<-release
 				}
@@ -281,7 +274,6 @@ func TestConcurrentLiveSocketSyncs(t *testing.T) {
 		sockets.EXPECT().PublishEnvironment(mock.Anything, mock.Anything).Return(nil)
 		sockets.EXPECT().FishHook(mock.Anything).Return("", false)
 
-		sess := &session{sessionCore: sessionCore{incarnation: domain.IncarnationID{1}}, env: []string{"SSH_AUTH_SOCK=/old"}}
 		done := make(chan struct{}, 2)
 		repoint := func() { d.syncLiveSockets(sess); done <- struct{}{} }
 		go repoint()
@@ -427,4 +419,75 @@ func TestDeadLiveAddressesAreNotHandedOut(t *testing.T) {
 		d.syncLiveSockets(sess)
 		check(sess)
 	})
+}
+
+// TestRestoredPanesOmitDeadLiveAddresses covers a daemon started from a pane
+// whose session lost its sockets.
+func TestRestoredPanesOmitDeadLiveAddresses(t *testing.T) {
+	factory, closeFactory := newControlPTYFactory(t, nil)
+	d := newTestDaemon(t, factory, newStubClock(t))
+	t.Cleanup(closeFactory)
+	sockets := portsmocks.NewMockLiveSockets(t)
+	WithLiveSockets(sockets)(d)
+	id := domain.IncarnationID{7}
+	d.inactive["work"] = inactiveSession{name: "work", incarnation: id}
+	d.baseEnv = []string{"SHELL=/bin/sh", "WAYLAND_DISPLAY=/dead-wayland", "SSH_AUTH_SOCK=/dead-agent"}
+	sockets.EXPECT().Link(id, mock.Anything, "", mock.Anything).Return("", ports.ErrDeadLiveAddress).Twice()
+	sockets.EXPECT().DiscoverWayland("").Return("", false, nil).Once()
+	sockets.EXPECT().Unlink(id, ports.LiveSocketSSHAgent).Return(nil).Once()
+	sockets.EXPECT().PublishEnvironment(id, []byte("")).Return(nil).Once()
+	sockets.EXPECT().FishHook(id).Return("", false).Once()
+
+	tabs, _, err := d.restoreSnapshotTabs(t.Context(), d.serveCtx, restoreAcceptanceSession(t, "work"))
+	require.NoError(t, err)
+	defer closeRestoredTabs(tabs)
+	require.NotEmpty(t, factory.Calls)
+	for _, call := range factory.Calls {
+		env := call.Arguments.Get(3).([]string)
+		for _, key := range []string{"WAYLAND_DISPLAY", "SSH_AUTH_SOCK"} {
+			_, ok := lookupEnvironment(env, key)
+			require.False(t, ok, key)
+		}
+	}
+}
+
+// TestMoveRepointsTheDestination moves a tab between sessions: a following
+// client's environment is published for the destination, and without one
+// nothing is.
+func TestMoveRepointsTheDestination(t *testing.T) {
+	tests := []struct {
+		name   string
+		follow bool
+	}{
+		{name: "following client", follow: true},
+		{name: "no following client"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d, source, ac, destination, _, releases := setupMovePickerSessions(t, 0)
+				defer releaseAll(releases)
+				sockets := portsmocks.NewMockLiveSockets(t)
+				WithLiveSockets(sockets)(d)
+				ac.setClientEnvironment([]string{"XDG_SESSION_TYPE=x11", "DISPLAY=:0", "SSH_AUTH_SOCK=/mover"})
+				destination.env = []string{"XDG_SESSION_TYPE=x11", "SSH_AUTH_SOCK=/old"}
+				if tt.follow {
+					id := destination.incarnation
+					sockets.EXPECT().Unlink(id, ports.LiveSocketWayland).Return(nil).Once()
+					sockets.EXPECT().Link(id, ports.LiveSocketSSHAgent, "", "/mover").Return(liveAgent, nil).Once()
+					sockets.EXPECT().PublishEnvironment(id, []byte("DISPLAY=:0\nXDG_SESSION_TYPE=x11\nSSH_AUTH_SOCK="+liveAgent+"\n")).Return(nil).Once()
+					sockets.EXPECT().FishHook(id).Return("", false).Once()
+				}
+
+				require.NoError(t, d.moveTab(moveTabRequest{
+					Follow: tt.follow, Attachment: ac,
+					Source:      moveSessionLocator{ID: source.id, Incarnation: source.incarnation, Name: source.name},
+					SourceTabID: "source-tab",
+					Destination: moveSessionLocator{ID: destination.id, Incarnation: destination.incarnation, Name: destination.name},
+				}))
+				synctest.Wait()
+				require.Len(t, destination.tabs, 2)
+			})
+		})
+	}
 }

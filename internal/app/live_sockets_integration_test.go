@@ -18,8 +18,8 @@ import (
 
 // real I/O: real unix-socket daemon stack, PTY and symlinks.
 func TestIntegration_RunningPaneFollowsAttachedDesktop(t *testing.T) {
-	// t.TempDir would push the addresses past the unix socket path limit.
-	root, err := os.MkdirTemp("", "vl")
+	// t.TempDir and TMPDIR can push the addresses past the unix socket path limit.
+	root, err := os.MkdirTemp("/tmp", "vl")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	for _, name := range []string{"wayland-0", "wayland-1"} {

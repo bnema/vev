@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -26,7 +27,7 @@ func TestIntegration_FishPromptHookFollowsAttach(t *testing.T) {
 	if err != nil {
 		t.Skip("fish is not installed")
 	}
-	root, err := os.MkdirTemp("", "vf")
+	root, err := os.MkdirTemp("/tmp", "vf")
 	require.NoError(t, err)
 	// fish may still be writing below HOME while the daemon stops.
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
@@ -38,8 +39,10 @@ func TestIntegration_FishPromptHookFollowsAttach(t *testing.T) {
 	require.NoError(t, syscall.Mkfifo(running, 0o600))
 	config := filepath.Join(root, "config", "fish")
 	require.NoError(t, os.MkdirAll(config, 0o700))
-	// config.fish blocks, so an attach can happen while it is loading.
-	require.NoError(t, os.WriteFile(filepath.Join(config, "config.fish"), []byte(`set -g fish_greeting
+	// config.fish blocks, so an attach can happen while it is loading. Only one
+	// shell may read the FIFO: the floating spare runs a command, not a shell.
+	require.NoError(t, os.WriteFile(filepath.Join(config, "config.fish"), []byte(`status is-interactive; or exit
+set -g fish_greeting
 function fish_prompt
     printf 'P[%s|%s]> ' $status "$pipestatus"
 end
@@ -50,7 +53,9 @@ read -l line <'`+loading+`'
 	dir := filepath.Join(root, "vev")
 	sockets := livesocket.New(dir)
 	require.NoError(t, sockets.WriteFishHook())
-	startDaemonInDir(t, dir, daemon.WithLiveSockets(sockets))
+	daemonConfig := domain.Defaults()
+	daemonConfig.Floating.Command = "cat"
+	startDaemonInDir(t, dir, daemon.WithLiveSockets(sockets), daemon.WithConfig(daemonConfig))
 
 	sz := domain.Size{Cols: 120, Rows: 40}
 	environment := func(extra ...string) []string {
@@ -130,6 +135,18 @@ read -l line <'`+loading+`'
 	run(tr7, "true")
 	showAgent(tr7, "4")
 	awaitText(t, p7, sz, "A4[/by-hand]")
+
+	// Without its file the hook changes nothing.
+	const kept = `printf 'G%s[%s|%s|%s]\n' STEP (string match -r '[^/]+$' -- "$WAYLAND_DISPLAY") "$XDG_CURRENT_DESKTOP" "$SSH_AUTH_SOCK"`
+	run(tr7, strings.Replace(kept, "STEP", "1", 1))
+	awaitText(t, p7, sz, "G1[wayland|manual|/by-hand]")
+	published, err := filepath.Glob(filepath.Join(dir, "live", "*", "env"))
+	require.NoError(t, err)
+	require.Len(t, published, 1)
+	require.NoError(t, os.Remove(published[0]))
+	run(tr7, "true")
+	run(tr7, strings.Replace(kept, "STEP", "2", 1))
+	awaitText(t, p7, sz, "G2[wayland|manual|/by-hand]")
 
 	run(tr7, `printf 'H[%s]\n' (count (history search --contains vev.fish))`)
 	awaitText(t, p7, sz, "H[0]")

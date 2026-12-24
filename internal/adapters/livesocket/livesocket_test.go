@@ -20,10 +20,10 @@ var (
 )
 
 // shortTempDir keeps addresses under the unix socket path limit, which
-// t.TempDir can exceed with long test names.
+// t.TempDir and TMPDIR can exceed, on macOS in particular.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "ls")
+	dir, err := os.MkdirTemp("/tmp", "ls")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
@@ -160,8 +160,9 @@ func TestLinkFailures(t *testing.T) {
 			value: func(*Sockets) string { return "wayland-0" },
 		},
 		{
-			name:  "empty target",
-			value: func(*Sockets) string { return "" },
+			name:       "empty target",
+			runtimeDir: "/run",
+			value:      func(*Sockets) string { return "" },
 		},
 		{
 			name: "address over the unix socket path limit",
