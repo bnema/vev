@@ -280,6 +280,25 @@ func TestPrune(t *testing.T) {
 			},
 		},
 		{
+			name: "dangling links and the environment file", entry: domain.IncarnationID{6}.String(),
+			build: func(t *testing.T, path string) {
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.Symlink(filepath.Join(outside, "gone"), filepath.Join(path, "wayland")))
+				require.NoError(t, os.WriteFile(filepath.Join(path, "env"), nil, 0o600))
+			},
+		},
+		{
+			name: "only the environment file", entry: domain.IncarnationID{7}.String(),
+			build: func(t *testing.T, path string) {
+				require.NoError(t, os.Mkdir(path, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(path, "env"), nil, 0o600))
+			},
+		},
+		{
+			name: "the hook script is not a session directory", entry: "vev.fish", kept: true,
+			build: func(t *testing.T, path string) { require.NoError(t, os.WriteFile(path, nil, 0o600)) },
+		},
+		{
 			name: "a regular file keeps the directory", entry: domain.IncarnationID{4}.String(), kept: true,
 			build: func(t *testing.T, path string) {
 				require.NoError(t, os.Mkdir(path, 0o700))
@@ -313,4 +332,42 @@ func TestPrune(t *testing.T) {
 		})
 	}
 	require.FileExists(t, alive)
+}
+
+// real I/O: real filesystem.
+func TestPublishEnvironment(t *testing.T) {
+	s := New(shortTempDir(t))
+	path := filepath.Join(s.root, sessionOne.String(), "env")
+	for _, content := range []string{"A=1\nB=2\n", "A=3\n", ""} {
+		require.NoError(t, s.PublishEnvironment(sessionOne, []byte(content)))
+		got, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, content, string(got))
+		info, err := os.Lstat(path)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o600), info.Mode())
+		entries, err := os.ReadDir(filepath.Dir(path))
+		require.NoError(t, err)
+		require.Len(t, entries, 1, "no temporary file is left behind")
+	}
+}
+
+// real I/O: real filesystem.
+func TestFishHook(t *testing.T) {
+	dir := filepath.Join(shortTempDir(t), `it's a \ dir`)
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	s := New(dir)
+	require.NoError(t, s.ensureDirs(s.root))
+	require.NoError(t, os.WriteFile(filepath.Join(s.root, "vev.fish"), []byte("stale"), 0o600))
+	_, ok := s.FishHook(sessionOne)
+	require.False(t, ok, "a script from an earlier daemon is not offered")
+
+	require.NoError(t, s.WriteFishHook())
+	written, err := os.ReadFile(filepath.Join(s.root, "vev.fish"))
+	require.NoError(t, err)
+	require.Equal(t, fishHook, written)
+	command, ok := s.FishHook(sessionOne)
+	require.True(t, ok)
+	quoted := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s.root)
+	require.Equal(t, "source '"+quoted+"/vev.fish' '"+quoted+"/"+sessionOne.String()+"/env'", command)
 }

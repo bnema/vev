@@ -1,9 +1,11 @@
-// Package livesocket implements ports.LiveSockets with symlinks under a private
-// directory: <dir>/live/<session incarnation>/{wayland,ssh-agent}.
+// Package livesocket implements ports.LiveSockets under a private directory:
+// <dir>/live/<session incarnation>/{wayland,ssh-agent,env}, the sockets being
+// symlinks, and <dir>/live/vev.fish, the fish prompt hook that reads env.
 package livesocket
 
 import (
 	"crypto/rand"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/libnefer/mux/unixsock"
@@ -24,12 +27,20 @@ const (
 	// maxLinkHops bounds symlink resolution, matching the kernel's ELOOP limit.
 	maxLinkHops   = 40
 	waylandPrefix = "wayland-"
+	envFileName   = "env"
+	fishHookName  = "vev.fish"
 )
+
+//go:embed vev.fish
+var fishHook []byte
 
 // Sockets manages the live socket links of one daemon.
 type Sockets struct {
 	dir  string
 	root string
+	// hookWritten records that this daemon published its own fish hook, so a
+	// script left by an earlier one is never offered.
+	hookWritten atomic.Bool
 }
 
 var _ ports.LiveSockets = (*Sockets)(nil)
@@ -80,10 +91,8 @@ func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, ru
 		}
 		value = filepath.Join(runtimeDir, value)
 	}
-	for _, dir := range []string{s.dir, s.root, filepath.Dir(address)} {
-		if err := safedir.EnsurePrivate(dir); err != nil {
-			return "", fmt.Errorf("livesocket: securing directory: %w", err)
-		}
+	if err := s.ensureDirs(filepath.Dir(address)); err != nil {
+		return "", err
 	}
 	target, ok := s.resolve(filepath.Clean(value))
 	if !ok {
@@ -150,6 +159,73 @@ func (s *Sockets) resolve(target string) (string, bool) {
 	return "", false
 }
 
+// PublishEnvironment implements ports.LiveSockets.
+func (s *Sockets) PublishEnvironment(session domain.IncarnationID, data []byte) error {
+	return s.writeFile(filepath.Join(s.root, session.String(), envFileName), data)
+}
+
+// WriteFishHook publishes the fish prompt hook. Call it at daemon startup;
+// FishHook reports no hook until it succeeded.
+func (s *Sockets) WriteFishHook() error {
+	if err := s.writeFile(filepath.Join(s.root, fishHookName), fishHook); err != nil {
+		return err
+	}
+	s.hookWritten.Store(true)
+	return nil
+}
+
+// FishHook implements ports.LiveSockets.
+func (s *Sockets) FishHook(session domain.IncarnationID) (string, bool) {
+	script := filepath.Join(s.root, fishHookName)
+	if info, err := os.Lstat(script); !s.hookWritten.Load() || err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	env := filepath.Join(s.root, session.String(), envFileName)
+	return "source " + fishQuote(script) + " " + fishQuote(env), true
+}
+
+func fishQuote(value string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
+}
+
+func (s *Sockets) ensureDirs(dir string) error {
+	dirs := []string{s.dir, s.root}
+	if dir != s.root {
+		dirs = append(dirs, dir)
+	}
+	for _, dir := range dirs {
+		if err := safedir.EnsurePrivate(dir); err != nil {
+			return fmt.Errorf("livesocket: securing directory: %w", err)
+		}
+	}
+	return nil
+}
+
+// writeFile atomically replaces path, a file directly in the live root or in a
+// session directory, with a 0600 file holding data.
+func (s *Sockets) writeFile(path string, data []byte) (retErr error) {
+	if err := s.ensureDirs(filepath.Dir(path)); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return fmt.Errorf("livesocket: creating file: %w", err)
+	}
+	defer func() {
+		if retErr != nil {
+			_ = os.Remove(temp.Name())
+		}
+	}()
+	_, writeErr := temp.Write(data)
+	if err := errors.Join(writeErr, temp.Close()); err != nil {
+		return fmt.Errorf("livesocket: writing file: %w", err)
+	}
+	if err := os.Rename(temp.Name(), path); err != nil {
+		return fmt.Errorf("livesocket: replacing file: %w", err)
+	}
+	return nil
+}
+
 // Unlink implements ports.LiveSockets.
 func (s *Sockets) Unlink(session domain.IncarnationID, socket ports.LiveSocket) error {
 	address, err := s.address(session, socket)
@@ -195,8 +271,8 @@ func (s *Sockets) DiscoverWayland(runtimeDir string) (string, bool, error) {
 	return found, found != "", nil
 }
 
-// Prune removes the session directories that are empty or hold only dangling
-// links. It never removes anything else and never descends through a link. Call
+// Prune removes the session directories that hold nothing but dangling links
+// and the environment file. It never removes anything else and never descends through a link. Call
 // it only at daemon startup, before any link is made.
 func (s *Sockets) Prune() error {
 	if info, err := os.Lstat(s.root); errors.Is(err, fs.ErrNotExist) {
@@ -227,6 +303,9 @@ func pruneSession(dir string) error {
 		return fmt.Errorf("livesocket: reading %s: %w", dir, err)
 	}
 	for _, entry := range entries {
+		if entry.Name() == envFileName && entry.Type().IsRegular() {
+			continue
+		}
 		if entry.Type()&fs.ModeSymlink == 0 {
 			return nil
 		}
@@ -236,7 +315,7 @@ func pruneSession(dir string) error {
 	}
 	for _, entry := range entries {
 		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
-			return fmt.Errorf("livesocket: pruning link: %w", err)
+			return fmt.Errorf("livesocket: pruning entry: %w", err)
 		}
 	}
 	if err := os.Remove(dir); err != nil {

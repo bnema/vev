@@ -12,9 +12,13 @@ const (
 	LiveSocketSSHAgent
 )
 
-// LiveSockets owns stable per-session socket addresses that can be repointed
-// while the programs holding them keep running. Calls for one session must be
-// serialized by the caller.
+// ShellEnvironmentVariable hands a shell running the FishHook the values it was
+// launched with, in the format of PublishEnvironment.
+const ShellEnvironmentVariable = "VEV_SHELL_ENV"
+
+// LiveSockets owns the per-session state that running programs follow: stable
+// socket addresses that can be repointed, and an environment file that shells
+// reread. Calls for one session must be serialized by the caller.
 type LiveSockets interface {
 	// Link points the session's address for socket at value and returns that
 	// absolute address. A relative value is resolved against runtimeDir. A
@@ -27,4 +31,10 @@ type LiveSockets interface {
 	// DiscoverWayland returns the compositor socket with the lowest display
 	// number in runtimeDir, if there is one.
 	DiscoverWayland(runtimeDir string) (path string, found bool, err error)
+	// PublishEnvironment atomically replaces the session's environment file
+	// with data, one KEY=value line per variable.
+	PublishEnvironment(session domain.IncarnationID, data []byte) error
+	// FishHook returns the fish command that installs a prompt hook following
+	// the session's environment file, if the hook is available.
+	FishHook(session domain.IncarnationID) (command string, ok bool)
 }

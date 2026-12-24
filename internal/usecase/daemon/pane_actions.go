@@ -48,7 +48,7 @@ func (d *Daemon) spawnPaneOpAt(
 
 	sess.mu.Lock()
 	name, cwd := sess.name, sess.cwd
-	env := sess.paneEnvironmentLocked()
+	env, live := sess.paneEnvironmentLocked(), sess.live
 	sess.mu.Unlock()
 
 	tb.mu.Lock()
@@ -87,9 +87,9 @@ func (d *Daemon) spawnPaneOpAt(
 	if err != nil {
 		return paneFocusChange{}, fmt.Errorf("daemon: generating pane identity: %w", err)
 	}
-	launch := d.shellLaunch(env)
+	launch, childEnv := d.withShellHook(d.shellLaunch(env), childEnvFrom(env, name, tabStableID, paneStableID), live)
 	lifetime := d.newPaneProcessLifetime(tb.ctx)
-	pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnvFrom(env, name, tabStableID, paneStableID), cwd, initialGeometry)
+	pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnv, cwd, initialGeometry)
 	if err != nil {
 		lifetime.abort()
 		if pty != nil {

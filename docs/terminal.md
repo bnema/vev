@@ -116,17 +116,10 @@ When your outer terminal supports the kitty keyboard protocol (kitty, foot, ghos
   - A session without a `WAYLAND_DISPLAY`, for example one started over SSH, uses the first `wayland-N` socket in its `XDG_RUNTIME_DIR`. A pane opened before any desktop session exists on the host has no address.
   - An X11 session has no Wayland address. A session without an SSH agent has no agent address.
   - If an address cannot be created, panes get the client's own value and do not follow later attaches.
-  - A pane moved to another session keeps the addresses of the session it was opened in.
-- New panes get the current values. Other variables of a running program change only when you restart it; a shell pulls the current values with `vev env <fish|sh>` from its prompt hook:
-
-  ```fish
-  # ~/.config/fish/conf.d/vev.fish
-  if set -q VEV
-      function __vev_env --on-event fish_prompt
-          vev env fish 2>/dev/null | source
-      end
-  end
-  ```
+  - A pane moved to another session keeps the addresses of the session it was opened in, and its fish hook keeps following that session.
+- New panes get the current values. Other variables of a running program change only when you restart it.
+- The fish shells vev starts in panes need no configuration: at each prompt they apply the variables that changed in the session. A variable you or `config.fish` changed by hand in that shell is left alone. A fish started inside another shell, or by hand, does not get this hook, and neither does a `floating.command` pane.
+- In bash and zsh, pull the current values from a prompt hook:
 
   ```zsh
   # ~/.zshrc (bash: add the eval to PROMPT_COMMAND)
@@ -137,9 +130,10 @@ When your outer terminal supports the kitty keyboard protocol (kitty, foot, ghos
   fi
   ```
 
-  The hook overrides values you set by hand in that shell, such as `SSH_AUTH_SOCK` after `eval (ssh-agent)`.
+  This hook overrides values you set by hand in that shell, such as `SSH_AUTH_SOCK` after `eval "$(ssh-agent)"`.
+- `vev env fish | source` applies the current values once in any fish shell.
 - `vev cmd env` lists the set variables as `KEY=value` for reading. Scripts should use `vev cmd env --json`, which also lists the variables to unset as `null`.
-- In fish, the hook erases only global variables; a universal variable (`set -U`) with the same name shows through when the session has no value for it.
+- In fish, only global variables are erased; a universal variable (`set -U`) with the same name shows through when the session has no value for it.
 - vev always sets `TERM`, `COLORTERM`, `TERM_PROGRAM`, and `VEV`. `SHELL` picks the shell.
 - A remote session opened from the picker uses the remote host's own environment, not yours. This keeps `HOME`, `PATH`, and `SHELL` correct on that host.
 

@@ -121,7 +121,7 @@ vev cmd env --json
 
 Use `vev cmd --help` for all commands. For headless capture and input, see [UI driver](docs/ui-driver.md).
 
-To refresh `WAYLAND_DISPLAY`, `SSH_AUTH_SOCK`, and other desktop variables in a running shell after you attach from another place, hook `vev env fish | source` (or `eval "$(vev env sh)"`) into your prompt. See [environment](docs/terminal.md#environment).
+After you attach from another place, the fish shells vev starts refresh `WAYLAND_DISPLAY`, `SSH_AUTH_SOCK`, and other desktop variables at their next prompt. In bash and zsh, hook `eval "$(vev env sh)"` into your prompt. See [environment](docs/terminal.md#environment).
 
 ## Documentation
 

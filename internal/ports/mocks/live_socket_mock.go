@@ -112,6 +112,66 @@ func (_c *MockLiveSockets_DiscoverWayland_Call) RunAndReturn(run func(runtimeDir
 	return _c
 }
 
+// FishHook provides a mock function for the type MockLiveSockets
+func (_mock *MockLiveSockets) FishHook(session domain.IncarnationID) (string, bool) {
+	ret := _mock.Called(session)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FishHook")
+	}
+
+	var r0 string
+	var r1 bool
+	if returnFunc, ok1 := ret.Get(0).(func(domain.IncarnationID) (string, bool)); ok1 {
+		return returnFunc(session)
+	}
+	if returnFunc, ok1 := ret.Get(0).(func(domain.IncarnationID) string); ok1 {
+		r0 = returnFunc(session)
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+	if returnFunc, ok1 := ret.Get(1).(func(domain.IncarnationID) bool); ok1 {
+		r1 = returnFunc(session)
+	} else {
+		r1 = ret.Get(1).(bool)
+	}
+	return r0, r1
+}
+
+// MockLiveSockets_FishHook_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FishHook'
+type MockLiveSockets_FishHook_Call struct {
+	*mock.Call
+}
+
+// FishHook is a helper method to define mock.On call
+//   - session domain.IncarnationID
+func (_e *MockLiveSockets_Expecter) FishHook(session any) *MockLiveSockets_FishHook_Call {
+	return &MockLiveSockets_FishHook_Call{Call: _e.mock.On("FishHook", session)}
+}
+
+func (_c *MockLiveSockets_FishHook_Call) Run(run func(session domain.IncarnationID)) *MockLiveSockets_FishHook_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 domain.IncarnationID
+		if args[0] != nil {
+			arg0 = args[0].(domain.IncarnationID)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockLiveSockets_FishHook_Call) Return(command string, ok bool) *MockLiveSockets_FishHook_Call {
+	_c.Call.Return(command, ok)
+	return _c
+}
+
+func (_c *MockLiveSockets_FishHook_Call) RunAndReturn(run func(session domain.IncarnationID) (string, bool)) *MockLiveSockets_FishHook_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Link provides a mock function for the type MockLiveSockets
 func (_mock *MockLiveSockets) Link(session domain.IncarnationID, socket ports.LiveSocket, runtimeDir string, value string) (string, error) {
 	ret := _mock.Called(session, socket, runtimeDir, value)
@@ -186,6 +246,63 @@ func (_c *MockLiveSockets_Link_Call) Return(s string, err error) *MockLiveSocket
 }
 
 func (_c *MockLiveSockets_Link_Call) RunAndReturn(run func(session domain.IncarnationID, socket ports.LiveSocket, runtimeDir string, value string) (string, error)) *MockLiveSockets_Link_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PublishEnvironment provides a mock function for the type MockLiveSockets
+func (_mock *MockLiveSockets) PublishEnvironment(session domain.IncarnationID, data []byte) error {
+	ret := _mock.Called(session, data)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PublishEnvironment")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(domain.IncarnationID, []byte) error); ok {
+		r0 = returnFunc(session, data)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockLiveSockets_PublishEnvironment_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PublishEnvironment'
+type MockLiveSockets_PublishEnvironment_Call struct {
+	*mock.Call
+}
+
+// PublishEnvironment is a helper method to define mock.On call
+//   - session domain.IncarnationID
+//   - data []byte
+func (_e *MockLiveSockets_Expecter) PublishEnvironment(session any, data any) *MockLiveSockets_PublishEnvironment_Call {
+	return &MockLiveSockets_PublishEnvironment_Call{Call: _e.mock.On("PublishEnvironment", session, data)}
+}
+
+func (_c *MockLiveSockets_PublishEnvironment_Call) Run(run func(session domain.IncarnationID, data []byte)) *MockLiveSockets_PublishEnvironment_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 domain.IncarnationID
+		if args[0] != nil {
+			arg0 = args[0].(domain.IncarnationID)
+		}
+		var arg1 []byte
+		if args[1] != nil {
+			arg1 = args[1].([]byte)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockLiveSockets_PublishEnvironment_Call) Return(err error) *MockLiveSockets_PublishEnvironment_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockLiveSockets_PublishEnvironment_Call) RunAndReturn(run func(session domain.IncarnationID, data []byte) error) *MockLiveSockets_PublishEnvironment_Call {
 	_c.Call.Return(run)
 	return _c
 }

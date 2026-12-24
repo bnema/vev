@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
@@ -95,6 +96,8 @@ func TestLinkLiveSockets(t *testing.T) {
 			if tt.mock != nil {
 				sockets := portsmocks.NewMockLiveSockets(t)
 				tt.mock(sockets.EXPECT())
+				sockets.EXPECT().PublishEnvironment(id, []byte(shellEnvironment(tt.want))).Return(nil).Once()
+				sockets.EXPECT().FishHook(id).Return("", false).Once()
 				WithLiveSockets(sockets)(d)
 			}
 			sess := &session{sessionCore: sessionCore{incarnation: id}, env: copyEnvironment(tt.env)}
@@ -120,6 +123,12 @@ func TestLiveSocketsFollowAttach(t *testing.T) {
 		sockets.EXPECT().DiscoverWayland("/run/u").Return("/run/u/wayland-0", true, nil).Once()
 		sockets.EXPECT().Link(mock.Anything, ports.LiveSocketWayland, "/run/u", "/run/u/wayland-0").Return(liveWayland, nil).Once()
 		sockets.EXPECT().Unlink(mock.Anything, ports.LiveSocketSSHAgent).Return(nil).Once()
+		var published []string
+		sockets.EXPECT().PublishEnvironment(mock.Anything, mock.Anything).RunAndReturn(func(_ domain.IncarnationID, data []byte) error {
+			published = append(published, string(data))
+			return nil
+		}).Twice()
+		sockets.EXPECT().FishHook(mock.Anything).Return("", false).Twice()
 
 		sshEnv := []string{"XDG_RUNTIME_DIR=/run/u", "SSH_CONNECTION=10.0.0.2 1 10.0.0.1 22"}
 		sess, err := createSessionForTest(d, "work", true, "/", defaultSize, terminalEnv{}, sshEnv)
@@ -139,6 +148,10 @@ func TestLiveSocketsFollowAttach(t *testing.T) {
 		require.NoError(t, err)
 
 		stable := []string{"WAYLAND_DISPLAY=" + liveWayland, "SSH_AUTH_SOCK=" + liveAgent}
+		require.Equal(t, []string{
+			"WAYLAND_DISPLAY=" + liveWayland + "\nXDG_RUNTIME_DIR=/run/u\nSSH_CONNECTION=10.0.0.2 1 10.0.0.1 22\n",
+			"WAYLAND_DISPLAY=" + liveWayland + "\nXDG_RUNTIME_DIR=/run/u\nSSH_AUTH_SOCK=" + liveAgent + "\n",
+		}, published)
 		require.NoError(t, d.createTab(sess, defaultSize))
 		synctest.Wait()
 		require.Subset(t, openedEnv(len(factory.Calls)-1), stable)
@@ -183,12 +196,16 @@ func TestRestoredPanesReceiveLiveAddresses(t *testing.T) {
 	d.baseEnv = []string{"SSH_AUTH_SOCK=/agent", "XDG_SESSION_TYPE=x11"}
 	sockets.EXPECT().Unlink(id, ports.LiveSocketWayland).Return(nil).Once()
 	sockets.EXPECT().Link(id, ports.LiveSocketSSHAgent, "", "/agent").Return(liveAgent, nil).Once()
+	sockets.EXPECT().PublishEnvironment(id, []byte("XDG_SESSION_TYPE=x11\nSSH_AUTH_SOCK="+liveAgent+"\n")).Return(nil).Once()
+	sockets.EXPECT().FishHook(id).Return("source hook", true).Once()
+	d.baseEnv = append(d.baseEnv, "SHELL=/usr/bin/fish")
 
 	tabs, err := d.restoreSnapshotTabs(t.Context(), d.serveCtx, restoreAcceptanceSession(t, "work"))
 	require.NoError(t, err)
 	defer closeRestoredTabs(tabs)
 	require.NotEmpty(t, factory.Calls)
 	for _, call := range factory.Calls {
+		require.Equal(t, []string{"-C", "source hook"}, call.Arguments.Get(2))
 		require.Contains(t, call.Arguments.Get(3).([]string), "SSH_AUTH_SOCK="+liveAgent)
 	}
 }
@@ -216,6 +233,8 @@ func TestConcurrentLiveSocketSyncs(t *testing.T) {
 				return liveAgent, nil
 			})
 		sockets.EXPECT().DiscoverWayland("").Return("", false, nil)
+		sockets.EXPECT().PublishEnvironment(mock.Anything, mock.Anything).Return(nil)
+		sockets.EXPECT().FishHook(mock.Anything).Return("", false)
 
 		sess := &session{sessionCore: sessionCore{incarnation: domain.IncarnationID{1}}, env: []string{"SSH_AUTH_SOCK=/old"}}
 		done := make(chan struct{}, 2)
@@ -231,4 +250,88 @@ func TestConcurrentLiveSocketSyncs(t *testing.T) {
 		<-done
 		require.Equal(t, []string{"/old", "/new"}, targets)
 	})
+}
+
+// TestShellHookLaunch opens every kind of pane and checks which of them get
+// the prompt hook and its baseline.
+func TestShellHookLaunch(t *testing.T) {
+	const hook = "source hook"
+	client := []string{"XDG_SESSION_TYPE=x11", "XDG_SESSION_ID=1", "XAUTHORITY=a\nb", "VEV_SHELL_ENV=inherited"}
+	const baseline = "XDG_SESSION_TYPE=x11\nXDG_SESSION_ID=1\n"
+	tests := []struct {
+		name       string
+		shell      string
+		override   bool
+		publishErr error
+		noScript   bool
+		hooked     bool
+	}{
+		{name: "fish", shell: "/usr/bin/fish", hooked: true},
+		{name: "another shell", shell: "/bin/bash"},
+		{name: "shell override", shell: "/usr/bin/fish", override: true},
+		{name: "environment not published", shell: "/usr/bin/fish", publishErr: errors.New("read-only")},
+		{name: "script unavailable", shell: "/usr/bin/fish", noScript: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				factory, closeFactory := newControlPTYFactory(t, nil)
+				d := newTestDaemon(t, factory, newStubClock(t))
+				t.Cleanup(func() { closeFactory(); d.sessWg.Wait() })
+				if tt.override {
+					WithShell(tt.shell, nil)(d)
+				}
+				sockets := portsmocks.NewMockLiveSockets(t)
+				WithLiveSockets(sockets)(d)
+				sockets.EXPECT().Unlink(mock.Anything, mock.Anything).Return(nil)
+				sockets.EXPECT().PublishEnvironment(mock.Anything, []byte(baseline)).Return(tt.publishErr).Once()
+				if tt.publishErr == nil {
+					sockets.EXPECT().FishHook(mock.Anything).Return(hook, !tt.noScript).Once()
+				}
+
+				env := append([]string{"SHELL=" + tt.shell}, client...)
+				sess, err := createSessionForTest(d, "work", true, "/", defaultSize, terminalEnv{}, env)
+				require.NoError(t, err)
+				require.NoError(t, d.createTab(sess, defaultSize))
+				synctest.Wait()
+
+				check := func(args, env []string, hooked bool) {
+					t.Helper()
+					got, ok := lookupEnvironment(env, ports.ShellEnvironmentVariable)
+					require.Equal(t, hooked, ok)
+					if hooked {
+						require.Equal(t, []string{"-C", hook}, args[len(args)-2:])
+						require.Equal(t, baseline, got)
+					} else {
+						require.NotContains(t, args, "-C")
+					}
+				}
+				require.NotEmpty(t, factory.Calls)
+				for _, call := range factory.Calls {
+					check(call.Arguments.Get(2).([]string), call.Arguments.Get(3).([]string), tt.hooked)
+				}
+				tb := sess.tabs[0]
+				pane := tb.focusedPane()
+				_, err = d.spawnPaneOpAt(sess, tb, pane, func(tree *layout.Tree, oldFocus, newID layout.PaneID, area domain.Rect) error {
+					return tree.Split(oldFocus, layout.Right, true, newID, area, paneMetrics)
+				})
+				require.NoError(t, err)
+				synctest.Wait()
+				split := factory.Calls[len(factory.Calls)-1]
+				check(split.Arguments.Get(2).([]string), split.Arguments.Get(3).([]string), tt.hooked)
+
+				// The floating spare is launched from this same spec.
+				cfg := d.currentFloatingConfig()
+				cfg.Command = ""
+				spec, err := d.newFloatingLaunchSpec(sess, tb, cfg, false)
+				require.NoError(t, err)
+				check(spec.args, spec.env, tt.hooked)
+				cfg.Command = "htop"
+				spec, err = d.newFloatingLaunchSpec(sess, tb, cfg, false)
+				require.NoError(t, err)
+				require.Equal(t, []string{"-lc", "htop"}, spec.args)
+				check(spec.args, spec.env, false)
+			})
+		})
+	}
 }

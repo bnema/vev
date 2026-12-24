@@ -1,6 +1,10 @@
 package daemon
 
 import (
+	"path/filepath"
+	"slices"
+	"strings"
+
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 )
@@ -9,12 +13,15 @@ import (
 // stable per-session address for the sockets that follow the attaching client,
 // and each attach repoints it. session.env keeps the raw client values; the
 // addresses replace them only in the environments the daemon hands out.
+// Each attach also publishes the session-bound variables to a file, which the
+// prompt hook vev installs in fish shells rereads.
 
-// liveAddresses are the stable addresses a session currently hands out. An
-// empty address leaves the raw value in place.
-type liveAddresses struct {
+// liveState is what a session currently hands out to follow later attaches. An
+// empty address leaves the raw value in place; an empty fishHook installs none.
+type liveState struct {
 	wayland  string
 	sshAgent string
+	fishHook string
 }
 
 // WithLiveSockets gives panes stable per-session addresses for the Wayland and
@@ -24,9 +31,10 @@ func WithLiveSockets(sockets ports.LiveSockets) Option {
 }
 
 // apply returns a copy of the raw environment env with the stable addresses
-// substituted. It rechecks env, which may be newer than the addresses.
-func (a liveAddresses) apply(env []string) []string {
-	out := copyEnvironment(env)
+// substituted. It rechecks env, which may be newer than the addresses, and
+// drops a hook baseline inherited from an outer pane.
+func (a liveState) apply(env []string) []string {
+	out := setEnvironment(env, ports.ShellEnvironmentVariable, nil)
 	wayland, _ := lookupEnvironment(env, "WAYLAND_DISPLAY")
 	sessionType, _ := lookupEnvironment(env, "XDG_SESSION_TYPE")
 	if a.wayland != "" && (wayland != "" || sessionType != "x11") {
@@ -44,12 +52,47 @@ func (s *session) paneEnvironmentLocked() []string {
 	return s.live.apply(s.env)
 }
 
-// linkLiveSockets repoints one session's addresses to match env. It does
-// filesystem I/O; a failure is logged and leaves the raw value in use.
-func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveAddresses {
-	if d.liveSockets == nil || id == (domain.IncarnationID{}) {
-		return liveAddresses{}
+// shellEnvironment renders the session-bound variables set in env, one
+// KEY=value line each. A value holding a newline cannot be carried and is
+// skipped.
+func shellEnvironment(env []string) string {
+	var out strings.Builder
+	for _, key := range sessionBoundEnvironment {
+		if value, ok := lookupEnvironment(env, key); ok && !strings.Contains(value, "\n") {
+			out.WriteString(key + "=" + value + "\n")
+		}
 	}
+	return out.String()
+}
+
+// withShellHook adds the prompt hook to an interactive fish launch, handing it
+// the values env launches the shell with. Other launches are returned as is.
+func (d *Daemon) withShellHook(launch shellLaunchSpec, env []string, live liveState) (shellLaunchSpec, []string) {
+	if live.fishHook == "" || d.shellOverride || filepath.Base(launch.command) != "fish" {
+		return launch, env
+	}
+	launch.args = append(slices.Clone(launch.args), "-C", live.fishHook)
+	baseline := shellEnvironment(env)
+	return launch, setEnvironment(env, ports.ShellEnvironmentVariable, &baseline)
+}
+
+// publishLive repoints one session's addresses and publishes its environment
+// file to match env. It does filesystem I/O; a failure is logged and leaves the
+// raw value in use, or the hook out of new shells.
+func (d *Daemon) publishLive(id domain.IncarnationID, env []string) liveState {
+	if d.liveSockets == nil || id == (domain.IncarnationID{}) {
+		return liveState{}
+	}
+	live := d.linkLiveSockets(id, env)
+	if err := d.liveSockets.PublishEnvironment(id, []byte(shellEnvironment(live.apply(env)))); err != nil {
+		d.log.Warn("publishing session environment failed", "err", err)
+	} else if command, ok := d.liveSockets.FishHook(id); ok {
+		live.fishHook = command
+	}
+	return live
+}
+
+func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveState {
 	runtimeDir, _ := lookupEnvironment(env, "XDG_RUNTIME_DIR")
 	link := func(socket ports.LiveSocket, value string) string {
 		address, err := d.liveSockets.Link(id, socket, runtimeDir, value)
@@ -65,7 +108,7 @@ func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveAddr
 		}
 	}
 
-	var live liveAddresses
+	var live liveState
 	wayland, _ := lookupEnvironment(env, "WAYLAND_DISPLAY")
 	sessionType, _ := lookupEnvironment(env, "XDG_SESSION_TYPE")
 	switch {
@@ -91,7 +134,7 @@ func (d *Daemon) linkLiveSockets(id domain.IncarnationID, env []string) liveAddr
 	return live
 }
 
-// syncLiveSockets repoints sess's addresses after its environment may have
+// syncLiveSockets republishes sess's live state after its environment may have
 // changed. It reads the environment under liveMu, so of concurrent attaches the
 // last adopted environment wins. The caller holds no architecture lock.
 func (d *Daemon) syncLiveSockets(sess *session) {
@@ -103,7 +146,7 @@ func (d *Daemon) syncLiveSockets(sess *session) {
 	sess.mu.Lock()
 	id, env := sess.incarnation, sess.env
 	sess.mu.Unlock()
-	live := d.linkLiveSockets(id, env)
+	live := d.publishLive(id, env)
 	sess.mu.Lock()
 	sess.live = live
 	sess.mu.Unlock()

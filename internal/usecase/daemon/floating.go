@@ -363,7 +363,7 @@ func (d *Daemon) launchFloating(sess *session, tb *tab, cfg domain.FloatingConfi
 func (d *Daemon) newFloatingLaunchSpec(sess *session, tb *tab, cfg domain.FloatingConfig, userOpen bool) (floatingLaunchSpec, error) {
 	sess.mu.Lock()
 	name, cwd, sessCtx := sess.name, sess.cwd, sess.ctx
-	env := sess.paneEnvironmentLocked()
+	env, live := sess.paneEnvironmentLocked(), sess.live
 	sess.mu.Unlock()
 	tb.mu.Lock()
 	geometry := calculateContentFloatingGeometry(domain.Size{Cols: tb.size.Cols, Rows: tb.size.Rows}, cfg)
@@ -390,8 +390,11 @@ func (d *Daemon) newFloatingLaunchSpec(sess *session, tb *tab, cfg domain.Floati
 		tabCtx = context.Background()
 	}
 	launch := d.shellLaunch(env)
+	childEnv := childEnvFrom(env, name, tabStableID, paneStableID)
 	if cfg.Command != "" {
 		launch.args = []string{"-lc", cfg.Command}
+	} else {
+		launch, childEnv = d.withShellHook(launch, childEnv, live)
 	}
 	return floatingLaunchSpec{
 		sessionName:     name,
@@ -400,7 +403,7 @@ func (d *Daemon) newFloatingLaunchSpec(sess *session, tb *tab, cfg domain.Floati
 		ptyGeometry:     sess.geometry.paneGeometry(size),
 		geometry:        geometry,
 		paneStableID:    paneStableID,
-		env:             childEnvFrom(env, name, tabStableID, paneStableID),
+		env:             childEnv,
 		command:         launch.command,
 		args:            launch.args,
 		fallback:        floatingCommandFallback(cfg.Command, launch.command),

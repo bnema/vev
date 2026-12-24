@@ -168,7 +168,8 @@ func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.S
 	// Restore runs before client Hello. Pane terminal identity is stable and does
 	// not depend on the daemon's startup environment.
 	restoreEnv := copyEnvironment(d.baseEnv)
-	restoreEnv = d.linkLiveSockets(d.restoredSessionIncarnation(snap.Name), restoreEnv).apply(restoreEnv)
+	live := d.publishLive(d.restoredSessionIncarnation(snap.Name), restoreEnv)
+	restoreEnv = live.apply(restoreEnv)
 	allowlist := d.restoreProcessAllowlistSnapshot()
 	stoppedTabNames := d.restoredSessionTabNames(snap.Name)
 	opened := make([]*tab, 0, len(snap.Tabs))
@@ -181,7 +182,7 @@ func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.S
 		if index < len(stoppedTabNames) {
 			tabName = stoppedTabNames[index]
 		}
-		tb, err := d.restoreSnapshotTab(ctx, sctx, snap.Name, tabName, tabSnap, restoreEnv, allowlist)
+		tb, err := d.restoreSnapshotTab(ctx, sctx, snap.Name, tabName, tabSnap, restoreEnv, live, allowlist)
 		if err != nil {
 			closeRestoredTabs(opened)
 			return nil, err
@@ -211,7 +212,7 @@ func (d *Daemon) restoredSessionTabNames(name string) []string {
 	return append([]string(nil), d.inactive[name].tabNames...)
 }
 
-func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabName string, tabSnap snapcodec.Tab, restoreEnv []string, allowlist map[string]struct{}) (*tab, error) {
+func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabName string, tabSnap snapcodec.Tab, restoreEnv []string, live liveState, allowlist map[string]struct{}) (*tab, error) {
 	tbSize := domain.Size{Cols: int(tabSnap.Cols), Rows: int(tabSnap.Rows)}
 	if !tbSize.Valid() {
 		return nil, fmt.Errorf("snapshot: invalid tab size")
@@ -247,7 +248,7 @@ func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabN
 			tb.closeAllPanes()
 			return nil, fmt.Errorf("snapshot: missing pane placement")
 		}
-		p, err := d.restoreSnapshotPane(ctx, sessionName, tabStableID, paneSnap, contentRect, tbSize, restoreEnv, allowlist, tb.ctx)
+		p, err := d.restoreSnapshotPane(ctx, sessionName, tabStableID, paneSnap, contentRect, tbSize, restoreEnv, live, allowlist, tb.ctx)
 		if err != nil {
 			tb.closeAllPanes()
 			return nil, err
@@ -257,7 +258,7 @@ func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabN
 	return tb, nil
 }
 
-func (d *Daemon) restoreSnapshotPane(ctx context.Context, sessionName, tabStableID string, paneSnap snapcodec.Pane, contentRect domain.Rect, tabSize domain.Size, restoreEnv []string, allowlist map[string]struct{}, tabCtx context.Context) (*pane, error) {
+func (d *Daemon) restoreSnapshotPane(ctx context.Context, sessionName, tabStableID string, paneSnap snapcodec.Pane, contentRect domain.Rect, tabSize domain.Size, restoreEnv []string, live liveState, allowlist map[string]struct{}, tabCtx context.Context) (*pane, error) {
 	paneStableID := paneSnap.StableID
 	if paneStableID == "" {
 		var err error
@@ -266,10 +267,10 @@ func (d *Daemon) restoreSnapshotPane(ctx context.Context, sessionName, tabStable
 			return nil, fmt.Errorf("snapshot: generating pane identity: %w", err)
 		}
 	}
-	launch := d.shellLaunch(restoreEnv)
+	launch, childEnv := d.withShellHook(d.shellLaunch(restoreEnv), childEnvFrom(restoreEnv, sessionName, tabStableID, paneStableID), live)
 	lifetime := d.newPaneProcessLifetime(ctx, tabCtx)
 	ptyGeometry := domain.Geometry{Size: restorePTYSize(contentRect, tabSize)}
-	pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnvFrom(restoreEnv, sessionName, tabStableID, paneStableID), paneSnap.Cwd, ptyGeometry)
+	pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnv, paneSnap.Cwd, ptyGeometry)
 	if err != nil {
 		lifetime.abort()
 		if pty != nil {
@@ -307,7 +308,7 @@ func (d *Daemon) newRestoredSession(snap snapcodec.Session, sctx context.Context
 		publishTiledPaneOwners(sess, tb)
 	}
 	sess.snapEligible.Store(true)
-	sess.live = d.linkLiveSockets(d.restoredSessionIncarnation(snap.Name), sess.env)
+	sess.live = d.publishLive(d.restoredSessionIncarnation(snap.Name), sess.env)
 	if len(snap.Tabs) > 0 && len(snap.Tabs[0].Panes) > 0 {
 		sess.cwd = snap.Tabs[0].Panes[0].Cwd
 	}

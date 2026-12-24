@@ -216,6 +216,9 @@ func runDaemonOwnedWithLogger(ctx context.Context, log *slog.Logger) (retErr err
 	if err := liveSockets.Prune(); err != nil {
 		log.Warn("pruning live sockets failed", "err", err)
 	}
+	if err := liveSockets.WriteFishHook(); err != nil {
+		log.Warn("writing fish prompt hook failed", "err", err)
+	}
 	daemonOpts = append(daemonOpts, daemon.WithLiveSockets(liveSockets))
 	configPath := platform.ConfigPath()
 	cfg := loadConfigOrDefaults(log, configPath)
