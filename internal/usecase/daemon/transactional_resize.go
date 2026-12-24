@@ -415,6 +415,7 @@ func (d *Daemon) replayResizePending(sess *session, tb *tab, p *pane, resized bo
 		p.resizePending = p.resizePending[:0]
 		if len(data) == 0 {
 			p.resizeApplying = false
+			p.clipboardSends.wakeLocked()
 			p.mu.Unlock()
 			return
 		}

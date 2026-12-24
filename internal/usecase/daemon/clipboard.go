@@ -221,6 +221,8 @@ type clipboardForward struct {
 
 // clipboardExitWait bounds how long a pane whose program exited stays open for
 // the copies that program made. A client that does not read must not keep it.
+// One worker sends for the whole session, so a blocked client can still make
+// another client lose a copy.
 const clipboardExitWait = 500 * time.Millisecond
 
 // clipboardSends counts the copies of a pane's current owner that are queued or
@@ -228,14 +230,18 @@ const clipboardExitWait = 500 * time.Millisecond
 // the copies of the former owner are dropped, so nothing waits for them.
 type clipboardSends struct {
 	pending int
-	idle    chan struct{} // closed when pending reaches zero; nil without a waiter
+	changed chan struct{} // wakes awaitClipboardSends; nil without a waiter
 }
 
 func (s *clipboardSends) resetLocked() {
 	s.pending = 0
-	if s.idle != nil {
-		close(s.idle)
-		s.idle = nil
+	s.wakeLocked()
+}
+
+func (s *clipboardSends) wakeLocked() {
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
 	}
 }
 
@@ -261,15 +267,16 @@ func (f clipboardForward) finish() {
 	}
 	p.clipboardSends.pending--
 	if p.clipboardSends.pending == 0 {
-		p.clipboardSends.resetLocked()
+		p.clipboardSends.wakeLocked()
 	}
 }
 
 // awaitClipboardSends lets the copies made by an exited program reach the
-// clients before its pane is torn down, for at most clipboardExitWait. It
-// returns at once without such copies, and stops waiting when the pane is
-// killed or moved or the daemon shuts down. Only the PTY reader of p calls it,
-// holding no lock.
+// clients before its pane is torn down, for at most clipboardExitWait. While a
+// resize is applied, the last output is only stored and can hold a copy, so the
+// wait covers the end of the resize too. It returns at once otherwise, and stops
+// waiting when the pane is killed or moved or the daemon shuts down. Only the
+// PTY reader of p calls it, holding no lock.
 func (d *Daemon) awaitClipboardSends(p *pane) {
 	var stopped <-chan struct{}
 	if p.ctx != nil {
@@ -278,22 +285,30 @@ func (d *Daemon) awaitClipboardSends(p *pane) {
 		}
 		stopped = p.ctx.Done()
 	}
-	p.mu.Lock()
-	if p.clipboardSends.pending == 0 {
+	owner := p.ownerSnapshot()
+	var timer ports.Timer
+	for {
+		p.mu.Lock()
+		if owner == nil || p.owner.Load() != owner || (p.clipboardSends.pending == 0 && !p.resizeApplying) {
+			p.mu.Unlock()
+			return
+		}
+		changed := make(chan struct{})
+		p.clipboardSends.changed = changed
 		p.mu.Unlock()
-		return
-	}
-	idle := make(chan struct{})
-	p.clipboardSends.idle = idle
-	p.mu.Unlock()
 
-	timer := d.clock.NewTimer(clipboardExitWait)
-	defer timer.Stop()
-	select {
-	case <-idle:
-	case <-stopped:
-	case <-timer.C():
-		d.log.Warn("closing pane before its clipboard copies were sent", "pane", p.stableID)
+		if timer == nil {
+			timer = d.clock.NewTimer(clipboardExitWait)
+			defer timer.Stop()
+		}
+		select {
+		case <-changed:
+		case <-stopped:
+			return
+		case <-timer.C():
+			d.log.Warn("closing pane before its clipboard copies were sent", "pane", p.stableID)
+			return
+		}
 	}
 }
 

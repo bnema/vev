@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"io"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
@@ -226,6 +228,92 @@ func TestPendingCopyDoesNotDelayKillMoveOrShutdown(t *testing.T) {
 			require.Nil(t, findTimer(timers, clipboardExitWait))
 		})
 	})
+}
+
+// The last output of the program arrives while its pane is resized, so its copy
+// is only found once the resize ends.
+func TestExitedPaneSendsACopyStoredDuringAResize(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		quiet, release := newBlockingPTY(t)
+		defer release()
+		resizing, resized := newSendGate(), newSendGate()
+		defer resized.open()
+		exited := portsmocks.NewMockPTY(t)
+		exited.EXPECT().Resize(mock.Anything).RunAndReturn(func(domain.Geometry) error {
+			resizing.enter()
+			resized.wait()
+			return nil
+		})
+		output := []byte(testCopySequence)
+		exited.EXPECT().Read(mock.Anything).RunAndReturn(func(buf []byte) (int, error) {
+			<-resizing.entered
+			if len(output) == 0 {
+				return 0, io.EOF
+			}
+			n := copy(buf, output)
+			output = output[n:]
+			return n, nil
+		})
+		exited.EXPECT().Close().Return(nil).Maybe()
+		exited.EXPECT().Pid().Return(4243).Maybe()
+		d, sess, ac, sends := newManualSessionWithPTYs(t, quiet, exited)
+		defer endSession(t, d, sess)
+		publishActiveClipboardCapability(d, sess, ac, ac.transport())
+		tb := sess.tabs[1]
+		tb.mu.Lock()
+		tb.size = domain.Size{Cols: 60, Rows: 20}
+		tb.bumpLayoutGenerationLocked()
+		tb.mu.Unlock()
+
+		go sess.geometry.applyTabLayout(d, sess, tb)
+		reader := startPaneReader(d, sess, tb)
+		require.False(t, readerDone(reader), "the pane must stay open while its output is stored")
+		resized.open()
+		require.True(t, readerDone(reader))
+		copies := 0
+		for len(sends) != 0 {
+			copies += strings.Count(string((<-sends).Payload), testCopySequence)
+		}
+		require.Equal(t, 1, copies)
+		require.Len(t, sess.tabs, 1)
+	})
+}
+
+func TestHeldResizeDoesNotKeepAnExitedPane(t *testing.T) {
+	tests := []struct {
+		name string
+		end  func(*Daemon, *pane, *session, *testTimer)
+	}{
+		{"limit", func(_ *Daemon, _ *pane, _ *session, limit *testTimer) { limit.fire() }},
+		{"move", func(_ *Daemon, p *pane, sess *session, _ *testTimer) { publishPaneOwner(p, sess, sess.tabs[0], 0) }},
+		{"kill", func(_ *Daemon, p *pane, _ *session, _ *testTimer) { closePaneProcess(p) }},
+		{"shutdown", func(_ *Daemon, p *pane, _ *session, _ *testTimer) { p.cancel() }},
+		{"resize ends without a copy", func(d *Daemon, p *pane, sess *session, _ *testTimer) {
+			d.replayResizePending(sess, sess.tabs[0], p, false, domain.Rect{})
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				quiet, release := newBlockingPTY(t)
+				defer release()
+				clock, timers := newSignalClock(t, 16)
+				d, sess, _, _ := newManualSessionWithPTYsClock(t, clock, quiet)
+				p := sess.tabs[0].focusedPane()
+				p.resizeApplying = true
+				waited := make(chan struct{})
+				go func() {
+					defer close(waited)
+					d.awaitClipboardSends(p)
+				}()
+				require.False(t, readerDone(waited))
+				limit := findTimer(timers, clipboardExitWait)
+				require.NotNil(t, limit)
+				test.end(d, p, sess, limit)
+				require.True(t, readerDone(waited))
+			})
+		})
+	}
 }
 
 // A copy the worker drops while its pane keeps its owner must still be released.
