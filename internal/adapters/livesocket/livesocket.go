@@ -82,9 +82,6 @@ func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, ru
 	if err != nil {
 		return "", err
 	}
-	if len(address) > unixsock.MaxPathLen {
-		return "", fmt.Errorf("livesocket: address %s exceeds the unix socket path limit", address)
-	}
 	if value == "" {
 		return "", errors.New("livesocket: empty target")
 	}
@@ -94,18 +91,27 @@ func (s *Sockets) Link(session domain.IncarnationID, socket ports.LiveSocket, ru
 		}
 		value = filepath.Join(runtimeDir, value)
 	}
-	// The live root must exist for resolve to recognize addresses under it.
+	// A dead address is reported before anything else can fail: after any other
+	// error the daemon hands out the raw value.
+	end := s.resolve(session, filepath.Clean(value))
+	keep := false
+	if end.dead() {
+		if end.own {
+			info, err := os.Lstat(address)
+			keep = err == nil && info.Mode()&fs.ModeSymlink != 0
+		}
+		if !keep {
+			return "", fmt.Errorf("livesocket: %s: %w", value, ports.ErrDeadLiveAddress)
+		}
+	}
+	if len(address) > unixsock.MaxPathLen {
+		return "", fmt.Errorf("livesocket: address %s exceeds the unix socket path limit", address)
+	}
 	if err := s.ensureDirs(filepath.Dir(address)); err != nil {
 		return "", err
 	}
-	end := s.resolve(session, filepath.Clean(value))
-	if end.dead() {
-		if end.own {
-			if info, err := os.Lstat(address); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-				return address, nil
-			}
-		}
-		return "", fmt.Errorf("livesocket: %s: %w", value, ports.ErrDeadLiveAddress)
+	if keep {
+		return address, nil
 	}
 	if end.target == "" {
 		return "", fmt.Errorf("livesocket: cannot resolve %s", value)
@@ -139,6 +145,10 @@ func realDir(path string) string {
 // root. It compares directories, not spellings, so an alias of the runtime
 // directory cannot make a link point at itself.
 func (s *Sockets) isLiveAddress(path string) bool {
+	// The spelled form also covers a live root that does not exist.
+	if filepath.Dir(filepath.Dir(path)) == s.root {
+		return true
+	}
 	root, err := os.Stat(s.root)
 	if err != nil {
 		return false
@@ -313,7 +323,9 @@ func (s *Sockets) DiscoverWayland(runtimeDir string) (string, bool, error) {
 // Prune removes leftover temporary files and the session directories that hold
 // nothing but dangling links, temporary files and the environment file. It
 // never removes anything else and never descends through a link. Call
-// it only at daemon startup, before any link is made.
+// it only at daemon startup, before any link is made. The directory of an ended
+// session stays until then: panes moved to another session still use its
+// addresses.
 func (s *Sockets) Prune() error {
 	if info, err := os.Lstat(s.root); errors.Is(err, fs.ErrNotExist) {
 		return nil

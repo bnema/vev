@@ -519,3 +519,34 @@ func TestLinkReportsDeadLiveAddresses(t *testing.T) {
 		}
 	}
 }
+
+// real I/O: real filesystem.
+func TestLinkReportsDeadLiveAddressBeforeOtherFailures(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  func(t *testing.T) string
+	}{
+		{
+			name: "address over the unix socket path limit",
+			dir: func(t *testing.T) string {
+				return filepath.Join(shortTempDir(t), strings.Repeat("d", 100))
+			},
+		},
+		{
+			name: "socket directory is not private",
+			dir: func(t *testing.T) string {
+				dir := shortTempDir(t)
+				require.NoError(t, os.Chmod(dir, 0o755))
+				return dir
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := New(tt.dir(t))
+			other := filepath.Join(s.root, sessionTwo.String(), "ssh-agent")
+			_, err := s.Link(sessionOne, ports.LiveSocketSSHAgent, "", other)
+			require.ErrorIs(t, err, ports.ErrDeadLiveAddress)
+		})
+	}
+}
