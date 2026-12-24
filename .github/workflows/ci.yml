@@ -58,10 +58,10 @@ jobs:
           GOARCH: arm64
           GOOS: linux
         run: go build ./...
-      - name: Vet darwin/arm64
+      - name: Build and vet darwin/arm64
         if: matrix.os == 'ubuntu-latest'
         env:
           CGO_ENABLED: 0
           GOARCH: arm64
           GOOS: darwin
-        run: go vet ./...
+        run: go build ./... && go vet ./...
