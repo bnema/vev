@@ -102,6 +102,11 @@ func (r *relay) serve(addr, path string) error {
 		return err
 	}
 	defer control.Close()
+	defer os.Remove(path)
+	// Before the watcher starts: closing the listener unlinks the socket.
+	if err := os.Chmod(path, 0600); err != nil {
+		return err
+	}
 	watchDone := make(chan struct{})
 	defer close(watchDone)
 	go func() {
@@ -112,10 +117,6 @@ func (r *relay) serve(addr, path string) error {
 		case <-watchDone:
 		}
 	}()
-	defer os.Remove(path)
-	if err := os.Chmod(path, 0600); err != nil {
-		return err
-	}
 	defer func() { listener.Close(); r.close() }()
 	r.wg.Add(1)
 	go func() {
