@@ -272,6 +272,23 @@ func TestPTYReaderForwardsOSC52ClipboardToAttachedClient(t *testing.T) {
 	})
 }
 
+// requireNoClipboardOutput checks, once every send has ended, that none carried
+// an OSC 52 sequence. Other output, such as a repaint, is allowed.
+func requireNoClipboardOutput(t *testing.T, sends <-chan wire.Envelope) {
+	t.Helper()
+	synctest.Wait()
+	for {
+		select {
+		case f := <-sends:
+			if out, ok := decodeServerMessage(t, f).(protocol.Output); ok {
+				require.NotContains(t, string(out.Data), "\x1b]52;")
+			}
+		default:
+			return
+		}
+	}
+}
+
 func TestPTYReaderDropsOversizedClipboardPayload(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newTestDaemon(t, nil, newStubClock(t))
@@ -289,15 +306,12 @@ func TestPTYReaderDropsOversizedClipboardPayload(t *testing.T) {
 		publishTiledPaneOwners(sess, win)
 		ac.setSession(sess)
 		d.sessions[sess.id] = sess
+		publishActiveClipboardCapability(d, sess, ac, tr)
 
 		d.sessWg.Add(1)
 		d.ptyReader(sess, win, win.focusedPane())
 
-		select {
-		case f := <-sends:
-			require.NotEqual(t, "Output", envelopeMessageName(t, f.Payload))
-		default:
-		}
+		requireNoClipboardOutput(t, sends)
 	})
 }
 
@@ -316,15 +330,12 @@ func TestPTYReaderDropsInvalidBase64Clipboard(t *testing.T) {
 		publishTiledPaneOwners(sess, win)
 		ac.setSession(sess)
 		d.sessions[sess.id] = sess
+		publishActiveClipboardCapability(d, sess, ac, tr)
 
 		d.sessWg.Add(1)
 		d.ptyReader(sess, win, win.focusedPane())
 
-		select {
-		case f := <-sends:
-			require.NotEqual(t, "Output", envelopeMessageName(t, f.Payload))
-		default:
-		}
+		requireNoClipboardOutput(t, sends)
 	})
 }
 
