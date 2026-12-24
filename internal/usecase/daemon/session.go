@@ -355,7 +355,7 @@ func (d *Daemon) createSessionLockedWithModeAndInactiveFence(name string, epheme
 			closeTabs(tabs)
 			return nil, domain.UserErr(domain.NoticeSessionSpawn, "couldn't create session", err)
 		}
-		launch, childEnv := d.withShellHook(d.shellLaunch(env), childEnvFrom(paneEnv, name, tabStableID, paneStableID), live)
+		launch, childEnv := d.paneLaunch(paneEnv, live, name, tabStableID, paneStableID)
 		lifetime := d.newPaneProcessLifetime(d.serveCtx)
 		pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnv, cwd, initialPaneGeometry)
 		if err != nil {
@@ -738,7 +738,7 @@ func (d *Daemon) createTabForAttachment(sess *session, ac *attachedClient, _ dom
 	if err != nil {
 		return err
 	}
-	launch, childEnv := d.withShellHook(d.shellLaunch(env), childEnvFrom(env, name, tabStableID, paneStableID), live)
+	launch, childEnv := d.paneLaunch(env, live, name, tabStableID, paneStableID)
 	lifetime := d.newPaneProcessLifetime(sess.ctx)
 	pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnv, cwd, claimGeometry)
 	if err != nil {

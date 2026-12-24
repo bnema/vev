@@ -389,12 +389,14 @@ func (d *Daemon) newFloatingLaunchSpec(sess *session, tb *tab, cfg domain.Floati
 	if tabCtx == nil {
 		tabCtx = context.Background()
 	}
-	launch := d.shellLaunch(env)
-	childEnv := childEnvFrom(env, name, tabStableID, paneStableID)
+	var launch shellLaunchSpec
+	var childEnv []string
 	if cfg.Command != "" {
+		launch = d.shellLaunch(env)
 		launch.args = []string{"-lc", cfg.Command}
+		childEnv = childEnvFrom(env, name, tabStableID, paneStableID)
 	} else {
-		launch, childEnv = d.withShellHook(launch, childEnv, live)
+		launch, childEnv = d.paneLaunch(env, live, name, tabStableID, paneStableID)
 	}
 	return floatingLaunchSpec{
 		sessionName:     name,

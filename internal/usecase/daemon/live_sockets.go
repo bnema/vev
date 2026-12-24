@@ -81,15 +81,18 @@ func shellEnvironment(env []string) string {
 	return out.String()
 }
 
-// withShellHook adds the prompt hook to an interactive fish launch, handing it
-// the values env launches the shell with. Other launches are returned as is.
-func (d *Daemon) withShellHook(launch shellLaunchSpec, env []string, live liveState) (shellLaunchSpec, []string) {
+// paneLaunch resolves the interactive shell of one pane and its child
+// environment. env already carries live's addresses. A fish shell also gets the
+// prompt hook and the values it is launched with.
+func (d *Daemon) paneLaunch(env []string, live liveState, name, tabStableID, paneStableID string) (shellLaunchSpec, []string) {
+	launch := d.shellLaunch(env)
+	childEnv := childEnvFrom(env, name, tabStableID, paneStableID)
 	if live.fishHook == "" || d.shellOverride || filepath.Base(launch.command) != "fish" {
-		return launch, env
+		return launch, childEnv
 	}
 	launch.args = append(slices.Clone(launch.args), "-C", live.fishHook)
-	baseline := shellEnvironment(env)
-	return launch, setEnvironment(env, ports.ShellEnvironmentVariable, &baseline)
+	baseline := shellEnvironment(childEnv)
+	return launch, setEnvironment(childEnv, ports.ShellEnvironmentVariable, &baseline)
 }
 
 // publishLive repoints one session's addresses and publishes its environment

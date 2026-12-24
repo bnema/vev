@@ -172,7 +172,7 @@ func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.S
 	restoreEnv := copyEnvironment(d.baseEnv)
 	live := d.publishLive(d.restoredSessionIncarnation(snap.Name), restoreEnv)
 	restoreEnv = live.apply(restoreEnv)
-	allowlist := d.restoreProcessAllowlistSnapshot()
+	restore := restoreLaunch{sessionName: snap.Name, env: restoreEnv, live: live, allowlist: d.restoreProcessAllowlistSnapshot()}
 	stoppedTabNames := d.restoredSessionTabNames(snap.Name)
 	opened := make([]*tab, 0, len(snap.Tabs))
 	for index, tabSnap := range snap.Tabs {
@@ -184,7 +184,7 @@ func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.S
 		if index < len(stoppedTabNames) {
 			tabName = stoppedTabNames[index]
 		}
-		tb, err := d.restoreSnapshotTab(ctx, sctx, snap.Name, tabName, tabSnap, restoreEnv, live, allowlist)
+		tb, err := d.restoreSnapshotTab(ctx, sctx, restore, tabName, tabSnap)
 		if err != nil {
 			closeRestoredTabs(opened)
 			return nil, liveState{}, err
@@ -214,7 +214,15 @@ func (d *Daemon) restoredSessionTabNames(name string) []string {
 	return append([]string(nil), d.inactive[name].tabNames...)
 }
 
-func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabName string, tabSnap snapcodec.Tab, restoreEnv []string, live liveState, allowlist map[string]struct{}) (*tab, error) {
+// restoreLaunch is what every pane restored for one session shares.
+type restoreLaunch struct {
+	sessionName string
+	env         []string
+	live        liveState
+	allowlist   map[string]struct{}
+}
+
+func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, restore restoreLaunch, tabName string, tabSnap snapcodec.Tab) (*tab, error) {
 	tbSize := domain.Size{Cols: int(tabSnap.Cols), Rows: int(tabSnap.Rows)}
 	if !tbSize.Valid() {
 		return nil, fmt.Errorf("snapshot: invalid tab size")
@@ -250,7 +258,7 @@ func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabN
 			tb.closeAllPanes()
 			return nil, fmt.Errorf("snapshot: missing pane placement")
 		}
-		p, err := d.restoreSnapshotPane(ctx, sessionName, tabStableID, paneSnap, contentRect, tbSize, restoreEnv, live, allowlist, tb.ctx)
+		p, err := d.restoreSnapshotPane(ctx, tb.ctx, restore, tabStableID, paneSnap, contentRect, tbSize)
 		if err != nil {
 			tb.closeAllPanes()
 			return nil, err
@@ -260,7 +268,7 @@ func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, sessionName, tabN
 	return tb, nil
 }
 
-func (d *Daemon) restoreSnapshotPane(ctx context.Context, sessionName, tabStableID string, paneSnap snapcodec.Pane, contentRect domain.Rect, tabSize domain.Size, restoreEnv []string, live liveState, allowlist map[string]struct{}, tabCtx context.Context) (*pane, error) {
+func (d *Daemon) restoreSnapshotPane(ctx, tabCtx context.Context, restore restoreLaunch, tabStableID string, paneSnap snapcodec.Pane, contentRect domain.Rect, tabSize domain.Size) (*pane, error) {
 	paneStableID := paneSnap.StableID
 	if paneStableID == "" {
 		var err error
@@ -269,7 +277,7 @@ func (d *Daemon) restoreSnapshotPane(ctx context.Context, sessionName, tabStable
 			return nil, fmt.Errorf("snapshot: generating pane identity: %w", err)
 		}
 	}
-	launch, childEnv := d.withShellHook(d.shellLaunch(restoreEnv), childEnvFrom(restoreEnv, sessionName, tabStableID, paneStableID), live)
+	launch, childEnv := d.paneLaunch(restore.env, restore.live, restore.sessionName, tabStableID, paneStableID)
 	lifetime := d.newPaneProcessLifetime(ctx, tabCtx)
 	ptyGeometry := domain.Geometry{Size: restorePTYSize(contentRect, tabSize)}
 	pty, err := d.ptys.Open(lifetime.ctx, launch.command, launch.args, childEnv, paneSnap.Cwd, ptyGeometry)
@@ -290,10 +298,10 @@ func (d *Daemon) restoreSnapshotPane(ctx context.Context, sessionName, tabStable
 		closePaneProcess(p)
 		return nil, err
 	}
-	if decision := planProcessRestore(paneSnap.Process, allowlist); decision.Restore {
+	if decision := planProcessRestore(paneSnap.Process, restore.allowlist); decision.Restore {
 		if _, err := pty.Write([]byte(decision.Command + "\n")); err != nil {
-			d.log.Warn("writing snapshot restore command failed", "err", err, "session", sessionName, "pane", paneSnap.ID)
-			d.NotifyGlobal(domain.NoticeWarn, domain.NoticeAutoResume, "couldn't restore the running program in session "+sessionName, err)
+			d.log.Warn("writing snapshot restore command failed", "err", err, "session", restore.sessionName, "pane", paneSnap.ID)
+			d.NotifyGlobal(domain.NoticeWarn, domain.NoticeAutoResume, "couldn't restore the running program in session "+restore.sessionName, err)
 		}
 	}
 	return p, nil
