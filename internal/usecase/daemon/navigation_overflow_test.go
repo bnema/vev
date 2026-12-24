@@ -246,15 +246,21 @@ func TestVerticalOverflowRejectsStaleSourceTab(t *testing.T) {
 }
 
 func TestOrdinarySessionSwitchDoesNotApplyOverflowGuard(t *testing.T) {
-	d, alpha, ac, _ := newManualSessionWithPTYs(t, nil)
-	installTestFloating(alpha.tabs[0], newPane("floating", nil, domain.Size{Cols: 20, Rows: 5}), true)
-	charlie := &session{sessionCore: sessionCore{id: "live-charlie", name: "charlie"}, ctx: t.Context(), cancel: func() {}, tabs: []*tab{newTab(nil, domain.Size{Cols: 41, Rows: 10})}}
-	d.mu.Lock()
-	d.sessions[charlie.id] = charlie
-	d.mu.Unlock()
+	synctest.Test(t, func(t *testing.T) {
+		d, alpha, ac, _ := newManualSessionWithPTYs(t, nil)
+		installTestFloating(alpha.tabs[0], newPane("floating", nil, domain.Size{Cols: 20, Rows: 5}), true)
+		// The switch paints the target. Without a lifecycle that output is invalid,
+		// and the send-error cleanup detaches the client behind the assertion.
+		charlie := &session{sessionCore: sessionCore{id: "live-charlie", name: "charlie", incarnation: newTestLifecycle(t)}, ctx: t.Context(), cancel: func() {}, tabs: []*tab{newTab(nil, domain.Size{Cols: 41, Rows: 10})}}
+		d.mu.Lock()
+		d.sessions[charlie.id] = charlie
+		d.mu.Unlock()
 
-	require.NoError(t, d.switchToTarget(alpha, ac, picker.Target{Session: charlie.id, TabIndex: -1}))
-	require.Same(t, charlie, ac.currentSession())
+		require.NoError(t, d.switchToTarget(alpha, ac, picker.Target{Session: charlie.id, TabIndex: -1}))
+		// Let the asynchronous target paint settle before checking ownership.
+		synctest.Wait()
+		require.Same(t, charlie, ac.currentSession())
+	})
 }
 
 func TestVerticalOverflowTreatsDisplacedSourceClientAsNoNeighbor(t *testing.T) {
