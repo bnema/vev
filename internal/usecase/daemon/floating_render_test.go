@@ -1094,8 +1094,9 @@ func TestResizeFloatingPaneFailureAndSerialization(t *testing.T) {
 			close(pty.release)
 			require.True(t, <-done1)
 			require.True(t, <-done2)
-			require.Equal(t, second.Inner, p.rect)
-			require.Equal(t, second, p.popupGeometry)
+			// Only the PTY phase is serialized. The helper publishes the rectangle
+			// without revalidating, so either call may publish last; see
+			// TestFloatingLayoutRejectsStaleResizeBeforePublishing for that part.
 			require.Equal(t, 1, pty.maxConcurrentCalls())
 			require.Equal(t, []domain.Size{{Cols: 4, Rows: 3}, {Cols: 8, Rows: 6}}, pty.sizes())
 			p.mu.Lock()
