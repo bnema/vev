@@ -3,6 +3,7 @@
 package app
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -99,6 +100,37 @@ read -l line <'`+loading+`'
 	run(tr3, show)
 	awaitText(t, p3, sz, "V[3|manual|new]")
 
-	run(tr3, `printf 'H[%s]\n' (count (history search --contains vev.fish))`)
-	awaitText(t, p3, sz, "H[0]")
+	// A universal variable shows through while the session has no value, and
+	// must not stop the session's from coming back. A global set by hand stays.
+	showAgent := func(tr ports.ClientConnection, step string) {
+		run(tr, fmt.Sprintf(`printf 'A%%s[%%s]\n' %s "$SSH_AUTH_SOCK"`, step))
+	}
+	run(tr3, "set -U SSH_AUTH_SOCK /universal")
+	showAgent(tr3, "1")
+	awaitText(t, p3, sz, "A1[/universal]")
+	agent := filepath.Join(root, "wayland-0")
+	tr4, p4 := attachAs(protocol.IntentAttach, "SSH_AUTH_SOCK="+agent)
+	awaitText(t, p4, sz, "A1[/universal]")
+	run(tr4, "true")
+	showAgent(tr4, "2")
+	awaitText(t, p4, sz, "/ssh-agent]")
+	tr5, p5 := attachAs(protocol.IntentAttach)
+	awaitText(t, p5, sz, "/ssh-agent]")
+	run(tr5, "true")
+	showAgent(tr5, "3")
+	awaitText(t, p5, sz, "A3[/universal]")
+	tr6, p6 := attachAs(protocol.IntentAttach, "SSH_AUTH_SOCK="+agent)
+	awaitText(t, p6, sz, "A3[/universal]")
+	run(tr6, "true")
+	run(tr6, `string match -q '*/ssh-agent' -- $SSH_AUTH_SOCK; and printf 'BACK%s\n' ED`)
+	awaitText(t, p6, sz, "BACKED")
+	run(tr6, "set -g SSH_AUTH_SOCK /by-hand")
+	tr7, p7 := attachAs(protocol.IntentAttach)
+	awaitText(t, p7, sz, "BACKED")
+	run(tr7, "true")
+	showAgent(tr7, "4")
+	awaitText(t, p7, sz, "A4[/by-hand]")
+
+	run(tr7, `printf 'H[%s]\n' (count (history search --contains vev.fish))`)
+	awaitText(t, p7, sz, "H[0]")
 }

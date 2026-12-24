@@ -29,7 +29,8 @@ function __vev_hook --on-event fish_prompt
             set -q $key
             and test (count $$key) = 1 -a "x$$key" = "x$old"
             or continue
-        else if set -q $key
+        else if set -qg $key
+            # A universal variable does not count: it only shows through.
             continue
         end
         if set -q new[1]
