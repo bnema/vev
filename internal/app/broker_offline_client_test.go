@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/clock"
@@ -40,10 +41,12 @@ import (
 )
 
 type offlineClientFixture struct {
-	root          string
-	socket        string
-	streams       <-chan struct{}
-	physical      <-chan struct{}
+	root    string
+	socket  string
+	streams <-chan struct{}
+	// attachments reports, per accepted attachment stream, its ID on the
+	// carriage that brought it. IDs are never reused within one carriage.
+	attachments   <-chan daemonmux.PhysicalStreamID
 	physicalCount func() int
 	policy        ports.BrokerPolicy
 	losePhysical  func()
@@ -92,7 +95,6 @@ func startPersistentOfflineClientFixture(t *testing.T, shell string, shellArgs [
 	require.NoError(t, safedir.EnsurePrivate(ipc.SocketDir()))
 	rawListener, err := ipc.ListenMux(route)
 	require.NoError(t, err)
-	physicalSeen := make(chan struct{}, 8)
 	var physicalMu sync.Mutex
 	var physicalConnections []io.Closer
 	aggregate := daemonmux.NewAggregateListener()
@@ -110,15 +112,12 @@ func startPersistentOfflineClientFixture(t *testing.T, shell string, shellArgs [
 			physicalMu.Lock()
 			physicalConnections = append(physicalConnections, raw)
 			physicalMu.Unlock()
-			select {
-			case physicalSeen <- struct{}{}:
-			default:
-			}
 			go func() { _ = mux.Adopt(ctx, raw) }()
 		}
 	}()
 	streamSeen := make(chan struct{}, 16)
-	counting := newCountingServerListener(t, aggregate, streamSeen)
+	attachmentSeen := make(chan daemonmux.PhysicalStreamID, 16)
+	counting := newCountingServerListener(t, aggregate, streamSeen, attachmentSeen)
 	daemonOpts := []daemon.Option{daemon.WithShell(shell, shellArgs)}
 	var fixtureCatalogue *persist.Persister
 	if persistEnabled {
@@ -190,7 +189,7 @@ func startPersistentOfflineClientFixture(t *testing.T, shell string, shellArgs [
 		return len(physicalConnections)
 	}
 	return offlineClientFixture{
-		root: root, socket: socket, streams: streamSeen, physical: physicalSeen,
+		root: root, socket: socket, streams: streamSeen, attachments: attachmentSeen,
 		physicalCount: physicalCount, policy: policy, losePhysical: losePhysical,
 		cancel: cancel, prodRuntime: prodRuntime, prodState: prodState,
 		catalogue: fixtureCatalogue,
@@ -198,8 +197,9 @@ func startPersistentOfflineClientFixture(t *testing.T, shell string, shellArgs [
 }
 
 // newCountingServerListener wraps a real server listener in a generated mock
-// that forwards to it and signals seen on every accepted connection.
-func newCountingServerListener(t *testing.T, inner ports.ServerListener, seen chan<- struct{}) *portsmocks.MockServerListener {
+// that forwards to it, signals seen on every accepted connection, and reports
+// the carriage stream ID of every attachment. Neither channel ever blocks it.
+func newCountingServerListener(t *testing.T, inner ports.ServerListener, seen chan<- struct{}, attachments chan<- daemonmux.PhysicalStreamID) *portsmocks.MockServerListener {
 	t.Helper()
 	listener := portsmocks.NewMockServerListener(t)
 	listener.EXPECT().Accept().RunAndReturn(func() (ports.ServerConnection, error) {
@@ -208,6 +208,14 @@ func newCountingServerListener(t *testing.T, inner ports.ServerListener, seen ch
 			select {
 			case seen <- struct{}{}:
 			default:
+			}
+			if stream, ok := connection.(*daemonmux.ListenerConnection); ok {
+				if admission, _ := stream.SessionAdmission(); admission.Purpose == ports.BrokerStreamAttachment {
+					select {
+					case attachments <- stream.Ref().Physical:
+					default:
+					}
+				}
 			}
 		}
 		return connection, err
@@ -371,22 +379,15 @@ func TestOfflineBrokerSharedTransportKeepsAttachmentsIndependent(t *testing.T) {
 		require.NoError(t, connection.SendClient(hello))
 		welcomes[i] = receiveOfflineWelcome(t, connection)
 	}
+	// The attachments share one pooled carriage, so their stream IDs differ. A
+	// carriage dialed for one of them would number its streams from the start.
+	// Every Welcome arrived, so all three streams were already reported.
+	ids := make(map[daemonmux.PhysicalStreamID]bool)
 	for range connections {
-		awaitLogicalStream(t, fixture.streams)
+		id := <-fixture.attachments
+		require.False(t, ids[id], "logical attachments opened another daemonmux carriage: stream %d repeats", id)
+		ids[id] = true
 	}
-	// The fixture also performs one observation dial. The three attachment
-	// streams must add only one pooled carriage, never one carriage per client.
-	for range 2 {
-		select {
-		case <-fixture.physical:
-		case <-time.After(brokerTestWait):
-			t.Fatal("expected observation and pooled attachment transports")
-		}
-	}
-	baselinePhysical := fixture.physicalCount()
-	t.Cleanup(func() {
-		require.Equal(t, baselinePhysical, fixture.physicalCount(), "logical attachments opened another daemonmux carriage")
-	})
 
 	for i, welcome := range welcomes {
 		require.Equal(t, "shared", welcome.SessionName)
@@ -406,16 +407,30 @@ func TestOfflineBrokerSharedTransportKeepsAttachmentsIndependent(t *testing.T) {
 		require.Equal(t, sizes[i], receiveOfflineOutputSize(t, connection, sizes[i]))
 	}
 	require.NoError(t, connections[0].SendClient(protocol.CommandRequest{Version: protocol.Version, RequestID: 6, Attached: true, Slug: "next-tab"}))
-	require.True(t, receiveOfflineCommandResult(t, connections[0], 6).Outcome == protocol.CommandSucceeded)
-	require.Equal(t, sizes[0], receiveOfflineOutputSize(t, connections[0], sizes[0]))
+	// The command's output and its result arrive in either order.
+	var result6 *protocol.CommandResult
+	var output6 bool
+	receiveOfflineMessage(t, connections[0], "CommandResult and Output", func(message protocol.ServerMessage) bool {
+		switch typed := message.(type) {
+		case protocol.CommandResult:
+			if typed.RequestID == 6 {
+				result6 = &typed
+			}
+		case protocol.Output:
+			output6 = output6 || typed.Size == sizes[0]
+		}
+		failed := result6 != nil && result6.Outcome != protocol.CommandSucceeded
+		return failed || result6 != nil && output6
+	})
+	require.True(t, result6.Outcome == protocol.CommandSucceeded, result6.Text)
 	for _, connection := range connections {
 		require.NoError(t, connection.SendClient(protocol.CommandRequest{Version: protocol.Version, RequestID: 7, Attached: true, Slug: "next-tab"}))
 		result := receiveOfflineCommandResult(t, connection, 7)
 		require.True(t, result.Outcome == protocol.CommandSucceeded, result.Text)
 	}
 
-	require.NoError(t, connections[0].SendClient(protocol.Detach{}))
-	require.NoError(t, receiveOfflineEOF(t, connections[0]), "detach must end its logical stream with orderly EOF")
+	sendOfflineDetach(t, connections[0])
+	require.NoError(t, receiveOfflineDetachedEOF(t, connections[0]), "detach must end its logical stream with Detached, then orderly EOF")
 	for i := 1; i < len(connections); i++ {
 		requestID := uint64(20 + i)
 		require.NoError(t, connections[i].SendClient(protocol.CommandRequest{Version: protocol.Version, RequestID: requestID, Attached: true, Slug: "next-tab"}))
@@ -499,18 +514,38 @@ func receiveOfflineCommandResult(t *testing.T, connection ports.BrokerLogicalCon
 	return message.(protocol.CommandResult)
 }
 
-// receiveOfflineEOF uses real I/O; its waits are wall-clock bounded.
+// sendOfflineDetach asks the daemon to end connection. The daemon answers and
+// closes the stream at once, so the send may report that close even though the
+// request went through: io.EOF on a daemonmux stream, frame.ErrClosed through
+// the broker. The caller checks that the daemon handled the detach.
+func sendOfflineDetach(t *testing.T, connection ports.BrokerLogicalConnection) {
+	t.Helper()
+	if err := connection.SendClient(protocol.Detach{}); err != nil && !errors.Is(err, io.EOF) {
+		require.ErrorIs(t, err, frame.ErrClosed)
+	}
+}
+
+// receiveOfflineDetachedEOF returns nil once the daemon confirmed a detach and
+// then ended the stream in order. It uses real I/O; its waits are wall-clock
+// bounded.
 //
 //testpolicy:realtime real unix-socket broker/daemon stack and subprocesses
-func receiveOfflineEOF(t *testing.T, connection ports.BrokerLogicalConnection) error {
+func receiveOfflineDetachedEOF(t *testing.T, connection ports.BrokerLogicalConnection) error {
 	t.Helper()
 	result := make(chan error, 1)
 	go func() {
+		confirmed := false
 		for {
-			_, err := connection.ReceiveServer()
+			message, err := connection.ReceiveServer()
 			if err != nil {
+				if errors.Is(err, io.EOF) && !confirmed {
+					err = errors.New("stream ended without Detached")
+				}
 				result <- err
 				return
+			}
+			if detached, ok := message.(protocol.Detached); ok && detached.Reason == protocol.ReasonDetach {
+				confirmed = true
 			}
 		}
 	}()

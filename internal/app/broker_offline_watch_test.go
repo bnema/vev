@@ -90,7 +90,7 @@ func TestBrokerServePushesDaemonBellToSubscriber(t *testing.T) {
 
 	// The bell proved the watch is live, so this one is a push on its stream.
 	start = time.Now()
-	require.NoError(t, attachment.SendClient(protocol.Detach{}))
+	sendOfflineDetach(t, attachment)
 	await("the detach", func(s catalogue.RemoteCatalogSession) bool { return !s.Attached })
 	t.Logf("daemon detach reached the subscriber after %s", time.Since(start))
 
