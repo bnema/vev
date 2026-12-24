@@ -102,7 +102,7 @@ func TestPaneOpenErrorsReleaseReturnedPTYWithoutPublication(t *testing.T) {
 			run: func(t *testing.T, d *Daemon) ([]*tab, func(), error) {
 				restoreCtx, cancelRestore := context.WithCancel(t.Context())
 				sessCtx, cancelSession := context.WithCancel(t.Context())
-				tabs, err := d.restoreSnapshotTabs(restoreCtx, sessCtx, restoreAcceptanceSession(t, "work"))
+				tabs, _, err := d.restoreSnapshotTabs(restoreCtx, sessCtx, restoreAcceptanceSession(t, "work"))
 				return tabs, func() {
 					cancelRestore()
 					cancelSession()

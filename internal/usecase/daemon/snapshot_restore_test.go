@@ -316,7 +316,7 @@ func TestSnapshotRuntimeRestorePreservesConsumedAndExpelledPaneLayout(t *testing
 	fixture := captureConsumedAndExpelledPaneLayout(t)
 	restorePTY, _ := newPaneRearrangePTY(t)
 	restoreDaemon := newTestDaemon(t, newFactory(t, restorePTY), newStubClock(t))
-	restoredTabs, err := restoreDaemon.restoreSnapshotTabs(context.Background(), restoreDaemon.serveCtx, fixture.snapshot)
+	restoredTabs, _, err := restoreDaemon.restoreSnapshotTabs(context.Background(), restoreDaemon.serveCtx, fixture.snapshot)
 	require.NoError(t, err)
 	defer closeRestoredTabs(restoredTabs)
 	require.Len(t, restoredTabs, 1)
@@ -378,7 +378,7 @@ func TestSnapshotRestoreUsesDaemonTerminalCapabilities(t *testing.T) {
 
 			d := newTestDaemon(t, factory, newStubClock(t))
 			d.baseEnv = tt.baseEnv
-			tabs, err := d.restoreSnapshotTabs(context.Background(), d.serveCtx, snapshot)
+			tabs, _, err := d.restoreSnapshotTabs(context.Background(), d.serveCtx, snapshot)
 			require.NoError(t, err)
 			defer closeRestoredTabs(tabs)
 

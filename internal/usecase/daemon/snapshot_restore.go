@@ -125,7 +125,7 @@ func (d *Daemon) restoreSession(ctx context.Context, snap snapcodec.Session, rep
 		parent = context.Background()
 	}
 	sctx, cancel := context.WithCancel(parent)
-	opened, err := d.restoreSnapshotTabs(ctx, sctx, snap)
+	opened, live, err := d.restoreSnapshotTabs(ctx, sctx, snap)
 	if err != nil {
 		cancel()
 		return err
@@ -142,7 +142,7 @@ func (d *Daemon) restoreSession(ctx context.Context, snap snapcodec.Session, rep
 		}
 	}()
 
-	sess := d.newRestoredSession(snap, sctx, cancel, opened)
+	sess := d.newRestoredSession(snap, sctx, cancel, opened, live)
 	// The loaded manifest is the repository head for this name. Future dirty
 	// checkpoints must continue from it rather than reuse generation one.
 	sess.snapshotPublishedGeneration = repositoryGeneration
@@ -164,7 +164,9 @@ func (d *Daemon) restoredSessionAlreadyExists(name string) bool {
 	return d.closing || d.findByNameLocked(name) != nil
 }
 
-func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.Session) ([]*tab, error) {
+// restoreSnapshotTabs opens the panes of snap and returns the live state
+// published for them, which the restored session keeps.
+func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.Session) ([]*tab, liveState, error) {
 	// Restore runs before client Hello. Pane terminal identity is stable and does
 	// not depend on the daemon's startup environment.
 	restoreEnv := copyEnvironment(d.baseEnv)
@@ -176,7 +178,7 @@ func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.S
 	for index, tabSnap := range snap.Tabs {
 		if err := ctx.Err(); err != nil {
 			closeRestoredTabs(opened)
-			return nil, err
+			return nil, liveState{}, err
 		}
 		tabName := ""
 		if index < len(stoppedTabNames) {
@@ -185,11 +187,11 @@ func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.S
 		tb, err := d.restoreSnapshotTab(ctx, sctx, snap.Name, tabName, tabSnap, restoreEnv, live, allowlist)
 		if err != nil {
 			closeRestoredTabs(opened)
-			return nil, err
+			return nil, liveState{}, err
 		}
 		opened = append(opened, tb)
 	}
-	return opened, nil
+	return opened, live, nil
 }
 
 // closeRestoredTabs releases every PTY and pane context still owned by a
@@ -297,7 +299,7 @@ func (d *Daemon) restoreSnapshotPane(ctx context.Context, sessionName, tabStable
 	return p, nil
 }
 
-func (d *Daemon) newRestoredSession(snap snapcodec.Session, sctx context.Context, cancel context.CancelFunc, tabs []*tab) *session {
+func (d *Daemon) newRestoredSession(snap snapcodec.Session, sctx context.Context, cancel context.CancelFunc, tabs []*tab, live liveState) *session {
 	// Restored sessions keep ordered tabs; attachment repair deterministically
 	// selects the first tab instead of restoring an interactive client view.
 	sess := &session{sessionCore: sessionCore{name: snap.Name, createdAt: int64(snap.CreatedAt)}, ctx: sctx, cancel: cancel, tabs: tabs, env: copyEnvironment(d.baseEnv), envProvisional: true, snapshotWake: d.snapshots.wake, snapshotChunkCache: newSnapshotChunkCache(snapshotChunkCacheLimit)}
@@ -308,7 +310,7 @@ func (d *Daemon) newRestoredSession(snap snapcodec.Session, sctx context.Context
 		publishTiledPaneOwners(sess, tb)
 	}
 	sess.snapEligible.Store(true)
-	sess.live = d.publishLive(d.restoredSessionIncarnation(snap.Name), sess.env)
+	sess.live = live
 	if len(snap.Tabs) > 0 && len(snap.Tabs[0].Panes) > 0 {
 		sess.cwd = snap.Tabs[0].Panes[0].Cwd
 	}
