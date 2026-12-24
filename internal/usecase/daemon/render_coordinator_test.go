@@ -1110,9 +1110,12 @@ func TestRenderCoordinatorLifecycleDropsStaleWakes(t *testing.T) {
 	cases := []struct {
 		name     string
 		teardown func(rc *renderCoordinator, owner *attachedClient)
+		// wakesAfter reports whether later work still publishes a wake, with no
+		// attachment to gate it. Such a wake paints nothing by itself.
+		wakesAfter bool
 	}{
-		{"detach", func(rc *renderCoordinator, owner *attachedClient) { rc.noteDetach(owner) }},
-		{"session teardown", func(rc *renderCoordinator, _ *attachedClient) { rc.beginSessionTeardown().finish() }},
+		{"detach", func(rc *renderCoordinator, owner *attachedClient) { rc.noteDetach(owner) }, true},
+		{"session teardown", func(rc *renderCoordinator, _ *attachedClient) { rc.beginSessionTeardown().finish() }, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1128,11 +1131,18 @@ func TestRenderCoordinatorLifecycleDropsStaleWakes(t *testing.T) {
 				for _, timer := range stale {
 					timer.ch <- time.Time{}
 				}
+				synctest.Wait()
 				requireNoWake(t, h.wakes)
 
 				h.rc.invalidate(renderInvalidation{class: invalidateUrgent})
 				for _, timer := range h.armedTimers(t) {
 					timer.ch <- time.Time{}
+				}
+				synctest.Wait()
+				if tc.wakesAfter {
+					w := requireReceived(t, h.wakes, "a headless session must still publish its wake")
+					require.Empty(t, w.attachmentLeases, "the wake must not target the detached attachment")
+					require.Equal(t, 1, w.coalesced, "work from before the detach must be dropped")
 				}
 				requireNoWake(t, h.wakes)
 			})
@@ -1154,6 +1164,7 @@ func TestRenderCoordinatorLifecycleDropsStaleWakes(t *testing.T) {
 			for _, timer := range stale {
 				timer.ch <- time.Time{}
 			}
+			synctest.Wait()
 			requireNoWake(t, h.wakes)
 
 			h.rc.invalidate(renderInvalidation{class: invalidateUrgent, reset: true})
