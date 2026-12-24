@@ -78,8 +78,11 @@ var externalDependencyOwners = map[string][]packageLayer{
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
 	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase, layerSnapshot},
 	"bnema.dev/libnefer/mux/pty":      {layerAdapter},
+	"bnema.dev/libnefer/mux/quic":     {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/rawterm":  {layerAdapter, layerApp, layerCommand},
 	"bnema.dev/libnefer/mux/safedir":  {layerAdapter, layerApp, layerCommand, layerLogging, layerPkg},
+	"bnema.dev/libnefer/mux/ssh":      {layerAdapter, layerApp},
+	"bnema.dev/libnefer/mux/sshquic":  {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/unixsock": {layerAdapter},
 }
 
