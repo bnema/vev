@@ -108,9 +108,8 @@ With the kitty keyboard protocol the client asks its terminal for every key even
 `vev _broker-ready --require local-authority|local-catalogue` is an internal,
 dial-only machine probe. It connects directly to the selected broker IPC
 socket, registers, subscribes, and validates complete snapshots. It never
-ensures or spawns, opens a logical stream, reconciles, or mutates. An optional
-`--offline-root ABS` selects the offline layout. Output is exactly one bounded
-`vev.broker-ready/v1` JSON line with decimal-string epoch/revision IDs. Exit
+ensures or spawns, opens a logical stream, reconciles, or mutates. Output is
+exactly one bounded `vev.broker-ready/v1` JSON line with decimal-string epoch/revision IDs. Exit
 codes are 0 ready, 1 internal/write, 2 arguments, 3 timeout, 4 terminal
 security/protocol/configuration failure, and 5 cancellation.
 

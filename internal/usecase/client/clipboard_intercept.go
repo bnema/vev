@@ -15,8 +15,7 @@ import (
 const ctrlV = 0x16
 
 // maxClipboardImagePush caps the image the client will send in one
-// ImagePush, mirroring the daemon's independent cap. The 1 MiB cap fits
-// both SSH stdio and the datagram transport's fragmented payload ceiling.
+// ImagePush, mirroring the daemon's independent cap.
 const maxClipboardImagePush = 1 << 20 // 1 MiB
 
 // clipboardIntercept sits between the terminal's theme scanner and the paste

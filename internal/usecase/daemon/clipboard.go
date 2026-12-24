@@ -15,8 +15,7 @@ import (
 
 // maxImagePushSize independently caps an accepted ImagePush payload,
 // defending against an old or foreign client even though the client is
-// expected to enforce the same cap before sending. Kept at 1 MiB so one
-// ImagePush fits the datagram transport's fragmented payload ceiling.
+// expected to enforce the same cap before sending.
 const maxImagePushSize = 1 << 20 // 1 MiB
 
 // Bracketed-paste markers used to wrap the injected clip path when the

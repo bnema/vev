@@ -51,7 +51,7 @@ import (
 
 // Marker is the exact config.json marker that identifies a broker offline
 // sandbox configuration. A file without it is never treated as broker config,
-// so an accidental --offline-root pointing at unrelated JSON fails closed.
+// so unrelated JSON fails closed.
 const Marker = "vev.broker.offline/v1"
 
 // ConfigFileName is the fixed config file name inside one offline root.

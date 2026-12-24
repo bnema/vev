@@ -168,7 +168,7 @@ base. `ValidateOutput` enforces the epoch/base/new chain
 - At most `MaxOutputWindow` (8) states may be in flight per attachment
   (`daemon.go:maxUnackedOutputStates`); the daemon negotiates the window
   down from the transport capabilities (`Hello.MaxOutputInFlight` claim
-  capped by the transport ceiling; datagram carriage reports 1). A client
+  capped by the transport ceiling). A client
   claims its carriage's preferred window, or `MaxOutputWindow` when the
   carriage states none, so output pipelines instead of waiting a round trip
   per frame.
@@ -337,14 +337,11 @@ budgets and reproducible evidence commands live in [performance.md](performance.
   `bnema.dev/libnefer/mux/quic`: TLS 1.3, one ALPN-gated bidirectional stream
   per connection, extra streams rejected, no datagrams, and no 0-RTT. vev never
   imports quic-go itself.
-- Protobuf: `google.golang.org/protobuf v1.36.12` runtime +
-  `protoc-gen-go v1.36.12` pinned as a Go tool
-  (`tool google.golang.org/protobuf/cmd/protoc-gen-go` in `go.mod`);
-  generation via `github.com/bufbuild/buf/cmd/buf v1.73.0` pinned as a Go
-  tool (`tool github.com/bufbuild/buf/cmd/buf`). Sources live in
-  `internal/protocol/wire/schema/`, generated Go lands directly in
-  `internal/protocol/wire` (never edited); reproducibility command:
-  `go tool buf generate` (config `buf.gen.yaml`), verified by
+- Protobuf: `google.golang.org/protobuf` runtime, with `protoc-gen-go` and
+  `github.com/bufbuild/buf/cmd/buf` as Go tools; `go.mod` pins the versions of
+  all three. Sources live in `internal/protocol/wire/schema/`, generated Go
+  lands directly in `internal/protocol/wire` (never edited); reproducibility
+  command: `go tool buf generate` (config `buf.gen.yaml`), verified by
   `Makefile:protocol-check`. No gRPC.
 - Supporting dependencies are pinned in `go.mod` and `go.sum`; QUIC requires
   the corresponding `x/crypto`, `x/net`, and `x/sys` modules.

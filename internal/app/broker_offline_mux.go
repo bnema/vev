@@ -43,24 +43,23 @@ import (
 //
 // The remote side is three hidden helpers, excluded from public help:
 //
-//   - `_broker-mux-stdio --offline-root ABS` bridges its own stdio to the
-//     single provisioned private Unix daemonmux carriage.
-//   - `_broker-mux-quic-bootstrap --offline-root ABS` starts one detached
+//   - `_broker-mux-stdio --production` bridges its own stdio to this user's
+//     private Unix daemonmux carriage.
+//   - `_broker-mux-quic-bootstrap --production` starts one detached
 //     `_broker-mux-quic-proxy`, forwards its single readiness line, and exits.
-//   - `_broker-mux-quic-proxy --offline-root ABS` mints one ephemeral QUIC
-//     server, admits exactly one authenticated carriage, and bridges it to the
-//     same private Unix daemonmux carriage.
+//   - `_broker-mux-quic-proxy --production` mints one ephemeral QUIC server,
+//     admits exactly one authenticated carriage, and bridges it to the same
+//     private Unix daemonmux carriage.
 //
-// Each helper also accepts --production instead of --offline-root. That scope
-// derives the private carriage from this user's production runtime. Helpers
-// never start a broker or observer. Only an explicit if-needed authorization
-// permits the shared daemon starter; existing-only observation never spawns.
+// Helpers never start a broker or observer. Only an explicit if-needed
+// authorization permits the shared daemon starter; existing-only observation
+// never spawns.
 // The daemon on the other side owns its identity and incarnation.
 // The one-time QUIC token and nonce are minted per physical connection, travel
 // only inside the SSH channel and the encrypted stream, and never reach an
-// address, a log, or an error. SSH host-key verification, noninteractive
-// authentication, and the absence of a remote PTY are preserved: the helpers
-// only add explicit trust inputs that narrow verification, never disable it.
+// address, a log, or an error. SSH host-key verification and authentication stay
+// with the user's OpenSSH configuration, and no remote PTY is requested: the
+// broker only adds explicit trust inputs that narrow verification.
 
 // brokerMuxQUICProxyCommand is the hidden detached remote QUIC mux proxy. The
 // stdio and bootstrap helpers are named by ports.BrokerMuxStdioCommand and

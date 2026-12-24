@@ -145,7 +145,7 @@ go test ./internal/adapters/quicnettest -race \
   -count=10
 ```
 
-They exercise the production QUIC and sessionwire adapters. Latency under the
+They exercise the production QUIC carriage and `sessionwire`. Latency under the
 train profile reflects configured impairment and QUIC recovery, so it is not
 compared to the local IPC budget.
 

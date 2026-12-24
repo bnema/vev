@@ -52,8 +52,7 @@ const detachNotifyTimeout = time.Second
 // not yet acked by the client) before paint defers rather than composing
 // another diff. It bounds the daemon's paint rate to the client's ack rate, so
 // heavy output degrades to lower fps on a slow link instead of overflowing the
-// transport. It must stay well under the datagram carriage's 32-frame client
-// window so its reliable queue never fills from painting alone.
+// transport.
 const maxUnackedOutputStates = protocol.MaxOutputWindow
 
 // normalizeOutputWindow bounds the untrusted Hello value. Zero deliberately
