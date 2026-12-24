@@ -258,17 +258,6 @@ func (s *Server) Serve(ctx context.Context, stream io.ReadWriteCloser, ready Rea
 		}
 
 		execute := func() {
-			holdAction := false
-			defer func() {
-				stateMu.Lock()
-				if parsed.Op == opWait {
-					waitActive = false
-				}
-				stateMu.Unlock()
-				if isAction && ready.Control && !holdAction {
-					s.finishAction()
-				}
-			}()
 			if isAction && !ready.Control {
 				respond(parsed.ID, true, func() envelope {
 					return errorEnvelope(parsed.ID, &ports.UIError{Code: ports.UIErrPermissionDenied})
@@ -290,6 +279,10 @@ func (s *Server) Serve(ctx context.Context, stream io.ReadWriteCloser, ready Rea
 				})
 			case opKeys, opText:
 				result, err := s.service.Action(serving, parsed.Action)
+				// The action and wait slots are freed before their response is
+				// queued: a client that has read it may send the next request
+				// at once, and must not be refused as busy.
+				holdAction := false
 				if err != nil {
 					var uiErr *ports.UIError
 					if errors.As(err, &uiErr) && uiErr.Accepted && uiErr.ActionID != 0 {
@@ -301,6 +294,9 @@ func (s *Server) Serve(ctx context.Context, stream io.ReadWriteCloser, ready Rea
 						}
 					}
 				}
+				if !holdAction {
+					s.finishAction()
+				}
 				respond(parsed.ID, true, func() envelope {
 					if err != nil {
 						return errorEnvelope(parsed.ID, err)
@@ -309,6 +305,9 @@ func (s *Server) Serve(ctx context.Context, stream io.ReadWriteCloser, ready Rea
 				})
 			case opWait:
 				result, err := s.service.Wait(requests, parsed.Wait)
+				stateMu.Lock()
+				waitActive = false
+				stateMu.Unlock()
 				respond(parsed.ID, true, func() envelope {
 					if err != nil {
 						return errorEnvelope(parsed.ID, err)

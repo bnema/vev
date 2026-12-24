@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -178,4 +179,52 @@ func TestSerializedBudgetKeepsSpaceForBusyErrors(t *testing.T) {
 	require.False(t, server.reserve(maxResponseBytes))
 	require.True(t, server.reserve(errorResponseReserve))
 	require.LessOrEqual(t, server.serialized, maxSerializedBytes)
+}
+
+// TestServeResponseFreesItsSlot pins that a client which has read the response
+// of a wait or an action can send the next one at once without being refused as
+// busy. The window is a scheduling one, so each case runs many exchanges.
+func TestServeResponseFreesItsSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request string
+		expect  func(*portsmocks.MockUIService)
+	}{
+		{
+			name:    "wait",
+			request: `{"version":1,"id":%d,"op":"wait","attachment":"a","expect":{"status":"attached"}}`,
+			expect: func(service *portsmocks.MockUIService) {
+				service.EXPECT().Wait(mock.Anything, mock.Anything).Return(ports.UIWaitResult{Revision: 2}, nil)
+			},
+		},
+		{
+			name:    "action",
+			request: `{"version":1,"id":%d,"op":"text","attachment":"a","generation":1,"text":"x"}`,
+			expect: func(service *portsmocks.MockUIService) {
+				service.EXPECT().Action(mock.Anything, mock.Anything).Return(ports.UIActionResult{ActionID: 1, Accepted: true}, nil)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				service := portsmocks.NewMockUIService(t)
+				tc.expect(service)
+				host, peer := net.Pipe()
+				defer func() { _ = peer.Close() }()
+				done := make(chan error, 1)
+				go func() { done <- New(service, nil).Serve(context.Background(), host, testReady(true)) }()
+				decoder := json.NewDecoder(peer)
+				readEnvelope(t, decoder)
+				for id := 1; id <= 1000; id++ {
+					_, err := fmt.Fprintf(peer, tc.request+"\n", id)
+					require.NoError(t, err)
+					response := readEnvelope(t, decoder)
+					require.Equal(t, uint64(id), response.ID)
+					require.Nil(t, response.Error, "request %d", id)
+				}
+				require.NoError(t, peer.Close())
+				require.NoError(t, <-done)
+			})
+		})
+	}
 }
