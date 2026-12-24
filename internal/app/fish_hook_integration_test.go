@@ -135,19 +135,25 @@ read -l line <'`+loading+`'
 	run(tr7, "true")
 	showAgent(tr7, "4")
 	awaitText(t, p7, sz, "A4[/by-hand]")
+	// Nor does it give way when the session gets an agent again.
+	tr8, p8 := attachAs(protocol.IntentAttach, "SSH_AUTH_SOCK="+agent)
+	awaitText(t, p8, sz, "A4[/by-hand]")
+	run(tr8, "true")
+	showAgent(tr8, "5")
+	awaitText(t, p8, sz, "A5[/by-hand]")
 
 	// Without its file the hook changes nothing.
 	const kept = `printf 'G%s[%s|%s|%s]\n' STEP (string match -r '[^/]+$' -- "$WAYLAND_DISPLAY") "$XDG_CURRENT_DESKTOP" "$SSH_AUTH_SOCK"`
-	run(tr7, strings.Replace(kept, "STEP", "1", 1))
-	awaitText(t, p7, sz, "G1[wayland|manual|/by-hand]")
+	run(tr8, strings.Replace(kept, "STEP", "1", 1))
+	awaitText(t, p8, sz, "G1[wayland|manual|/by-hand]")
 	published, err := filepath.Glob(filepath.Join(dir, "live", "*", "env"))
 	require.NoError(t, err)
 	require.Len(t, published, 1)
 	require.NoError(t, os.Remove(published[0]))
-	run(tr7, "true")
-	run(tr7, strings.Replace(kept, "STEP", "2", 1))
-	awaitText(t, p7, sz, "G2[wayland|manual|/by-hand]")
+	run(tr8, "true")
+	run(tr8, strings.Replace(kept, "STEP", "2", 1))
+	awaitText(t, p8, sz, "G2[wayland|manual|/by-hand]")
 
-	run(tr7, `printf 'H[%s]\n' (count (history search --contains vev.fish))`)
-	awaitText(t, p7, sz, "H[0]")
+	run(tr8, `printf 'H[%s]\n' (count (history search --contains vev.fish))`)
+	awaitText(t, p8, sz, "H[0]")
 }
