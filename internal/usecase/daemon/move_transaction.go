@@ -98,6 +98,9 @@ func (d *Daemon) executeMove(topology moveTopology) (result error) {
 	if err := t.resolveSessions(); err != nil {
 		return err
 	}
+	// Before anything can refuse the move: it was asked of both sessions.
+	t.source.adopt()
+	t.destination.adopt()
 
 	if d.beforeMoveDispatch != nil {
 		d.beforeMoveDispatch()
@@ -133,8 +136,6 @@ func (d *Daemon) executeMove(topology moveTopology) (result error) {
 	if err := t.admit(); err != nil {
 		return err
 	}
-	t.source.adopt()
-	t.destination.adopt()
 	t.topology.afterAdmission(d)
 	if t.follows() && t.request.beforeFollow != nil {
 		if err := t.request.beforeFollow(); err != nil {

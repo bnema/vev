@@ -338,6 +338,17 @@ const (
 	daemonActionConsumeOrExpelPane
 )
 
+// addsNoWork reports an action that only moves around a session. Every other
+// action adopts its session, so that a new one does by default.
+func (k daemonActionKind) addsNoWork() bool {
+	switch k {
+	case daemonActionFocusPane, daemonActionNextTab, daemonActionPreviousTab:
+		return true
+	default:
+		return false
+	}
+}
+
 type daemonActionTarget struct {
 	session    *session
 	attachment *attachedClient
@@ -537,7 +548,7 @@ func (d *Daemon) dispatchAction(x daemonActionDispatch) (bool, error) {
 	}
 	// Before the mutation, so that a rollback publishing meanwhile cannot miss
 	// it. An unset target belongs to an attachment, which adopted it already.
-	if sess := request.target.session; sess != nil {
+	if sess := request.target.session; sess != nil && !request.kind.addsNoWork() {
 		sess.adopt()
 	}
 	var err error

@@ -36,6 +36,12 @@ func TestFailedCreatorKeepsAnAdoptedSession(t *testing.T) {
 		runAdoptionCommand("move-tab", "other", "work")(t, d)
 	}
 
+	refusedMove := func(t *testing.T, d *Daemon) {
+		_, err := createSessionForTest(d, "other", false, "/tmp", defaultAdoptionSize, terminalEnv{}, d.baseEnv)
+		require.NoError(t, err)
+		refusedCommand("move-pane", "work", "other", "no-such-tab")(t, d)
+	}
+
 	tests := []struct {
 		name string
 		// use runs while the creator's Welcome is blocked.
@@ -56,6 +62,12 @@ func TestFailedCreatorKeepsAnAdoptedSession(t *testing.T) {
 		{name: "a command opened a tab during the rollback", useDuringKill: runAdoptionCommand("new-tab", "work"), wantName: "work", wantKept: true},
 		{name: "a tab was moved into it", use: moveTabIn, wantName: "work", wantKept: true},
 		{name: "it was only listed", use: runAdoptionCommand("list-tabs", "work"), wantName: "work"},
+		{name: "a focus change was refused", use: refusedCommand("focus-pane-left", "work"), wantName: "work"},
+		{name: "a command went to the next tab", use: runAdoptionCommand("next-tab", "work"), wantName: "work"},
+		{name: "a command went to the previous tab", use: runAdoptionCommand("previous-tab", "work"), wantName: "work"},
+		{name: "a change was refused", use: refusedCommand("grow-pane-width", "work"), wantName: "work", wantKept: true},
+		{name: "a move out of it was refused", use: refusedMove, wantName: "work", wantKept: true},
+		{name: "a command from its own pane named its tab", use: ownPaneCommand("rename-tab", "work", "logs"), wantName: "work", wantKept: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -447,4 +459,34 @@ func TestCompletedHandshakeAdoptsTheSession(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, saved, "saved record")
 	})
+}
+
+func refusedCommand(slug, session string, args ...string) func(*testing.T, *Daemon) {
+	return func(t *testing.T, d *Daemon) {
+		result := adoptionCommandResult(t, d, slug, session, args...)
+		require.Equal(t, protocol.CommandFailed, result.Outcome, result.Text)
+	}
+}
+
+// ownPaneCommand runs a command as a program in the session's pane does.
+func ownPaneCommand(slug, session string, args ...string) func(*testing.T, *Daemon) {
+	return func(t *testing.T, d *Daemon) {
+		sess := liveSession(d, session)
+		require.NotNil(t, sess)
+		tb := sess.firstTab()
+		tb.mu.Lock()
+		tabID, paneID := tb.stableID, tb.focusedPane().stableID
+		tb.mu.Unlock()
+		tr, log := newTrackedConnection(t)
+		require.NoError(t, d.handleCommand(tr, protocol.CommandRequest{
+			Version: protocol.Version, RequestID: 1, Slug: slug, Args: args,
+			Self: true, TargetSession: session, TargetTab: tabID, TargetPane: paneID,
+		}))
+		require.Len(t, log.Sends(), 1)
+		message, err := sessionwire.DecodeServerEnvelope(log.Sends()[0].Payload)
+		require.NoError(t, err)
+		result, ok := message.(protocol.CommandResult)
+		require.True(t, ok, "got %T", message)
+		require.Equal(t, protocol.CommandSucceeded, result.Outcome, result.Text)
+	}
 }
