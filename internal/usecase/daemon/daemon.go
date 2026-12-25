@@ -1457,6 +1457,8 @@ func (d *Daemon) handleHelloWithContext(handshakeCtx context.Context, timedOut <
 		return
 	}
 	postWelcomeTicket.End()
+	// The session is in use from here on: no later failure may remove it.
+	sess.adopt()
 	stopHandshakeTransport()
 	finishHandshake()
 	d.runConnLoop(ac)

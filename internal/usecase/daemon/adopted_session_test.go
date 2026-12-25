@@ -422,3 +422,29 @@ func TestFailedCreatorReapsAnAbandonedEphemeralSession(t *testing.T) {
 		})
 	}
 }
+
+// TestCompletedHandshakeAdoptsTheSession fails a creation late, after one of the
+// session's handshakes has completed, as the first handshake of a client that
+// reconnected would.
+//
+// real I/O: the catalogue is a file.
+func TestCompletedHandshakeAdoptsTheSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, opened := newAdoptionDaemon(t, newStubClock(t))
+		var ac *attachedClient
+		d.afterAttachmentEffectAdmitted = func(capability attachmentCapability) { ac = capability.ac }
+		tr, log := newHandshakeBlockingConnection(t, false, mustClientEnvelope(protocol.Detach{}))
+		d.handleHello(tr, adoptionHello(protocol.IntentNew, "work"))
+		requireClosedHandshakeTransport(t, log)
+		sess := liveSession(d, "work")
+		require.NotNil(t, sess)
+		require.NotNil(t, ac)
+
+		d.failHandshakeAttachment(sess, ac, tr, true)
+
+		require.Same(t, sess, liveSession(d, "work"))
+		_, saved, err := opened.Catalogue.Record("work")
+		require.NoError(t, err)
+		require.True(t, saved, "saved record")
+	})
+}
