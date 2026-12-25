@@ -256,6 +256,12 @@ func (d *Daemon) reapTiledPaneLease(lease paneEffectLease) bool {
 	// helpers below without re-entering it.
 	sess.dispatchMu.Lock()
 	defer sess.dispatchMu.Unlock()
+	// A daemon stop ends the programs itself. Their exits must leave the tabs
+	// and panes in place for the final checkpoint. The reservation precedes
+	// those kills and is never withdrawn, so the attempt is complete.
+	if sess.shutdownTeardownReserved() {
+		return true
+	}
 	sess.mu.Lock()
 	ownedTab := slices.Contains(sess.tabs, tb)
 	if p.owner.Load() != owner {

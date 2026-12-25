@@ -1626,9 +1626,8 @@ func (s *session) signalTeardownChangedLocked() {
 }
 
 // reserveShutdownTeardown makes preservation the authoritative terminal
-// disposition before shutdown cancels PTYs. PTY EOF may still win teardown
-// ownership, but it can no longer reinterpret daemon cancellation as a natural
-// final-shell exit and purge the named session.
+// disposition before shutdown cancels PTYs. From then on the end of a tiled
+// pane's program removes nothing, and any teardown of s preserves it.
 func (s *session) reserveShutdownTeardown() {
 	if s == nil {
 		return
@@ -1637,6 +1636,14 @@ func (s *session) reserveShutdownTeardown() {
 	s.shutdownTeardownRequested = true
 	s.signalTeardownChangedLocked()
 	s.teardownMu.Unlock()
+}
+
+// shutdownTeardownReserved reports whether a daemon stop has claimed s for
+// preservation.
+func (s *session) shutdownTeardownReserved() bool {
+	s.teardownMu.Lock()
+	defer s.teardownMu.Unlock()
+	return s.shutdownTeardownRequested
 }
 
 // beginTeardown waits for ownership without holding teardownMu across teardown.

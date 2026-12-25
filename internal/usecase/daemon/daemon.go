@@ -926,10 +926,10 @@ func (d *Daemon) terminateAllForShutdown(reason uint8, deadline *snapshotShutdow
 	d.mu.Unlock()
 	d.finishParkedAttachmentRetirements(parkedRetirements)
 	// Publish preservation policy for the complete registry snapshot before
-	// cancelling any PTY. Cancellation-driven EOF is allowed to own teardown,
-	// but its disposition must remain daemon shutdown rather than session purge.
-	// closeMoveLifecycles therefore leaves pane processes running; only this
-	// ordering, reserve then cancel, keeps a named session durable.
+	// cancelling any PTY: the ends of the programs that cancellation kills must
+	// then remove no tab, pane or session. closeMoveLifecycles therefore leaves
+	// pane processes running; only this ordering, reserve then cancel, keeps a
+	// named session durable.
 	for _, s := range snapshot {
 		s.reserveShutdownTeardown()
 	}
@@ -943,7 +943,13 @@ func (d *Daemon) terminateAllForShutdown(reason uint8, deadline *snapshotShutdow
 		ephemeral := s.ephemeral
 		s.mu.Unlock()
 		s.stopInMemoryLifecycle()
-		if err := d.killSessionWithSnapshotDeadline(s, reason, false, deadline, nil); err != nil {
+		err := d.killSessionWithSnapshotDeadline(s, reason, false, deadline, nil)
+		// A client that left meanwhile aborted the teardown before the final
+		// checkpoint; one retry sees the current participants.
+		if errors.Is(err, errSessionKillParticipantsChanged) && d.sessionRegistered(s) && !teardownDeadlineElapsed(deadline) {
+			err = d.killSessionWithSnapshotDeadline(s, reason, false, deadline, nil)
+		}
+		if err != nil {
 			checkpointIncomplete = true
 			d.log.Error("closing session with unpersisted terminal state", "err", err)
 		}
