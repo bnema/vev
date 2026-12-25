@@ -143,6 +143,8 @@ When your outer terminal supports the kitty keyboard protocol (kitty, foot, ghos
 
 Each pane has a server-side VT screen with scroll regions, alternate screen, bracketed paste, mouse tracking, synchronized updates, OSC 9/777 notifications, OSC 52 clipboard, and wide (CJK and emoji) characters.
 
+`clear` erases the pane's scrollback (`CSI 3 J`, as in xterm); `clear -x` keeps it.
+
 ## Pane size with several clients
 
 When several clients attach to one session, pane size follows the client that attached or resized last. Each client keeps its own window, tab, and focus. When that client leaves, the previous one takes over.
