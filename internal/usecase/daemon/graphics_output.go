@@ -13,10 +13,10 @@ import (
 
 	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 )
 
@@ -1084,7 +1084,7 @@ func graphicsCopyTarget(state *capturedRenderState) (floating bool, tiled layout
 // document. The copy view shows live-screen row r at r+shift, where shift is
 // the history length minus the viewport top. Clipping happens in pixel space
 // only, because placement cell rectangles carry no position.
-func copyModeGraphicsRecords(mode *scopy.Mode, geometry domain.Geometry, source string, paneOrder int, viewports []graphics.Viewport) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
+func copyModeGraphicsRecords(mode *copymode.Mode, geometry domain.Geometry, source string, paneOrder int, viewports []graphics.Viewport) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
 	empty := func() (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
 		return map[string]graphics.AssetView{}, map[string]graphicsOutputPlacement{}
 	}

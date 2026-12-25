@@ -4,20 +4,20 @@ import (
 	"strconv"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
 type Model struct {
-	snapshot scopy.Snapshot
+	snapshot copymode.Snapshot
 	input    ui.TextInput
-	matches  []scopy.SearchMatch
+	matches  []copymode.SearchMatch
 	selected int
 	scroll   int
 }
 
-func New(snapshot scopy.Snapshot) *Model {
+func New(snapshot copymode.Snapshot) *Model {
 	m := &Model{snapshot: snapshot, selected: -1}
 	m.refresh()
 	return m
@@ -29,13 +29,13 @@ func (m *Model) Clone() *Model {
 	}
 	clone := *m
 	clone.input.SetValue(m.input.Value())
-	clone.matches = append([]scopy.SearchMatch(nil), m.matches...)
+	clone.matches = append([]copymode.SearchMatch(nil), m.matches...)
 	return &clone
 }
 
-func (m *Model) Snapshot() scopy.Snapshot {
+func (m *Model) Snapshot() copymode.Snapshot {
 	if m == nil {
-		return scopy.NewSnapshotFromRows(nil, 0, 0)
+		return copymode.Snapshot{}
 	}
 	return m.snapshot
 }
@@ -92,10 +92,10 @@ func (m *Model) Down() {
 	}
 }
 
-func (m *Model) Selected() (scopy.SearchMatch, bool) {
+func (m *Model) Selected() (copymode.SearchMatch, bool) {
 	idx := m.SelectedIndex()
 	if idx < 0 {
-		return scopy.SearchMatch{}, false
+		return copymode.SearchMatch{}, false
 	}
 	return m.matches[idx], true
 }
@@ -107,15 +107,15 @@ func (m *Model) SelectedIndex() int {
 	return m.selected
 }
 
-func (m *Model) Matches() []scopy.SearchMatch {
+func (m *Model) Matches() []copymode.SearchMatch {
 	if m == nil {
 		return nil
 	}
-	return append([]scopy.SearchMatch(nil), m.matches...)
+	return append([]copymode.SearchMatch(nil), m.matches...)
 }
 
 func (m *Model) refresh() {
-	m.matches = scopy.FindMatches(scopy.NewDocument(m.snapshot, ""), m.input.Value())
+	m.matches = copymode.FindMatches(copymode.NewDocument(m.snapshot, ""), m.input.Value())
 	m.clamp()
 	m.ensureVisible(defaultVisibleRows)
 }

@@ -7,10 +7,10 @@ import (
 	"testing/synctest"
 
 	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"github.com/stretchr/testify/require"
 )
 
@@ -121,7 +121,7 @@ func TestCopyWheelKeepsOneOuterKittyPlacement(t *testing.T) {
 				require.Equal(t, graphics.PixelRect{Y: 18 * cellHeight, Width: 2 * cellWidth, Height: 2 * cellHeight}, start, "copy mode entry keeps the live position")
 				if test.selection {
 					ac.overlays.copyMu.Lock()
-					started := ac.overlays.copyMode.StartCharacterSelection(scopy.Pos{Row: ac.overlays.copyMode.Cursor().Row})
+					started := ac.overlays.copyMode.StartCharacterSelection(copymode.Pos{Row: ac.overlays.copyMode.Cursor().Row})
 					ac.overlays.copyMu.Unlock()
 					require.True(t, started)
 				}

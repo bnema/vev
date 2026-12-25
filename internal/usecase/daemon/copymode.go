@@ -6,9 +6,9 @@ import (
 	"time"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/keys"
 	"bnema.dev/vev/internal/usecase/mouse"
 	themeui "bnema.dev/vev/internal/usecase/theme"
@@ -20,10 +20,10 @@ var copySearchModal = ui.Modal{WidthPct: 100, MinWidth: 32, FixedHeight: 11, Tit
 
 const copyDoubleClickInterval = 500 * time.Millisecond
 
-func sameCopyPos(a, b scopy.Pos) bool { return a.Row == b.Row && a.Col == b.Col }
+func sameCopyPos(a, b copymode.Pos) bool { return a.Row == b.Row && a.Col == b.Col }
 
 // isCopyDoubleClickLocked requires rt.copyMu, not d.mu.
-func (d *Daemon) isCopyDoubleClickLocked(rt *overlayRuntime, pane *pane, pos scopy.Pos, now time.Time) bool {
+func (d *Daemon) isCopyDoubleClickLocked(rt *overlayRuntime, pane *pane, pos copymode.Pos, now time.Time) bool {
 	candidate := rt.copyClick
 	return candidate.valid && !candidate.dragged && candidate.pane == pane &&
 		sameCopyPos(candidate.pos, pos) && !now.Before(candidate.at) &&
@@ -80,10 +80,10 @@ func (d *Daemon) enterCopyMode(sess *session, ac *attachedClient) {
 		return
 	}
 	p.mu.Lock()
-	snapshot := scopy.NewSnapshotFromScreen(p.history, p.screen)
+	snapshot := copymode.NewSnapshotFromScreen(p.history, p.screen)
 	p.mu.Unlock()
 	cfg := d.currentCopyConfig()
-	document := scopy.NewDocument(snapshot, cfg.WordSeparators)
+	document := copymode.NewDocument(snapshot, cfg.WordSeparators)
 	if !d.publishCopyMode(sess, ac, tb, p, document, nil, nil) {
 		return
 	}
@@ -92,11 +92,11 @@ func (d *Daemon) enterCopyMode(sess *session, ac *attachedClient) {
 
 // publishCopyMode serializes overlay publication after pane membership is
 // revalidated. Document is the sole immutable copy payload.
-func (d *Daemon) publishCopyMode(sess *session, ac *attachedClient, tb *tab, p *pane, document *scopy.Document, prepare func(*scopy.Mode), activate func(*overlayRuntime, *scopy.Mode)) bool {
+func (d *Daemon) publishCopyMode(sess *session, ac *attachedClient, tb *tab, p *pane, document *copymode.Document, prepare func(*copymode.Mode), activate func(*overlayRuntime, *copymode.Mode)) bool {
 	if sess == nil || ac == nil || tb == nil || p == nil || document == nil {
 		return false
 	}
-	mode := scopy.NewMode(document)
+	mode := copymode.NewMode(document)
 	if prepare != nil {
 		prepare(mode)
 	}
@@ -323,16 +323,16 @@ func (d *Daemon) handleCopyInput(ac *attachedClient, data []byte) {
 	}
 	rt.copyMu.Unlock()
 	if copyOut && text != "" {
-		chunks := scopy.OSC52(text)
-		for _, chunk := range chunks {
-			failed, err := d.boundedSendOutputErrTransport(ac, chunk)
+		seq := copymode.OSC52(text)
+		if seq != nil {
+			failed, err := d.boundedSendOutputErrTransport(ac, seq)
 			if err != nil {
 				d.detachOnSendError(sess, ac, failed)
 				return
 			}
 		}
 		rt.copyMu.Lock()
-		if len(chunks) > 0 {
+		if seq != nil {
 			rt.statusFeedback = "copied " + strconv.Itoa(len([]rune(text))) + " chars to clipboard"
 		} else {
 			rt.statusFeedback = "selection too large to copy"
@@ -368,7 +368,7 @@ func (d *Daemon) previewCopySearchSelectionLocked(rt *overlayRuntime) {
 		return
 	}
 	if match, ok := rt.copySearch.Selected(); ok {
-		rt.copyMode.SetPosition(scopy.Pos{Row: match.Row, Col: match.Start})
+		rt.copyMode.SetPosition(copymode.Pos{Row: match.Row, Col: match.Start})
 	}
 }
 
@@ -400,7 +400,7 @@ func (d *Daemon) retainCopyESCLocked(ac *attachedClient) {
 
 // stopCopyPendingTimerLocked requires ac.overlays.copyMu, not d.mu.
 func (d *Daemon) stopCopyPendingTimerLocked(ac *attachedClient) { ac.overlays.copyESC.stop() }
-func routeCopyEscape(m *scopy.Mode, data []byte) (int, bool) {
+func routeCopyEscape(m *copymode.Mode, data []byte) (int, bool) {
 	if len(data) >= 3 && (data[1] == '[' || data[1] == 'O') {
 		switch data[2] {
 		case 'A':
@@ -426,7 +426,7 @@ func routeCopyEscape(m *scopy.Mode, data []byte) (int, bool) {
 func isCopyEscapePrefix(data []byte) bool {
 	return len(data) == 2 && data[0] == 0x1b && (data[1] == '[' || data[1] == 'O') || len(data) == 3 && data[0] == 0x1b && data[1] == '[' && (data[2] == '5' || data[2] == '6')
 }
-func composeCopyClientFrame(mode *scopy.Mode, target domain.Rect, frame renderer.Frame, styles themeui.Styles) (renderer.Frame, []renderer.Damage) {
+func composeCopyClientFrame(mode *copymode.Mode, target domain.Rect, frame renderer.Frame, styles themeui.Styles) (renderer.Frame, []renderer.Damage) {
 	if mode == nil || target.Width <= 0 || target.Height <= 0 || frame.Width <= 0 || frame.Height <= 0 {
 		return frame, nil
 	}

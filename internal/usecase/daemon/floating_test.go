@@ -16,12 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/layout"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 )
 
@@ -476,7 +476,7 @@ func TestFloatingTeardownClearsCapturedCopyMode(t *testing.T) {
 		ac.initOverlays()
 		stopOverlayTimersAtCleanup(t, ac)
 		ac.overlays.copyMu.Lock()
-		ac.overlays.copyMode = &scopy.Mode{}
+		ac.overlays.copyMode = &copymode.Mode{}
 		ac.overlays.copyPane = p
 		ac.overlays.copyMu.Unlock()
 		d := newTestDaemon(t, nil, newStubClock(t))

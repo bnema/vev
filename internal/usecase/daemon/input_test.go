@@ -16,11 +16,11 @@ import (
 
 	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/keys"
 	"bnema.dev/vev/internal/usecase/mouse"
 	"bnema.dev/vev/internal/usecase/picker"
@@ -642,7 +642,7 @@ func TestResponsiveDrawerCopyMouseMapsInnerAndPinsDragAwayFromChrome(t *testing.
 		ac.overlays.copyMu.Unlock()
 		require.True(t, pointer.valid)
 		require.Same(t, floating, pointer.pane)
-		require.Equal(t, scopy.Pos{Row: 0, Col: 0}, pointer.press)
+		require.Equal(t, copymode.Pos{Row: 0, Col: 0}, pointer.press)
 		require.Equal(t, copyContentToClientRect(geometry.Inner), pointer.geometry.content)
 
 		// Motion onto the protected top row clamps against the press-owned drawer
@@ -655,7 +655,7 @@ func TestResponsiveDrawerCopyMouseMapsInnerAndPinsDragAwayFromChrome(t *testing.
 		require.Equal(t, pointer.geometry, ac.overlays.copyPointer.geometry)
 		selection := ac.overlays.copyMode.Selection()
 		ac.overlays.copyMu.Unlock()
-		require.Equal(t, scopy.Pos{Row: 0, Col: 0}, selection.Anchor)
+		require.Equal(t, copymode.Pos{Row: 0, Col: 0}, selection.Anchor)
 		require.Equal(t, 0, selection.Active.Row, "drag above the drawer must stay pinned to its first document row")
 	})
 }
@@ -1153,11 +1153,11 @@ func TestCopyModeMouseHorizontalReverseDragUsesExactOSC52(t *testing.T) {
 		d.handleInput(sess, ac, []byte("\x1b[<0;2;2m"))
 		d.handleInput(sess, ac, []byte("y"))
 		var msg protocol.Output
-		for string(msg.Data) != string(scopy.OSC52("lph")[0]) {
+		for string(msg.Data) != string(copymode.OSC52("lph")) {
 			frame := requireFrame(t, sends, "Output")
 			msg = unmarshalTestOutput(t, frame.Payload)
 		}
-		require.Equal(t, scopy.OSC52("lph")[0], msg.Data)
+		require.Equal(t, copymode.OSC52("lph"), msg.Data)
 		require.Nil(t, ac.overlays.copyPointer.pane)
 	})
 }
@@ -1766,8 +1766,8 @@ func TestCopyModeReleaseMapsFinalEndpointAndInvalidatesPointer(t *testing.T) {
 	pointerValid := ac.overlays.copyPointer.valid
 	ac.overlays.copyMu.Unlock()
 	require.True(t, selection.Enabled)
-	require.Equal(t, scopy.Pos{Row: 0, Col: 0}, selection.Anchor)
-	require.Equal(t, scopy.Pos{Row: 0, Col: 7}, selection.Active)
+	require.Equal(t, copymode.Pos{Row: 0, Col: 0}, selection.Anchor)
+	require.Equal(t, copymode.Pos{Row: 0, Col: 7}, selection.Active)
 	require.False(t, pointerValid)
 }
 
@@ -1797,8 +1797,8 @@ func TestCopySearchReleaseMapsFinalEndpointAndInvalidatesPointer(t *testing.T) {
 			pointerValid := ac.overlays.copyPointer.valid
 			ac.overlays.copyMu.Unlock()
 			require.True(t, selection.Enabled)
-			require.Equal(t, scopy.Pos{Row: 0, Col: 0}, selection.Anchor)
-			require.Equal(t, scopy.Pos{Row: 0, Col: tc.wantCol}, selection.Active)
+			require.Equal(t, copymode.Pos{Row: 0, Col: 0}, selection.Anchor)
+			require.Equal(t, copymode.Pos{Row: 0, Col: tc.wantCol}, selection.Active)
 			require.False(t, pointerValid)
 			require.False(t, ac.overlays.copySearchActive())
 		})
@@ -1869,7 +1869,7 @@ func TestActiveCopyMouseIgnoresStalePointerResets(t *testing.T) {
 					ac.overlays.beginCopyPointerLocked(copyPointerState{
 						pane:     ac.overlays.copyPane,
 						document: ac.overlays.copyDocument,
-						press:    scopy.Pos{Row: 7, Col: 7},
+						press:    copymode.Pos{Row: 7, Col: 7},
 					})
 					want = ac.overlays.copyPointer
 					ac.overlays.copyMu.Unlock()

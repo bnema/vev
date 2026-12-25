@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 func TestDetachMoveAttachmentsUsesStableSnapshotOrder(t *testing.T) {
@@ -58,7 +58,7 @@ func TestMovePaneCleanupUsesCapturedSourceAttachment(t *testing.T) {
 		// moving one exact attachment must not clean the other.
 		displaced.overlays.copyMu.Lock()
 		displaced.overlays.copyPane = moved
-		displaced.overlays.copyMode = &scopy.Mode{}
+		displaced.overlays.copyMode = &copymode.Mode{}
 		displaced.overlays.copyMu.Unlock()
 		displaced.sendMu.Lock()
 		displaced.render.panes = map[*pane]capturedPaneRenderState{moved: {}}
@@ -72,7 +72,7 @@ func TestMovePaneCleanupUsesCapturedSourceAttachment(t *testing.T) {
 		replacement.setSession(source)
 		replacement.overlays.copyMu.Lock()
 		replacement.overlays.copyPane = moved
-		replacement.overlays.copyMode = &scopy.Mode{}
+		replacement.overlays.copyMode = &copymode.Mode{}
 		replacement.overlays.copyMu.Unlock()
 		replacement.sendMu.Lock()
 		replacement.render.panes = map[*pane]capturedPaneRenderState{moved: {}}

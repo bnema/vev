@@ -20,11 +20,11 @@ import (
 	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/libnefer/vt"
 	renderer "bnema.dev/libnefer/vt/ansi"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 )
 
@@ -1331,8 +1331,8 @@ func TestComposeCopyClientFrameOverlaysBaseAtTarget(t *testing.T) {
 	}
 	p := newPane("floating", nil, domain.Size{Cols: 18, Rows: 2})
 	p.screen.Write([]byte("ab\r\ncd"))
-	document := scopy.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil)
-	mode := scopy.NewMode(scopy.NewDocument(document, domain.DefaultWordSeparators))
+	document := copymode.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil)
+	mode := copymode.NewMode(copymode.NewDocument(document, domain.DefaultWordSeparators))
 	target := domain.Rect{X: 2, Y: 3, Width: 18, Height: 2}
 
 	frame, damage := composeCopyClientFrame(mode, target, base, resolveStyles(nil))

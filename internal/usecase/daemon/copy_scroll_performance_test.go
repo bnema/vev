@@ -4,10 +4,10 @@ import (
 	"testing"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/adapters/sessionwire"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,7 +16,7 @@ func TestCopyCompositionDoesNotAllocateIntermediateFrame(t *testing.T) {
 	for y := range rows {
 		rows[y] = testRow("scrollback")
 	}
-	mode := scopy.NewMode(scopy.NewDocument(scopy.NewSnapshotFromRows(rows, 182, 53), ""))
+	mode := copymode.NewMode(copymode.NewDocument(rowsSnapshot(t, rows, 182, 53), ""))
 	frame := renderer.NewFrame(182, 55)
 	target := domain.Rect{Y: 1, Width: 182, Height: 53}
 	styles := resolveStyles(nil)

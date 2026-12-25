@@ -15,13 +15,13 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/adapters/sessionwire"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 func TestInjectClipboardPathTargetsVisibleFloatingPane(t *testing.T) {
@@ -292,7 +292,7 @@ func requireNoClipboardOutput(t *testing.T, sends <-chan wire.Envelope) {
 func TestPTYReaderDropsOversizedClipboardPayload(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := newTestDaemon(t, nil, newStubClock(t))
-		big := strings.Repeat("a", scopy.OSC52MaxPayloadBytes+1)
+		big := strings.Repeat("a", copymode.OSC52MaxPayloadBytes+1)
 		b64 := base64.StdEncoding.EncodeToString([]byte(big))
 		p := chunkReadPTY(t, []byte("\x1b]52;c;"+b64+"\x07"))
 

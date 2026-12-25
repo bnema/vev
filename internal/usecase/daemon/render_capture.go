@@ -3,10 +3,10 @@ package daemon
 import (
 	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	vevgraphics "bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 	"bnema.dev/vev/internal/usecase/ui"
 )
@@ -129,7 +129,7 @@ type capturedFloatingRenderState struct {
 type capturedOverlayRenderState struct {
 	copyActive, copySearchActive, paletteActive, promptActive bool
 	noticesOverlayActive, resizeActive                        bool
-	copyMode                                                  *scopy.Mode
+	copyMode                                                  *copymode.Mode
 	copyPaneID                                                layout.PaneID
 	statusFeedback                                            string
 	paletteGuidance                                           string

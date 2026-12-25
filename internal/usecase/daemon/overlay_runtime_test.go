@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	promptui "bnema.dev/vev/internal/usecase/prompt"
 	"bnema.dev/vev/internal/usecase/visualsearch"
 )
@@ -93,8 +93,8 @@ func TestOverlayRuntimeHandleInputPrecedence(t *testing.T) {
 func TestOverlayRuntimeSnapshotDoesNotAliasCopySearchState(t *testing.T) {
 	ac := &attachedClient{}
 	ac.initOverlays()
-	snap := scopy.NewSnapshotFromRows([][]renderer.Cell{testRow("alpha"), testRow("beta alpha")}, 16, 2)
-	mode := scopy.NewMode(scopy.NewDocument(snap, domain.DefaultWordSeparators))
+	snap := rowsSnapshot(t, [][]renderer.Cell{testRow("alpha"), testRow("beta alpha")}, 16, 2)
+	mode := copymode.NewMode(copymode.NewDocument(snap, domain.DefaultWordSeparators))
 	require.True(t, mode.Search("alpha"))
 	search := visualsearch.New(snap)
 	for _, r := range "alpha" {
@@ -129,10 +129,10 @@ func TestOverlayRuntimeSnapshotCarriesCopyModeDocumentAndClearReleasesIt(t *test
 	ac := &attachedClient{}
 	ac.initOverlays()
 	p := newPane("floating", nil, domain.Size{Cols: 4, Rows: 2})
-	document := scopy.NewDocument(scopy.NewSnapshotFromRows([][]renderer.Cell{testRow("row")}, 4, 2), domain.DefaultWordSeparators)
+	document := copymode.NewDocument(rowsSnapshot(t, [][]renderer.Cell{testRow("row")}, 4, 2), domain.DefaultWordSeparators)
 
 	ac.overlays.copyMu.Lock()
-	ac.overlays.copyMode = scopy.NewMode(document)
+	ac.overlays.copyMode = copymode.NewMode(document)
 	ac.overlays.copyPane = p
 	ac.overlays.copyDocument = document
 	ac.overlays.copyMu.Unlock()
@@ -155,16 +155,16 @@ func TestOverlayRuntimePointerEpochInvalidatesTransferAndPaneClose(t *testing.T)
 	ac := &attachedClient{}
 	ac.initOverlays()
 	p := newPane("pane", nil, domain.Size{Cols: 4, Rows: 1})
-	document := scopy.NewDocument(scopy.NewSnapshotFromRows([][]renderer.Cell{testRow("row")}, 4, 1), domain.DefaultWordSeparators)
+	document := copymode.NewDocument(rowsSnapshot(t, [][]renderer.Cell{testRow("row")}, 4, 1), domain.DefaultWordSeparators)
 
 	ac.overlays.copyMu.Lock()
-	ac.overlays.beginCopyPointerLocked(copyPointerState{pane: p, document: document, press: scopy.Pos{}})
+	ac.overlays.beginCopyPointerLocked(copyPointerState{pane: p, document: document, press: copymode.Pos{}})
 	staleEpoch := ac.overlays.copyPointer.epoch
 	ac.overlays.clearCopyPointerForTransferLocked()
 	ac.overlays.invalidateCopyPointerLocked(true) // release/close while publish revalidates
 	require.NotEqual(t, staleEpoch, ac.overlays.copyPointerEpoch)
 	require.False(t, ac.overlays.copyPointer.valid)
-	ac.overlays.copyCandidate = scopy.NewMode(document)
+	ac.overlays.copyCandidate = copymode.NewMode(document)
 	ac.overlays.copyDocument = document
 	ac.overlays.copyPane = p
 	ac.overlays.copyMu.Unlock()
@@ -180,10 +180,10 @@ func TestOverlayRuntimeCopyModeDocumentSurvivesRingOverwrite(t *testing.T) {
 	ac.initOverlays()
 	history := newTestHistory(1)
 	appendHistoryRow(t, history, testRow("before"))
-	document := scopy.NewDocument(scopy.NewSnapshot(history, renderer.NewFrame(6, 1), nil, nil), domain.DefaultWordSeparators)
+	document := copymode.NewDocument(copymode.NewSnapshot(history, renderer.NewFrame(6, 1), nil, nil), domain.DefaultWordSeparators)
 
 	ac.overlays.copyMu.Lock()
-	ac.overlays.copyMode = scopy.NewMode(document)
+	ac.overlays.copyMode = copymode.NewMode(document)
 	ac.overlays.copyDocument = document
 	ac.overlays.copyMu.Unlock()
 

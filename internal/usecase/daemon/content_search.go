@@ -8,9 +8,9 @@ import (
 	"time"
 	"unicode"
 
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol/catalogue"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 // Scrollback content search.
@@ -18,7 +18,7 @@ import (
 // The picker's Content tab asks for every scrollback line of the local live
 // sessions that contains all query words. Nothing is indexed and nothing is
 // loaded up front: each pane's history is captured as an unsealed text view
-// (scopy.NewTextSnapshot, taken under the pane lock, sharing sealed pages by
+// (copymode.NewTextSnapshot, taken under the pane lock, sharing sealed pages by
 // identity and never sealing the live tail), then scanned off every lock. A
 // scan restores at most one cold page at a time and never fills the page
 // cache, so memory stays flat however large the scrollback is. Panes are
@@ -170,20 +170,20 @@ func (d *Daemon) contentSearchTargets() []contentSearchTarget {
 // captureContentSnapshot takes one pane's immutable text view under its lock.
 // It does not seal the history tail, so repeated searches never fragment the
 // pane's history; sealed pages are shared, not copied.
-func captureContentSnapshot(p *pane) (scopy.TextSnapshot, bool) {
+func captureContentSnapshot(p *pane) (copymode.TextSnapshot, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.screen == nil {
-		return scopy.TextSnapshot{}, false
+		return copymode.TextSnapshot{}, false
 	}
-	return scopy.NewTextSnapshot(p.history, p.screen), true
+	return copymode.NewTextSnapshot(p.history, p.screen), true
 }
 
 // scanContentSnapshot streams one snapshot off-lock and returns the matching
 // lines, newest first, at most ContentSearchMaxHitsPerPane per pane. Equal
 // adjacent lines (a prompt redrawn twice) are reported once. partial reports
 // a scan cut short by the per-pane bound, the budget, or cancellation.
-func scanContentSnapshot(ctx context.Context, snapshot scopy.TextSnapshot, needles [][]rune, scratch *[]rune, inBudget func() bool) (hits []string, partial bool) {
+func scanContentSnapshot(ctx context.Context, snapshot copymode.TextSnapshot, needles [][]rune, scratch *[]rune, inBudget func() bool) (hits []string, partial bool) {
 	// The stream runs oldest first, so a ring keeps the newest matches.
 	ring := newestLines{limit: catalogue.ContentSearchMaxHitsPerPane}
 	stopped := false

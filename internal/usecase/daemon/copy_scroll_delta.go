@@ -2,17 +2,17 @@ package daemon
 
 import (
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 // Only successfully emitted composition caches carry this metadata forward.
 // It describes the terminal shadow, not the unadorned live-pane cache.
 type copyViewportState struct {
-	document *scopy.Document
+	document *copymode.Document
 	target   domain.Rect
 	top      int
-	cursor   scopy.Pos
+	cursor   copymode.Pos
 	frame    renderer.Frame
 }
 
@@ -49,7 +49,7 @@ func copyViewportDamage(previous, next copyViewportState, frame renderer.Frame) 
 	}
 	// Refresh the old cursor after shifting it, and paint the new cursor. The
 	// highlighted cursor need not occupy the same screen row after navigation.
-	for _, cursor := range []scopy.Pos{previous.cursor, next.cursor} {
+	for _, cursor := range []copymode.Pos{previous.cursor, next.cursor} {
 		y := cursor.Row - next.top
 		if y >= 0 && y < target.Height {
 			damage = append(damage, renderer.Damage{Kind: renderer.DamageText, Y: target.Y + y, Width: frame.Width, Height: 1})

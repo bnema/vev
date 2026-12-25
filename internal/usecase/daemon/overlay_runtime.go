@@ -4,9 +4,9 @@ import (
 	"sync"
 	"time"
 
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/notices"
 	"bnema.dev/vev/internal/usecase/palette"
 	"bnema.dev/vev/internal/usecase/picker"
@@ -97,9 +97,9 @@ type overlayRuntime struct {
 	resizeESC     pendingByteTimer
 
 	copyMu            sync.Mutex
-	copyMode          *scopy.Mode
-	copyCandidate     *scopy.Mode
-	copyDocument      *scopy.Document
+	copyMode          *copymode.Mode
+	copyCandidate     *copymode.Mode
+	copyDocument      *copymode.Document
 	copyPane          *pane
 	copyPending       []byte
 	copyESC           pendingByteTimer
@@ -137,9 +137,9 @@ type copyPointerState struct {
 	valid    bool
 	epoch    uint64
 	pane     *pane
-	document *scopy.Document
+	document *copymode.Document
 	geometry copyMouseGeometry
-	press    scopy.Pos
+	press    copymode.Pos
 	dragging bool
 	wordDrag bool
 }
@@ -147,7 +147,7 @@ type copyPointerState struct {
 type copyClickCandidate struct {
 	valid   bool
 	pane    *pane
-	pos     scopy.Pos
+	pos     copymode.Pos
 	at      time.Time
 	dragged bool
 }
@@ -254,7 +254,7 @@ func (rt *overlayRuntime) clearCopyPointerForTransferLocked() {
 	rt.copyClick = copyClickCandidate{}
 }
 
-func (rt *overlayRuntime) discardCopyCandidateLocked(candidate *scopy.Mode) {
+func (rt *overlayRuntime) discardCopyCandidateLocked(candidate *copymode.Mode) {
 	if rt.copyCandidate != candidate {
 		return
 	}
@@ -330,7 +330,7 @@ type overlayRenderSnapshot struct {
 	rt *overlayRuntime
 
 	copyActive      bool
-	copyMode        *scopy.Mode
+	copyMode        *copymode.Mode
 	copyPane        *pane
 	copySearchModel *visualsearch.Model
 	statusFeedback  string
@@ -387,7 +387,7 @@ func (rt *overlayRuntime) SnapshotForRender() *overlayRenderSnapshot {
 	snap.copyPane = rt.copyPane
 	if rt.copyMode != nil {
 		copyModeValue := *rt.copyMode
-		copyModeValue.Searches = append([]scopy.SearchMatch(nil), rt.copyMode.Searches...)
+		copyModeValue.Searches = append([]copymode.SearchMatch(nil), rt.copyMode.Searches...)
 		snap.copyMode = &copyModeValue
 	}
 	snap.copySearchModel = rt.copySearch.Clone()

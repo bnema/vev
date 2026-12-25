@@ -2,7 +2,7 @@
 package daemon
 
 import (
-	scopy "bnema.dev/vev/internal/usecase/copy"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/usecase/mouse"
 )
 
@@ -72,12 +72,12 @@ func (d *Daemon) handleFreshCopyPress(sess *session, ac *attachedClient, tb *tab
 	geometry.pane.mu.Lock()
 	mouseMode, _ := geometry.pane.screen.MouseMode()
 	altScreen := geometry.pane.screen.AltScreenActive()
-	snapshot := scopy.NewSnapshotFromScreen(geometry.pane.history, geometry.pane.screen)
+	snapshot := copymode.NewSnapshotFromScreen(geometry.pane.history, geometry.pane.screen)
 	geometry.pane.mu.Unlock()
 	if mouseMode != 0 || altScreen {
 		return false // child forwarding retains its existing raw-byte path.
 	}
-	document := scopy.NewDocument(snapshot, cfg.copy.WordSeparators)
+	document := copymode.NewDocument(snapshot, cfg.copy.WordSeparators)
 	mapped, ok := mapCopyMouse(ev, geometry, max(document.Len()-document.Height(), 0), document, false)
 	if !ok {
 		ac.overlays.copyMu.Lock()
@@ -106,10 +106,10 @@ func (d *Daemon) handleFreshCopyPress(sess *session, ac *attachedClient, tb *tab
 	}
 
 	selectedWord := false
-	if d.publishCopyMode(sess, ac, tb, geometry.pane, document, func(mode *scopy.Mode) {
+	if d.publishCopyMode(sess, ac, tb, geometry.pane, document, func(mode *copymode.Mode) {
 		mode.SetPosition(mapped.pos)
 		selectedWord = mode.SelectWordAt(mapped.pos)
-	}, func(runtime *overlayRuntime, mode *scopy.Mode) {
+	}, func(runtime *overlayRuntime, mode *copymode.Mode) {
 		if runtime.copyPointerEpoch != pointer.epoch || runtime.copyPane != pointer.pane || mode.Document() != pointer.document {
 			return
 		}
@@ -183,10 +183,10 @@ func (d *Daemon) handleFreshCopyPointer(sess *session, ac *attachedClient, ev mo
 	if !ok {
 		return true
 	}
-	if !d.publishCopyMode(sess, ac, sess.tabForAttachment(ac), pointer.pane, pointer.document, func(mode *scopy.Mode) {
+	if !d.publishCopyMode(sess, ac, sess.tabForAttachment(ac), pointer.pane, pointer.document, func(mode *copymode.Mode) {
 		mode.StartCharacterSelection(pointer.press)
 		mode.ExtendCharacterSelection(mapped.pos)
-	}, func(runtime *overlayRuntime, mode *scopy.Mode) {
+	}, func(runtime *overlayRuntime, mode *copymode.Mode) {
 		if runtime.copyPointerEpoch != epoch || runtime.copyPane != pointer.pane || mode.Document() != pointer.document {
 			return
 		}
@@ -200,9 +200,9 @@ func (d *Daemon) handleFreshCopyPointer(sess *session, ac *attachedClient, ev mo
 }
 
 type copyMouseInputSnapshot struct {
-	mode        *scopy.Mode
+	mode        *copymode.Mode
 	pane        *pane
-	document    *scopy.Document
+	document    *copymode.Document
 	viewportTop int
 	pointer     copyPointerState
 	epoch       uint64

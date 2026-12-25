@@ -1,8 +1,8 @@
 package daemon
 
 import (
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/mouse"
 )
 
@@ -17,7 +17,7 @@ type copyMouseGeometry struct {
 
 type mappedCopyMouse struct {
 	pane *pane
-	pos  scopy.Pos
+	pos  copymode.Pos
 }
 
 func copyContentToClientRect(content domain.Rect) domain.Rect {
@@ -25,7 +25,7 @@ func copyContentToClientRect(content domain.Rect) domain.Rect {
 	return content
 }
 
-func mapCopyMouse(ev mouse.Event, geometry copyMouseGeometry, viewportTop int, document *scopy.Document, clamp bool) (mappedCopyMouse, bool) {
+func mapCopyMouse(ev mouse.Event, geometry copyMouseGeometry, viewportTop int, document *copymode.Document, clamp bool) (mappedCopyMouse, bool) {
 	if document == nil || geometry.pane == nil || geometry.content.Width <= 0 || geometry.content.Height <= 0 {
 		return mappedCopyMouse{}, false
 	}
@@ -36,7 +36,7 @@ func mapCopyMouse(ev mouse.Event, geometry copyMouseGeometry, viewportTop int, d
 	} else if !pointInRect(col, row, geometry.content) {
 		return mappedCopyMouse{}, false
 	}
-	pos, ok := document.Normalize(scopy.Pos{Row: viewportTop + row - geometry.content.Y, Col: col - geometry.content.X})
+	pos, ok := document.Normalize(copymode.Pos{Row: viewportTop + row - geometry.content.Y, Col: col - geometry.content.X})
 	if !ok {
 		return mappedCopyMouse{}, false
 	}

@@ -15,12 +15,12 @@ import (
 
 	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/libnefer/vt/graphics"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 // Kitty delete records: a placement delete names its image and placement,
@@ -1045,7 +1045,7 @@ func copyGraphicsTestScreen(t *testing.T, scrolls int) *vt.Screen {
 	return screen
 }
 
-func copyGraphicsTestState(screen *vt.Screen, mode *scopy.Mode) *capturedRenderState {
+func copyGraphicsTestState(screen *vt.Screen, mode *copymode.Mode) *capturedRenderState {
 	state := graphicsPaneTestState("tab-a", capturedPaneRenderState{
 		id:               "pane",
 		graphics:         screen.GraphicsSnapshot(),
@@ -1060,8 +1060,8 @@ func copyGraphicsTestState(screen *vt.Screen, mode *scopy.Mode) *capturedRenderS
 	return state
 }
 
-func copyGraphicsTestMode(screen *vt.Screen, viewportTop int) *scopy.Mode {
-	mode := scopy.NewMode(scopy.NewDocument(scopy.NewSnapshotFromScreen(screen.History(), screen), ""))
+func copyGraphicsTestMode(screen *vt.Screen, viewportTop int) *copymode.Mode {
+	mode := copymode.NewMode(copymode.NewDocument(copymode.NewSnapshotFromScreen(screen.History(), screen), ""))
 	mode.ViewportTop = viewportTop
 	return mode
 }
@@ -1360,16 +1360,16 @@ func TestGraphicsOutputPlacementDeletesMatchOuterTerminal(t *testing.T) {
 func TestGraphicsOutputCopyModeSuppression(t *testing.T) {
 	tests := []struct {
 		name   string
-		mode   func(*vt.Screen) *scopy.Mode
+		mode   func(*vt.Screen) *copymode.Mode
 		modify func(*capturedRenderState)
 	}{
-		{name: "palette", mode: func(s *vt.Screen) *scopy.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) { st.overlays.paletteActive = true }},
-		{name: "prompt", mode: func(s *vt.Screen) *scopy.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) { st.overlays.promptActive = true }},
-		{name: "copy search", mode: func(s *vt.Screen) *scopy.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) { st.overlays.copySearchActive = true }},
-		{name: "no frozen graphics", mode: func(*vt.Screen) *scopy.Mode {
-			return scopy.NewMode(scopy.NewDocument(scopy.NewSnapshotFromRows(nil, 4, 4), ""))
+		{name: "palette", mode: func(s *vt.Screen) *copymode.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) { st.overlays.paletteActive = true }},
+		{name: "prompt", mode: func(s *vt.Screen) *copymode.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) { st.overlays.promptActive = true }},
+		{name: "copy search", mode: func(s *vt.Screen) *copymode.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) { st.overlays.copySearchActive = true }},
+		{name: "no frozen graphics", mode: func(*vt.Screen) *copymode.Mode {
+			return copymode.NewMode(copymode.NewDocument(rowsSnapshot(t, nil, 4, 4), ""))
 		}},
-		{name: "unknown pixels", mode: func(s *vt.Screen) *scopy.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) {
+		{name: "unknown pixels", mode: func(s *vt.Screen) *copymode.Mode { return copyGraphicsTestMode(s, 2) }, modify: func(st *capturedRenderState) {
 			st.panes[0].graphicsGeometry = domain.Geometry{Size: domain.Size{Cols: 4, Rows: 4}}
 		}},
 	}

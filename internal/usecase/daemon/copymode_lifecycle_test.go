@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/layout"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 func TestCopyModeLifecycleResizeExitsBeforeGeometryChange(t *testing.T) {
@@ -108,12 +108,12 @@ func TestCopyModeLifecycleClosePaneClearsRecoveredClientState(t *testing.T) {
 	sess.registerAttachment(ac)
 	ac.setSession(sess)
 	closing.mu.Lock()
-	document := scopy.NewDocument(scopy.NewSnapshot(closing.history, closing.screen, closing.screen.LineBounds(), nil), domain.DefaultWordSeparators)
+	document := copymode.NewDocument(copymode.NewSnapshot(closing.history, closing.screen, closing.screen.LineBounds(), nil), domain.DefaultWordSeparators)
 	closing.mu.Unlock()
 	ac.overlays.copyMu.Lock()
 	ac.overlays.copyPane = closing
 	ac.overlays.copyDocument = document
-	ac.overlays.copyMode = scopy.NewMode(document)
+	ac.overlays.copyMode = copymode.NewMode(document)
 	seedCopyInteractionLocked(ac.overlays, closing, document)
 	ac.overlays.copyMu.Unlock()
 
@@ -156,7 +156,7 @@ func TestCopyModeLifecycleDoesNotRenderCandidateBeforeValidation(t *testing.T) {
 		tb := testAttachmentTab(sess)
 		p := tb.focusedPane()
 		p.mu.Lock()
-		document := scopy.NewDocument(scopy.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil), domain.DefaultWordSeparators)
+		document := copymode.NewDocument(copymode.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil), domain.DefaultWordSeparators)
 		p.mu.Unlock()
 
 		// Pause after candidate publication, then make the captured target stale.
@@ -388,7 +388,7 @@ func TestCopyModeLifecycleRejectsPublicationForInactiveOrRemovedPane(t *testing.
 			tb := testAttachmentTab(sess)
 			p := tb.focusedPane()
 			p.mu.Lock()
-			document := scopy.NewDocument(scopy.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil), domain.DefaultWordSeparators)
+			document := copymode.NewDocument(copymode.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil), domain.DefaultWordSeparators)
 			p.mu.Unlock()
 			tc.invalidate(sess, tb, p)
 

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/keys"
 	"bnema.dev/vev/internal/usecase/notices"
 	"bnema.dev/vev/internal/usecase/ui"
@@ -219,12 +219,12 @@ func (d *Daemon) handleNoticesInput(ac *attachedClient, data []byte) {
 
 // yankNotice copies n's formatted details to the client's clipboard via
 // OSC52, mirroring copy mode's own yank path (copymode.go handleCopyInput):
-// send each chunk, then leave a one-shot status-bar confirmation that the
+// send the sequence, then leave a one-shot status-bar confirmation that the
 // next repaint clears.
 func (d *Daemon) yankNotice(entry *session, ac *attachedClient, n domain.Notification) {
-	chunks := scopy.OSC52(noticeYankPayload(n))
-	for _, chunk := range chunks {
-		failed, err := d.boundedSendOutputErrTransport(ac, chunk)
+	seq := copymode.OSC52(noticeYankPayload(n))
+	if seq != nil {
+		failed, err := d.boundedSendOutputErrTransport(ac, seq)
 		if err != nil {
 			if entry != nil {
 				d.detachOnSendError(entry, ac, failed)
@@ -235,7 +235,7 @@ func (d *Daemon) yankNotice(entry *session, ac *attachedClient, n domain.Notific
 		}
 	}
 	ac.overlays.copyMu.Lock()
-	if len(chunks) > 0 {
+	if seq != nil {
 		ac.overlays.statusFeedback = "copied notification details"
 	} else {
 		ac.overlays.statusFeedback = "notification too large to copy"

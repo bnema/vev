@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 // mouseClock is the settable time behind newMouseClockMock.
@@ -71,8 +71,8 @@ func TestCopyDoubleClick(t *testing.T) {
 			pointer := ac.overlays.copyPointer
 			ac.overlays.copyMu.Unlock()
 			require.True(t, selection.Enabled)
-			require.Equal(t, scopy.Word, selection.Granularity)
-			require.Equal(t, scopy.Pos{Row: 0, Col: 1}, pointer.press)
+			require.Equal(t, copymode.Word, selection.Granularity)
+			require.Equal(t, copymode.Pos{Row: 0, Col: 1}, pointer.press)
 		})
 	})
 
@@ -104,8 +104,8 @@ func TestCopyDoubleClick(t *testing.T) {
 			rt := newOverlayRuntime(&attachedClient{})
 			p1 := newPane("one", nil, domain.Size{Cols: 4, Rows: 1})
 			p2 := newPane("two", nil, domain.Size{Cols: 4, Rows: 1})
-			rt.copyClick = copyClickCandidate{valid: true, pane: p1, pos: scopy.Pos{Row: 0, Col: 1}, at: d.clock.Now()}
-			require.False(t, d.isCopyDoubleClickLocked(rt, p2, scopy.Pos{Row: 0, Col: 1}, d.clock.Now()))
+			rt.copyClick = copyClickCandidate{valid: true, pane: p1, pos: copymode.Pos{Row: 0, Col: 1}, at: d.clock.Now()}
+			require.False(t, d.isCopyDoubleClickLocked(rt, p2, copymode.Pos{Row: 0, Col: 1}, d.clock.Now()))
 		})
 	})
 
@@ -143,7 +143,7 @@ func TestCopyDoubleClick(t *testing.T) {
 			text := ac.overlays.copyMode.SelectedText()
 			pointer := ac.overlays.copyPointer
 			ac.overlays.copyMu.Unlock()
-			require.Equal(t, scopy.Word, selection.Granularity)
+			require.Equal(t, copymode.Word, selection.Granularity)
 			require.True(t, pointer.wordDrag)
 			require.Equal(t, "alpha beta", text)
 		})
@@ -158,7 +158,7 @@ func TestCopyDoubleClick(t *testing.T) {
 			ac.overlays.copyMu.Lock()
 			selection := ac.overlays.copyMode.Selection()
 			ac.overlays.copyMu.Unlock()
-			require.NotEqual(t, scopy.Word, selection.Granularity)
+			require.NotEqual(t, copymode.Word, selection.Granularity)
 		})
 	})
 }
@@ -167,21 +167,21 @@ func TestCopyWordDragKeepsWordAnchorOnFirstMotion(t *testing.T) {
 	for _, tc := range []struct {
 		name                   string
 		pressCol, motionCol    int
-		wantAnchor, wantActive scopy.Pos
+		wantAnchor, wantActive copymode.Pos
 	}{
 		{
 			name:       "forward from inside first word",
 			pressCol:   3,
 			motionCol:  8,
-			wantAnchor: scopy.Pos{Row: 0},
-			wantActive: scopy.Pos{Row: 0, Col: 9},
+			wantAnchor: copymode.Pos{Row: 0},
+			wantActive: copymode.Pos{Row: 0, Col: 9},
 		},
 		{
 			name:       "reverse from inside second word",
 			pressCol:   8,
 			motionCol:  3,
-			wantAnchor: scopy.Pos{Row: 0, Col: 6},
-			wantActive: scopy.Pos{Row: 0, Col: 4},
+			wantAnchor: copymode.Pos{Row: 0, Col: 6},
+			wantActive: copymode.Pos{Row: 0, Col: 4},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -195,7 +195,7 @@ func TestCopyWordDragKeepsWordAnchorOnFirstMotion(t *testing.T) {
 			text := ac.overlays.copyMode.SelectedText()
 			pointer := ac.overlays.copyPointer
 			ac.overlays.copyMu.Unlock()
-			require.Equal(t, scopy.Word, selection.Granularity)
+			require.Equal(t, copymode.Word, selection.Granularity)
 			require.Equal(t, tc.wantAnchor, selection.Anchor)
 			require.Equal(t, tc.wantActive, selection.Active)
 			require.Equal(t, "alpha beta", text)
@@ -213,9 +213,9 @@ func TestCopyCharacterDragStartsAtPress(t *testing.T) {
 	selection := ac.overlays.copyMode.Selection()
 	pointer := ac.overlays.copyPointer
 	ac.overlays.copyMu.Unlock()
-	require.Equal(t, scopy.Character, selection.Granularity)
-	require.Equal(t, scopy.Pos{Row: 0, Col: 2}, selection.Anchor)
-	require.Equal(t, scopy.Pos{Row: 0, Col: 7}, selection.Active)
+	require.Equal(t, copymode.Character, selection.Granularity)
+	require.Equal(t, copymode.Pos{Row: 0, Col: 2}, selection.Anchor)
+	require.Equal(t, copymode.Pos{Row: 0, Col: 7}, selection.Active)
 	require.True(t, pointer.dragging)
 	require.False(t, pointer.wordDrag)
 }
@@ -246,8 +246,8 @@ func TestCopySearchReleaseInvalidatesPointerBeforeNextDrag(t *testing.T) {
 	selection := ac.overlays.copyMode.Selection()
 	ac.overlays.copyMu.Unlock()
 	require.True(t, selection.Enabled)
-	require.Equal(t, scopy.Pos{Row: 0, Col: 6}, selection.Anchor)
-	require.Equal(t, scopy.Pos{Row: 0, Col: 8}, selection.Active)
+	require.Equal(t, copymode.Pos{Row: 0, Col: 6}, selection.Anchor)
+	require.Equal(t, copymode.Pos{Row: 0, Col: 8}, selection.Active)
 }
 
 func TestNormalScreenPassiveDoubleClickSetsMappedCursor(t *testing.T) {
@@ -281,7 +281,7 @@ func TestNormalScreenPassiveDoubleClickSetsMappedCursor(t *testing.T) {
 				cursor := mode.Cursor()
 				ac.overlays.copyMu.Unlock()
 				require.False(t, selection.Enabled)
-				require.Equal(t, scopy.Pos{Row: 0, Col: 5}, cursor)
+				require.Equal(t, copymode.Pos{Row: 0, Col: 5}, cursor)
 			})
 		})
 	}
@@ -299,22 +299,22 @@ func TestCopyWordDragAndOSC52(t *testing.T) {
 	text := mode.SelectedText()
 	ac.overlays.copyMu.Unlock()
 	want := "alpha beta\ngamma"
-	require.Equal(t, scopy.Word, selection.Granularity)
+	require.Equal(t, copymode.Word, selection.Granularity)
 	require.Equal(t, want, text)
-	require.Equal(t, scopy.OSC52(want)[0], scopy.OSC52(text)[0])
+	require.Equal(t, copymode.OSC52(want), copymode.OSC52(text))
 
 	copyMouseInput(d, sess, ac, "y")
 	require.False(t, ac.overlays.copyActive())
 }
 
-func seedCopyInteractionLocked(rt *overlayRuntime, p *pane, doc *scopy.Document) {
+func seedCopyInteractionLocked(rt *overlayRuntime, p *pane, doc *copymode.Document) {
 	rt.beginCopyPointerLocked(copyPointerState{pane: p, document: doc})
 	rt.copyClick = copyClickCandidate{valid: true, pane: p}
 }
 
 func TestCopyPointerResetClearsClick(t *testing.T) {
 	p := newPane("pane", nil, domain.Size{Cols: 4, Rows: 1})
-	doc := scopy.NewDocument(scopy.NewSnapshotFromRows([][]renderer.Cell{testRow("word")}, 4, 1), domain.DefaultWordSeparators)
+	doc := copymode.NewDocument(rowsSnapshot(t, [][]renderer.Cell{testRow("word")}, 4, 1), domain.DefaultWordSeparators)
 	for _, tc := range []struct {
 		name        string
 		reset       func(*overlayRuntime)
@@ -327,7 +327,7 @@ func TestCopyPointerResetClearsClick(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rt := newOverlayRuntime(&attachedClient{})
 			rt.copyMu.Lock()
-			rt.copyPane, rt.copyDocument, rt.copyMode = p, doc, scopy.NewMode(doc)
+			rt.copyPane, rt.copyDocument, rt.copyMode = p, doc, copymode.NewMode(doc)
 			seedCopyInteractionLocked(rt, p, doc)
 			if !tc.holdsCopyMu {
 				rt.copyMu.Unlock()
@@ -363,7 +363,7 @@ func TestCopyWordSelectionYanksExactOSC52(t *testing.T) {
 		// The selection repaint can have been queued before the synchronous OSC 52
 		// output; consume it, then assert the wire payload itself byte-for-byte.
 		mustOutputData(t, sends)
-		require.Equal(t, scopy.OSC52("alpha")[0], mustOutputData(t, sends))
+		require.Equal(t, copymode.OSC52("alpha"), mustOutputData(t, sends))
 	})
 }
 
@@ -378,7 +378,7 @@ func TestCopyPointerAndClickResetOnCopyExitAndReplacement(t *testing.T) {
 		{name: "replacement publication", run: func(d *Daemon, sess *session, ac *attachedClient) {
 			p := testAttachmentTab(sess).focusedPane()
 			p.mu.Lock()
-			doc := scopy.NewDocument(scopy.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil), domain.DefaultWordSeparators)
+			doc := copymode.NewDocument(copymode.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil), domain.DefaultWordSeparators)
 			p.mu.Unlock()
 			require.True(t, d.publishCopyMode(sess, ac, testAttachmentTab(sess), p, doc, nil, nil))
 		}},

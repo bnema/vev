@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,10 +25,10 @@ func TestCopyRowCompositionMatchesFrameReference(t *testing.T) {
 			// old pane rather than leak its contents. Selection/search share the
 			// same row renderer as the owned-frame API.
 			rows := [][]renderer.Cell{testRow("alpha beta"), testRow("second row")}
-			mode := scopy.NewMode(scopy.NewDocument(scopy.NewSnapshotFromRows(rows, 12, 4), ""))
+			mode := copymode.NewMode(copymode.NewDocument(rowsSnapshot(t, rows, 12, 4), ""))
 			mode.Search("alpha")
-			require.True(t, mode.StartCharacterSelection(scopy.Pos{Col: 1}))
-			require.True(t, mode.ExtendCharacterSelection(scopy.Pos{Row: 1, Col: 3}))
+			require.True(t, mode.StartCharacterSelection(copymode.Pos{Col: 1}))
+			require.True(t, mode.ExtendCharacterSelection(copymode.Pos{Row: 1, Col: 3}))
 			styles := resolveStyles(nil)
 			base := renderer.NewFrame(20, 7)
 			for y := range base.Height {

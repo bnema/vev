@@ -1,19 +1,33 @@
 package visualsearch
 
 import (
+	"math"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 var benchmarkModelSink *Model
 
-func testSnapshot(lines ...string) scopy.Snapshot {
+// rowsSnapshot captures rows as the history of an empty screen, each a hard
+// logical line, seen through a width by height viewport.
+func rowsSnapshot(t testing.TB, rows [][]renderer.Cell, width, height int) copymode.Snapshot {
+	t.Helper()
+	history := renderer.NewHistory(renderer.HistoryConfig{MaxRows: max(len(rows), 1), MaxBytes: math.MaxUint64, ChunkRows: 256})
+	for _, row := range rows {
+		require.NoError(t, history.Append(row, renderer.LineBound{End: len(row)}))
+	}
+	snapshot := copymode.NewSnapshot(history, renderer.NewFrame(0, 0), nil, nil)
+	snapshot.Width, snapshot.Height = width, height
+	return snapshot
+}
+
+func testSnapshot(t testing.TB, lines ...string) copymode.Snapshot {
 	rows := make([][]renderer.Cell, len(lines))
 	for i, line := range lines {
 		runes := []rune(line)
@@ -22,11 +36,11 @@ func testSnapshot(lines ...string) scopy.Snapshot {
 			rows[i][x] = renderer.Cell{Rune: r}
 		}
 	}
-	return scopy.NewSnapshotFromRows(rows, 40, 4)
+	return rowsSnapshot(t, rows, 40, 4)
 }
 
 func TestVisualSearchModelFiltersAndSelectsLineMatches(t *testing.T) {
-	m := New(testSnapshot("alpha", "beta alpha", "gamma"))
+	m := New(testSnapshot(t, "alpha", "beta alpha", "gamma"))
 
 	for _, r := range "alpha" {
 		m.Insert(r)
@@ -50,8 +64,8 @@ func TestVisualSearchModelFiltersAndSelectsLineMatches(t *testing.T) {
 // Typing refines previous matches incrementally; every intermediate result
 // must equal a full search for the same query.
 func TestVisualSearchIncrementalMatchesEqualFullSearch(t *testing.T) {
-	snapshot := testSnapshot("Snapshot ssh", "snap SNAPshot snapsh", "界snap 界snapshot", "none", "  snaps  ")
-	doc := scopy.NewDocument(snapshot, "")
+	snapshot := testSnapshot(t, "Snapshot ssh", "snap SNAPshot snapsh", "界snap 界snapshot", "none", "  snaps  ")
+	doc := copymode.NewDocument(snapshot, "")
 	steps := []struct {
 		name string
 		edit func(*Model)
@@ -75,18 +89,18 @@ func TestVisualSearchIncrementalMatchesEqualFullSearch(t *testing.T) {
 	for _, step := range steps {
 		t.Run(step.name, func(t *testing.T) {
 			step.edit(m)
-			require.Equal(t, scopy.FindMatches(doc, m.Query()), m.Matches(), "query %q", m.Query())
+			require.Equal(t, copymode.FindMatches(doc, m.Query()), m.Matches(), "query %q", m.Query())
 			require.NotEmpty(t, m.Matches(), "fixture must keep the query matching")
 		})
 	}
 	clone := m.Clone()
 	clone.Insert('s')
-	require.Equal(t, scopy.FindMatches(doc, clone.Query()), clone.Matches())
+	require.Equal(t, copymode.FindMatches(doc, clone.Query()), clone.Matches())
 }
 
 func TestVisualSearchNewSnapshotOwnsSourceRows(t *testing.T) {
 	rows := [][]renderer.Cell{{{Rune: 'a'}, {Rune: 'l'}, {Rune: 'p'}, {Rune: 'h'}, {Rune: 'a'}}}
-	m := New(scopy.NewSnapshotFromRows(rows, 40, 1))
+	m := New(rowsSnapshot(t, rows, 40, 1))
 
 	rows[0][0].Rune = 'z'
 	for _, r := range "alpha" {
@@ -99,7 +113,7 @@ func TestVisualSearchNewSnapshotOwnsSourceRows(t *testing.T) {
 }
 
 func TestVisualSearchCloneRetainsDocumentAndKeepsUIStateIndependent(t *testing.T) {
-	m := New(testSnapshot("alpha", "beta alpha"))
+	m := New(testSnapshot(t, "alpha", "beta alpha"))
 	for _, r := range "alpha" {
 		m.Insert(r)
 	}
@@ -118,7 +132,7 @@ func TestVisualSearchCloneRetainsDocumentAndKeepsUIStateIndependent(t *testing.T
 }
 
 func TestVisualSearchRenderDistinguishesMultipleMatchesOnSameLine(t *testing.T) {
-	m := New(testSnapshot("alpha alpha"))
+	m := New(testSnapshot(t, "alpha alpha"))
 	for _, r := range "alpha" {
 		m.Insert(r)
 	}
@@ -131,7 +145,7 @@ func TestVisualSearchRenderDistinguishesMultipleMatchesOnSameLine(t *testing.T) 
 }
 
 func TestVisualSearchRenderShowsInputAndLineResults(t *testing.T) {
-	m := New(testSnapshot("alpha", "beta alpha", "gamma"))
+	m := New(testSnapshot(t, "alpha", "beta alpha", "gamma"))
 	for _, r := range "alpha" {
 		m.Insert(r)
 	}
@@ -148,15 +162,16 @@ func TestVisualSearchCloneAllocationIsWidthIndependent(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping benchmark-driven allocation gate in short mode")
 	}
-	narrow := benchmarkVisualSearchCloneBytes(16)
-	wide := benchmarkVisualSearchCloneBytes(512)
+	narrow := benchmarkVisualSearchCloneBytes(t, 16)
+	wide := benchmarkVisualSearchCloneBytes(t, 512)
 	assertWidthIndependentCloneAllocations(t, narrow, wide)
 }
 
 // The comparison holds row and match counts equal. Model.Clone must copy only
 // mutable UI/match state, so a document-row clone is observable as width-scaled
 // B/op without relying on a Go-version-specific absolute allocation budget.
-func benchmarkVisualSearchCloneBytes(width int) int64 {
+func benchmarkVisualSearchCloneBytes(t *testing.T, width int) int64 {
+	t.Helper()
 	const rows = 256
 
 	line := strings.Repeat("x", width-7) + "needle"
@@ -164,7 +179,7 @@ func benchmarkVisualSearchCloneBytes(width int) int64 {
 	for i := range lines {
 		lines[i] = line
 	}
-	model := New(testSnapshot(lines...))
+	model := New(testSnapshot(t, lines...))
 	for _, r := range "needle" {
 		model.Insert(r)
 	}
@@ -197,7 +212,7 @@ func BenchmarkVisualSearchClone10KRows(b *testing.B) {
 	for i := range lines {
 		lines[i] = "immutable history row"
 	}
-	model := New(testSnapshot(lines...))
+	model := New(testSnapshot(b, lines...))
 	for _, r := range "history" {
 		model.Insert(r)
 	}
@@ -237,7 +252,7 @@ func TestVisualSearchRenderStyledUsesSemanticRoles(t *testing.T) {
 		{name: "input caret", x: 2, y: 0, want: base, why: "caret cell keeps base surface under the real cursor"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			m := New(testSnapshot("alpha"))
+			m := New(testSnapshot(t, "alpha"))
 			m.Insert('a')
 			frame := m.RenderStyled(domain.Size{Cols: 20, Rows: 4}, RenderStyles{Base: base, Selection: selection})
 			require.True(t, frame.At(tt.x, tt.y).Style.Equal(tt.want), tt.why)

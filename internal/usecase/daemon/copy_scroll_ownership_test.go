@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 func TestCopyCacheFailedPublicationAndRetry(t *testing.T) {
@@ -21,7 +21,7 @@ func TestCopyCacheFailedPublicationAndRetry(t *testing.T) {
 			state.floating = capturedFloatingRenderState{}
 			state.overlays = capturedOverlayRenderState{
 				copyActive: true, copyPaneID: "pane",
-				copyMode: scopy.NewMode(scopy.NewDocument(scopy.NewSnapshotFromRows([][]renderer.Cell{testRow("COPY")}, 6, 1), "")),
+				copyMode: copymode.NewMode(copymode.NewDocument(rowsSnapshot(t, [][]renderer.Cell{testRow("COPY")}, 6, 1), "")),
 			}
 			committed := composeFrame(state, composeCacheInput{})
 			require.True(t, committed.cache.valid)

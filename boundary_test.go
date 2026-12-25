@@ -86,6 +86,7 @@ var externalDependencyOwners = map[string][]packageLayer{
 	"bnema.dev/libnefer/mux/ssh":      {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/sshquic":  {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/unixsock": {layerAdapter},
+	"bnema.dev/libnefer/vt/copymode":  {layerUsecase},
 }
 
 func TestExternalDependencyBoundaries(t *testing.T) {

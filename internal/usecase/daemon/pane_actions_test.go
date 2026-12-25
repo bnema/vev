@@ -16,11 +16,11 @@ import (
 
 	"bnema.dev/libnefer/mux/layout"
 	renderer "bnema.dev/libnefer/vt"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol/wire"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 )
 
 func TestLayoutGenerationMutationBookkeeping(t *testing.T) {
@@ -659,7 +659,7 @@ func TestFocusDirMovesFocusAndExitsCopyMode(t *testing.T) {
 	stopOverlayTimersAtCleanup(t, ac)
 	ac.setSession(sess)
 	require.True(t, sess.registerAttachment(ac))
-	ac.overlays.copyMode = &scopy.Mode{}
+	ac.overlays.copyMode = &copymode.Mode{}
 
 	require.NoError(t, d.focusDir(sess, ac, layout.Right, nil))
 
@@ -740,7 +740,7 @@ func TestFinalPaneReapClearsCopyModeForEveryAttachment(t *testing.T) {
 		stopOverlayTimersAtCleanup(t, ac)
 		ac.setSession(sess)
 		require.True(t, sess.registerAttachment(ac))
-		ac.overlays.copyMode = &scopy.Mode{}
+		ac.overlays.copyMode = &copymode.Mode{}
 		ac.overlays.copyPane = pane
 	}
 

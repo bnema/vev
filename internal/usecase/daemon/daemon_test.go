@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"io"
 	"log/slog"
+	"math"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -15,6 +16,7 @@ import (
 
 	vt "bnema.dev/libnefer/vt"
 	renderer "bnema.dev/libnefer/vt/ansi"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
@@ -537,6 +539,19 @@ func testAttachmentTabIndex(sess *session) int {
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	return testAttachmentTabIndexLocked(sess)
+}
+
+// rowsSnapshot captures rows as the history of an empty screen, each a hard
+// logical line, seen through a width by height viewport.
+func rowsSnapshot(t testing.TB, rows [][]renderer.Cell, width, height int) copymode.Snapshot {
+	t.Helper()
+	history := vt.NewHistory(vt.HistoryConfig{MaxRows: max(len(rows), 1), MaxBytes: math.MaxUint64, ChunkRows: 256})
+	for _, row := range rows {
+		require.NoError(t, history.Append(row, vt.LineBound{End: len(row)}))
+	}
+	snapshot := copymode.NewSnapshot(history, renderer.NewFrame(0, 0), nil, nil)
+	snapshot.Width, snapshot.Height = width, height
+	return snapshot
 }
 
 func testRow(text string) []renderer.Cell {

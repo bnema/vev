@@ -18,11 +18,11 @@ import (
 	"bnema.dev/libnefer/mux/layout"
 	vt "bnema.dev/libnefer/vt"
 	renderer "bnema.dev/libnefer/vt/ansi"
+	"bnema.dev/libnefer/vt/copymode"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
@@ -125,9 +125,9 @@ func TestComposeCopyClientFrameConcurrentPaneOutput(t *testing.T) {
 		tb := testAttachmentTab(sess)
 		pane := tb.focusedPane()
 		pane.mu.Lock()
-		snap := scopy.NewSnapshot(pane.history, pane.screen, pane.screen.LineBounds(), nil)
+		snap := copymode.NewSnapshot(pane.history, pane.screen, pane.screen.LineBounds(), nil)
 		pane.mu.Unlock()
-		mode := scopy.NewMode(scopy.NewDocument(snap, domain.DefaultWordSeparators))
+		mode := copymode.NewMode(copymode.NewDocument(snap, domain.DefaultWordSeparators))
 
 		base := renderer.NewFrame(80, 25)
 		target := domain.Rect{X: 0, Y: 1, Width: 80, Height: 23}
@@ -161,8 +161,8 @@ func TestCopyModeFrameIncludesTopAndBottomChrome(t *testing.T) {
 		tb := testAttachmentTab(sess)
 		tb.focusedPane().screen = vt.NewScreen(12, 3)
 		tb.focusedPane().screen.Write([]byte("live"))
-		snap := scopy.NewSnapshot(tb.focusedPane().history, tb.focusedPane().screen, tb.focusedPane().screen.LineBounds(), nil)
-		mode := scopy.NewMode(scopy.NewDocument(snap, domain.DefaultWordSeparators))
+		snap := copymode.NewSnapshot(tb.focusedPane().history, tb.focusedPane().screen, tb.focusedPane().screen.LineBounds(), nil)
+		mode := copymode.NewMode(copymode.NewDocument(snap, domain.DefaultWordSeparators))
 
 		bars := barState{status: sess.statusSegments(true)}
 		content := domain.Rect{Width: tb.size.Cols, Height: tb.size.Rows}
@@ -452,7 +452,7 @@ func TestScrollbackEvictionFeedsCopyModeYank(t *testing.T) {
 			win.mu.Unlock()
 			require.NotNil(t, p)
 			p.mu.Lock()
-			held := scopy.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil).Len()
+			held := copymode.NewSnapshot(p.history, p.screen, p.screen.LineBounds(), nil).Len()
 			p.mu.Unlock()
 			require.GreaterOrEqual(t, held, 12, "pane reader did not ingest every line at quiescence")
 		}
@@ -551,7 +551,7 @@ func TestCopyModeOversizedYankShowsTooLargeFeedback(t *testing.T) {
 		d, sess, ac, sends := newManualSessionWithPTYs(t, p)
 		stopOverlayTimersAtCleanup(t, ac)
 		installTestHistory(sess.tabs[0].focusedPane(), vt.HistoryConfig{MaxRows: 1})
-		longLine := strings.Repeat("x", scopy.OSC52MaxPayloadBytes+1)
+		longLine := strings.Repeat("x", copymode.OSC52MaxPayloadBytes+1)
 		sess.tabs[0].focusedPane().screen.Resize(len(longLine), 1)
 		writeTestRow(sess.tabs[0].focusedPane().screen, 0, longLine)
 
@@ -827,7 +827,7 @@ func TestFloatingCopyModeWheelUsesCapturedSnapshot(t *testing.T) {
 		}
 		fp.screen.Write([]byte("live"))
 		fp.mu.Lock()
-		total := scopy.NewSnapshot(fp.history, fp.screen, fp.screen.LineBounds(), nil).Len()
+		total := copymode.NewSnapshot(fp.history, fp.screen, fp.screen.LineBounds(), nil).Len()
 		fp.mu.Unlock()
 
 		d.enterCopyMode(sess, ac)
@@ -947,7 +947,7 @@ func TestComposeCopyClientFrameStylesStatusContentAndSurround(t *testing.T) {
 			base := renderer.NewFrame(20, 8)
 			pane := newPane("split", nil, domain.Size{Cols: 12, Rows: 2})
 			pane.screen.Write([]byte("copy"))
-			mode := scopy.NewMode(scopy.NewDocument(scopy.NewSnapshot(pane.history, pane.screen, pane.screen.LineBounds(), nil), domain.DefaultWordSeparators))
+			mode := copymode.NewMode(copymode.NewDocument(copymode.NewSnapshot(pane.history, pane.screen, pane.screen.LineBounds(), nil), domain.DefaultWordSeparators))
 			if tt.selectMode {
 				mode.ToggleLineSelection()
 			}

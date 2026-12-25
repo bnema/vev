@@ -20,7 +20,6 @@ import (
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
 	"bnema.dev/vev/internal/testutil/replaytest"
-	scopy "bnema.dev/vev/internal/usecase/copy"
 	"bnema.dev/vev/internal/usecase/notices"
 	"bnema.dev/vev/internal/usecase/palette"
 	promptui "bnema.dev/vev/internal/usecase/prompt"
@@ -625,7 +624,7 @@ func TestCaptureOverlayLayersRendersEveryModelToResolvedInner(t *testing.T) {
 		layout: capturedTabLayout{area: domain.Rect{Width: 79, Height: 38}},
 		styles: fallbackChromeStyles,
 	}
-	snapshot := scopy.NewSnapshotFromRows(nil, 79, 38)
+	snapshot := rowsSnapshot(t, nil, 79, 38)
 	snap := &overlayRenderSnapshot{
 		copySearchModel:      visualsearch.New(snapshot),
 		noticesOverlayActive: true,

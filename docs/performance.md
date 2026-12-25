@@ -183,7 +183,7 @@ Focused benchmarks for specific paths:
 
 | Path | Command |
 |---|---|
-| Copy-mode search over 12k rows | `go test ./internal/usecase/copy -run '^$' -bench '^BenchmarkFindMatches12K$' -benchmem` |
+| Copy-mode search over 12k rows | `go test bnema.dev/libnefer/vt/copymode -run '^$' -bench '^BenchmarkFindMatches12K$' -benchmem` |
 | Snapshot publication bytes and time | `go test ./internal/usecase/daemon -run '^$' -bench '^BenchmarkDaemonIncrementalSnapshotRepository$' -benchmem` |
 | UI mirror flush with `--ui-observe`/`--ui-control` | `go test ./internal/adapters/uiterm -run '^$' -bench '^BenchmarkTerminalMirrorFlush$' -benchmem` |
 
@@ -233,6 +233,6 @@ to measure work rather than sleep time:
 ```sh
 go test ./internal/usecase/daemon -run '^$' \
   -bench '^BenchmarkDaemonHistoryCopyScroll$' -benchmem -count=3
-go test ./internal/usecase/daemon ./internal/usecase/copy -race \
+go test ./internal/usecase/daemon bnema.dev/libnefer/vt/copymode -race \
   -run 'TestCopyScrollAnimation|TestCopyWheel|TestScrollRows|TestRenderRowsRange'
 ```
