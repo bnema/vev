@@ -344,6 +344,28 @@ func (d *Daemon) handleCopyInput(ac *attachedClient, data []byte) {
 	}
 }
 
+// sgrMouseIntro opens every SGR mouse report.
+const sgrMouseIntro = "\x1b[<"
+
+// resumeCopyMouseReport hands copy mode's pending escape bytes back to the mouse
+// scanner when data shows that they begin a report cut between two reads. The
+// scanner only holds a report once it has the whole introducer.
+func (ac *attachedClient) resumeCopyMouseReport(data []byte) []byte {
+	rt := ac.overlays
+	rt.copyMu.Lock()
+	defer rt.copyMu.Unlock()
+	if rt.copyMode == nil || len(rt.copyPending) == 0 {
+		return data
+	}
+	joined := append(append([]byte(nil), rt.copyPending...), data...)
+	if n := min(len(joined), len(sgrMouseIntro)); string(joined[:n]) != sgrMouseIntro[:n] {
+		return data
+	}
+	rt.copyPending = nil
+	rt.copyESC.stop()
+	return joined
+}
+
 // routeCopySearchInputLocked requires rt.copyMu, not d.mu.
 func (d *Daemon) routeCopySearchInputLocked(rt *overlayRuntime, data []byte) (changed, closeSearch, accepted bool) {
 	routeOverlayBytes(data, &rt.copySearchPending, overlayEvents{rune: func(r rune) { rt.copySearch.Insert(r); changed = true }, backspace: func() { rt.copySearch.Backspace(); changed = true }, enter: func() {

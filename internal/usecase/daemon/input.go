@@ -38,7 +38,7 @@ func (d *Daemon) handleInput(_ *session, ac *attachedClient, data []byte) {
 		// selection and close messages act, on the control path.
 		return
 	}
-	ac.mouseScan.Scan(data,
+	ac.mouseScan.Scan(ac.resumeCopyMouseReport(data),
 		func(ev mouse.Event) { d.handleMouse(ac, ev) },
 		func(b []byte) {
 			if ac.overlays.HandleInput(d, ac.legacyKeys(b)) {
@@ -57,7 +57,7 @@ func (d *Daemon) handleInputForAttachment(effect *attachmentEffect, data []byte)
 		// input, mouse included, until it closes or is released unacquired.
 		return
 	}
-	ac.mouseScan.Scan(data,
+	ac.mouseScan.Scan(ac.resumeCopyMouseReport(data),
 		func(ev mouse.Event) {
 			if effect.current() {
 				d.handleMouse(ac, ev)

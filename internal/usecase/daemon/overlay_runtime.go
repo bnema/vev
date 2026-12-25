@@ -296,8 +296,14 @@ func (rt *overlayRuntime) HandleInput(d *Daemon, data []byte, effects ...*attach
 		return false
 	}
 	ac := rt.ac
+	// A bare ESC or ESC[ may begin a wheel report cut between two reads: it
+	// must not cancel the scroll that report will extend. A downward scroll
+	// stops all the same: at the bottom it closes copy mode, and the rest of
+	// the report would then be typed into the pane.
 	rt.copyMu.Lock()
-	rt.stopCopyScrollLocked()
+	if rt.copyScroll.remaining > 0 || string(data) != "\x1b" && string(data) != "\x1b[" {
+		rt.stopCopyScrollLocked()
+	}
 	rt.copyMu.Unlock()
 	var effect *attachmentEffect
 	if len(effects) != 0 {
