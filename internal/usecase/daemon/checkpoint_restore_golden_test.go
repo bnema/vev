@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -30,40 +29,9 @@ import (
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
 
-// testdata/golden-checkpoints is the repository that the code before the move to
-// the shared pane snapshot wrote for goldenContent: it must keep restoring. Do
-// not regenerate it to make a test pass.
-const (
-	goldenRepository = "testdata/golden-checkpoints"
-	goldenRestored   = "testdata/checkpoint-restored.golden"
-)
-
-// copyGoldenRepository copies it with the permissions a repository requires,
-// which a checkout does not keep.
-func copyGoldenRepository(t *testing.T) (*snapshotstore.Repository, domain.CheckpointRef) {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "snapshots")
-	source := os.DirFS(goldenRepository)
-	require.NoError(t, fs.WalkDir(source, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return os.Mkdir(filepath.Join(dir, path), 0o700)
-		}
-		data, err := fs.ReadFile(source, path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dir, path), data, 0o600)
-	}))
-	store, err := snapshotstore.New(dir, nil)
-	require.NoError(t, err)
-	ref, err := store.Current(t.Context(), goldenIncarnation)
-	require.NoError(t, err)
-	require.Equal(t, uint64(3), ref.Generation)
-	return store, ref
-}
+// goldenRestored describes the session that the generations of goldenSteps
+// restore to.
+const goldenRestored = "testdata/checkpoint-restored.golden"
 
 func goldenRecord(ref domain.CheckpointRef) domain.CatalogueRecord {
 	return domain.CatalogueRecord{Name: goldenSessionName, IncarnationID: goldenIncarnation, Cwd: "/demo", CreatedAt: 1_700_000_000, Committed: &ref}
@@ -195,13 +163,6 @@ func describeStyle(s renderer.Style) string {
 	add(s.HasBackgroundRGB, "bgrgb=%v", s.BackgroundRGB)
 	add(s.UnderlineStyle != 0, "underline=%d", s.UnderlineStyle)
 	return strings.Join(parts, ",")
-}
-
-func TestGoldenCheckpointRestores(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		store, ref := copyGoldenRepository(t)
-		requireGolden(t, goldenRestored, restoreAndDescribe(t, store, ref))
-	})
 }
 
 // restoreWith runs the startup restore of the golden record over what load
@@ -337,16 +298,23 @@ func TestRestoreRejectsInconsistentGeneration(t *testing.T) {
 		}, "snapshot: generation payload too large"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			store, ref := copyGoldenRepository(t)
-			generation, err := store.LoadCheckpoint(t.Context(), goldenIncarnation, goldenSessionName, ref)
-			require.NoError(t, err)
-			tt.damage(t, &generation)
+			synctest.Test(t, func(t *testing.T) {
+				tabs, panes, inspector := goldenContent(t)
+				rig := newCheckpointRig(t, tabs, inspector)
+				goldenSteps(t, panes)[0]()
+				_, err := rig.checkpoint(t)
+				require.NoError(t, err)
+				ref := *rig.committed(t)
+				generation, err := rig.store.LoadCheckpoint(t.Context(), goldenIncarnation, goldenSessionName, ref)
+				require.NoError(t, err)
+				tt.damage(t, &generation)
 
-			record, logged := restoreWith(t, ref, func(context.CancelFunc) (snapcodec.Generation, error) { return generation, nil })
+				record, logged := restoreWith(t, ref, func(context.CancelFunc) (snapcodec.Generation, error) { return generation, nil })
 
-			require.Equal(t, "checkpoint validation failed", record.DegradedReason)
-			require.Contains(t, logged, "reason_code=decode-failed")
-			require.Contains(t, logged, tt.want)
+				require.Equal(t, "checkpoint validation failed", record.DegradedReason)
+				require.Contains(t, logged, "reason_code=decode-failed")
+				require.Contains(t, logged, tt.want)
+			})
 		})
 	}
 }

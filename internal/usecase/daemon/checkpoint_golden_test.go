@@ -27,7 +27,7 @@ import (
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
 
-// These tests pin what a user's saved sessions look like today, through the
+// These tests pin what a saved session looks like, through the
 // capture, publication and restore of a whole session. They use only synthetic
 // content. Panes are sorted by ID wherever they are compared: capture reads
 // them from a map, so their order in a manifest changes from run to run.
@@ -348,7 +348,7 @@ func TestCheckpointGenerationsGolden(t *testing.T) {
 		}
 		requireGolden(t, goldenRecords, out.String())
 
-		// What was just written restores as the committed golden repository does.
+		// What was just written restores as the golden description says.
 		requireGolden(t, goldenRestored, restoreAndDescribe(t, rig.store, *parent))
 	})
 }
