@@ -9,7 +9,6 @@ import (
 
 	"bnema.dev/libnefer/mux/layout"
 	snapcodec "bnema.dev/libnefer/mux/snapshot"
-	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 )
 
@@ -45,8 +44,9 @@ type snapshotCapture struct {
 	defaultTab           uint16
 	tabs                 []snapshotCaptureTab
 	publicationContext   context.Context
-	sealedRefs           map[*vt.HistoryChunk]snapcodec.ObjectRef // set by the single encoder worker
-	coordinatorDiscarded bool                                     // guarded by session.snapshotMu
+	build                *snapcodec.Build   // set with manifest by the single encoder worker
+	manifest             snapcodec.Manifest // what build committed to
+	coordinatorDiscarded bool               // guarded by session.snapshotMu
 	// normalWorkerAdmitted is set before snapshots.jobs admission and immutable
 	// until completion; final-queue captures leave it false.
 	normalWorkerAdmitted bool

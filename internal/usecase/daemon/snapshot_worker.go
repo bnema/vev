@@ -149,7 +149,7 @@ func (d *Daemon) publishSnapshotCapture(workerCtx context.Context, workerID uint
 	}
 	d.clearSnapshotWorkerInFlight(workerID, capture)
 	if err == nil && workerCtx.Err() == nil {
-		markSnapshotCaptureObjectsPublished(capture)
+		capture.build.Commit(capture.manifest)
 	}
 	if err != nil && workerCtx.Err() == nil && publicationContext.Err() == nil {
 		// Global, not session-scoped: by now the session may already be torn

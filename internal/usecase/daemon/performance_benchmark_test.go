@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -50,7 +49,7 @@ func TestCountingSnapshotRepositoryDoesNotRewriteKnownObjects(t *testing.T) {
 	require.Zero(t, repository.metrics().objectBytes, "filesystem repositories retain immutable content-addressed objects")
 }
 
-func TestIncrementalSnapshotMetricsWriteNoUnchangedHistoryBlobsAndBoundCache(t *testing.T) {
+func TestIncrementalSnapshotMetricsWriteNoUnchangedHistoryBlobs(t *testing.T) {
 	fixture := newPerformanceFixture(t, performanceConfig{size: domain.Size{Cols: 120, Rows: 40}, panes: 1, historyRows: perfHistoryRows})
 
 	publishBenchmarkSnapshot(t, fixture, 1)
@@ -63,7 +62,6 @@ func TestIncrementalSnapshotMetricsWriteNoUnchangedHistoryBlobsAndBoundCache(t *
 	require.Zero(t, metrics.objectBytes)
 	require.Positive(t, metrics.manifestBytes)
 	require.Equal(t, uint64(snapshotHeadBytes), metrics.headBytes)
-	require.LessOrEqual(t, benchmarkSnapshotCacheBytes(fixture.sess), snapshotChunkCacheLimit)
 }
 
 func TestDaemonSnapshotDoesNotResupplyUnchangedTenThousandChunkHistory(t *testing.T) {
@@ -73,13 +71,6 @@ func TestDaemonSnapshotDoesNotResupplyUnchangedTenThousandChunkHistory(t *testin
 	// Publish synchronously so the 10k-row setup cannot race the test deadline.
 	publishBenchmarkSnapshot(t, fixture, 1)
 
-	var copies atomic.Uint64
-	fixture.sess.snapshotMu.Lock()
-	fixture.sess.snapshotChunkCache.copyObject = func(object snapcodec.Object) snapcodec.Object {
-		copies.Add(1)
-		return copySnapshotObject(object)
-	}
-	fixture.sess.snapshotMu.Unlock()
 	fixture.snapshots.reset()
 	fixture.activePane.mu.Lock()
 	fixture.activePane.screen.Write([]byte("\x1b[1;1Hchanged"))
@@ -93,7 +84,6 @@ func TestDaemonSnapshotDoesNotResupplyUnchangedTenThousandChunkHistory(t *testin
 	metrics := fixture.snapshots.metrics()
 	require.Equal(t, uint64(1), metrics.writes)
 	require.Zero(t, metrics.suppliedHistoryBytes, "retained sealed history must not be resupplied")
-	require.Zero(t, copies.Load(), "retained sealed history must not be deep-copied")
 	require.Positive(t, metrics.suppliedObjectBytes, "changed tail and recovery transcript must still be supplied")
 	requireCompleteSnapshotManifest(t, fixture.snapshots, fixture.sess.name)
 }
@@ -139,7 +129,6 @@ func TestIncrementalSnapshotMetricScenarios(t *testing.T) {
 			} else {
 				require.Zero(t, metrics.historyBlobBytes)
 			}
-			require.LessOrEqual(t, benchmarkSnapshotCacheBytes(fixture.sess), snapshotChunkCacheLimit)
 		})
 	}
 }
@@ -395,7 +384,7 @@ func BenchmarkDaemonHistorySnapshotCapture(b *testing.B) {
 // BenchmarkDaemonIncrementalSnapshotRepository measures the complete
 // content-addressed publication path against a filesystem-equivalent byte
 // counter. Each scenario reports persisted VEVO, VEVM, and VEVH bytes, plus
-// allocation/time and the per-session encoded-history cache high-water mark.
+// allocation and time.
 func BenchmarkDaemonIncrementalSnapshotRepository(b *testing.B) {
 	for _, scenario := range snapshotBenchmarkScenarios {
 		b.Run(scenario.name, func(b *testing.B) {
@@ -551,8 +540,7 @@ var snapshotBenchmarkScenarios = []snapshotBenchmarkScenario{
 
 func benchmarkIncrementalSnapshotRepository(b *testing.B, scenario snapshotBenchmarkScenario) {
 	var (
-		metrics        countingSnapshotMetrics
-		peakCacheBytes int
+		metrics countingSnapshotMetrics
 	)
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -589,7 +577,6 @@ func benchmarkIncrementalSnapshotRepository(b *testing.B, scenario snapshotBench
 			b.StopTimer()
 
 			metrics = addCountingSnapshotMetrics(metrics, fixture.snapshots.metrics())
-			peakCacheBytes = max(peakCacheBytes, benchmarkSnapshotCacheBytes(fixture.sess))
 		}()
 		// B.Loop requires the timer to be running at the next iteration.
 		b.StartTimer()
@@ -598,10 +585,7 @@ func benchmarkIncrementalSnapshotRepository(b *testing.B, scenario snapshotBench
 	if scenario.unchanged && metrics.historyBlobBytes != 0 {
 		b.Fatalf("unchanged snapshot wrote %d history blob bytes", metrics.historyBlobBytes)
 	}
-	if peakCacheBytes > snapshotChunkCacheLimit {
-		b.Fatalf("snapshot cache peak = %d, limit = %d", peakCacheBytes, snapshotChunkCacheLimit)
-	}
-	benchmarkReportSnapshotRepositoryMetrics(b, metrics, b.N, peakCacheBytes)
+	benchmarkReportSnapshotRepositoryMetrics(b, metrics, b.N)
 }
 
 func validateSnapshotBenchmarkFixture(b *testing.B, fixture *performanceFixture, scenario snapshotBenchmarkScenario) {
@@ -651,7 +635,7 @@ func publishBenchmarkSnapshot(b testing.TB, fixture *performanceFixture, generat
 	fixture.sess.snapshotPublishedGeneration = generation
 	fixture.sess.snapshotPublishedCheckpoint = &checkpoint
 	fixture.sess.snapshotMu.Unlock()
-	markSnapshotCaptureObjectsPublished(capture)
+	capture.build.Commit(capture.manifest)
 }
 
 func mutateBenchmarkTranscript(fixture *performanceFixture, operation int) {
@@ -676,16 +660,7 @@ func mutateBenchmarkSealedChunk(fixture *performanceFixture, operation int) {
 	}
 }
 
-func benchmarkSnapshotCacheBytes(sess *session) int {
-	sess.snapshotMu.Lock()
-	defer sess.snapshotMu.Unlock()
-	if sess.snapshotChunkCache == nil {
-		return 0
-	}
-	return sess.snapshotChunkCache.used
-}
-
-func benchmarkReportSnapshotRepositoryMetrics(b *testing.B, metrics countingSnapshotMetrics, operations int, peakCacheBytes int) {
+func benchmarkReportSnapshotRepositoryMetrics(b *testing.B, metrics countingSnapshotMetrics, operations int) {
 	b.Helper()
 	if operations == 0 {
 		return
@@ -695,7 +670,6 @@ func benchmarkReportSnapshotRepositoryMetrics(b *testing.B, metrics countingSnap
 	b.ReportMetric(float64(metrics.historyBlobBytes)/perOperation, "historyblobbytes/op")
 	b.ReportMetric(float64(metrics.manifestBytes)/perOperation, "manifestbytes/op")
 	b.ReportMetric(float64(metrics.headBytes)/perOperation, "headbytes/op")
-	b.ReportMetric(float64(peakCacheBytes), "peakcachebytes")
 }
 
 func benchmarkDaemonSnapshotRestore(b *testing.B) {

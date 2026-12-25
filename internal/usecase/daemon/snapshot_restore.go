@@ -310,7 +310,7 @@ func (d *Daemon) restoreSnapshotPane(ctx, tabCtx context.Context, restore restor
 func (d *Daemon) newRestoredSession(snap checkpointSession, sctx context.Context, cancel context.CancelFunc, tabs []*tab, live liveState) *session {
 	// Restored sessions keep ordered tabs; attachment repair deterministically
 	// selects the first tab instead of restoring an interactive client view.
-	sess := &session{sessionCore: sessionCore{name: snap.Name, createdAt: int64(snap.CreatedAt)}, ctx: sctx, cancel: cancel, tabs: tabs, env: copyEnvironment(d.baseEnv), envProvisional: true, snapshotWake: d.snapshots.wake, snapshotChunkCache: newSnapshotChunkCache(snapshotChunkCacheLimit)}
+	sess := &session{sessionCore: sessionCore{name: snap.Name, createdAt: int64(snap.CreatedAt)}, ctx: sctx, cancel: cancel, tabs: tabs, env: copyEnvironment(d.baseEnv), envProvisional: true, snapshotWake: d.snapshots.wake}
 	// Restored tabs remain private until persistAndRegisterRestoredSession.
 	// Initialize owners now so registration and reader startup cannot expose an
 	// ownerless pane.

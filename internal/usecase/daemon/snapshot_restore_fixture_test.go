@@ -21,7 +21,7 @@ func acceptancePublication(snapshot checkpointSession) (snapcodec.Publication, e
 				if err != nil {
 					return snapcodec.Publication{}, fmt.Errorf("snapshot fixture conversion: tab %q pane %q sealed chunk %d: marshal object: %w", tab.StableID, pane.ID, i, err)
 				}
-				outPane.Sealed = append(outPane.Sealed, objectRef(snapcodec.HistoryChunk, object))
+				outPane.Sealed = append(outPane.Sealed, fixtureRef(snapcodec.HistoryChunk, object))
 				objects = append(objects, object)
 			}
 			tail, err := snapcodec.MarshalObject(snapcodec.HistoryTail, pane.History.Tail)
@@ -32,7 +32,7 @@ func acceptancePublication(snapshot checkpointSession) (snapcodec.Publication, e
 			if err != nil {
 				return snapcodec.Publication{}, fmt.Errorf("snapshot fixture conversion: tab %q pane %q recovery transcript: marshal object: %w", tab.StableID, pane.ID, err)
 			}
-			outPane.Tail, outPane.Transcript = objectRef(snapcodec.HistoryTail, tail), objectRef(snapcodec.RecoveryTranscript, transcript)
+			outPane.Tail, outPane.Transcript = fixtureRef(snapcodec.HistoryTail, tail), fixtureRef(snapcodec.RecoveryTranscript, transcript)
 			objects = append(objects, tail, transcript)
 			outTab.Panes = append(outTab.Panes, outPane)
 		}
@@ -43,4 +43,8 @@ func acceptancePublication(snapshot checkpointSession) (snapcodec.Publication, e
 		return snapcodec.Publication{}, fmt.Errorf("snapshot fixture conversion: marshal manifest: %w", err)
 	}
 	return snapcodec.Publication{IncarnationID: incarnation, Name: snapshot.Name, Generation: 1, Manifest: encoded, Objects: objects}, nil
+}
+
+func fixtureRef(kind snapcodec.ObjectKind, object snapcodec.Object) snapcodec.ObjectRef {
+	return snapcodec.ObjectRef{Kind: kind, Digest: object.Digest, Size: uint32(len(object.Data))}
 }

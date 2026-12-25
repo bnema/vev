@@ -1,82 +1,39 @@
 package daemon
 
 import (
-	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
-	renderer "bnema.dev/libnefer/vt/ansi"
 )
 
-func TestSnapshotChunkCacheIsScopedToNamedSession(t *testing.T) {
+// What one session recorded is not omitted from the publication of another,
+// even for the same history.
+func TestSnapshotEncodingIsScopedToSession(t *testing.T) {
 	d := New(nil, nil, nil)
 	a := newSnapshotTestSession(t, "a", false, "/a")
 	b := newSnapshotTestSession(t, "b", false, "/b")
-	a.snapshotChunkCache = newSnapshotChunkCache(snapshotChunkCacheLimit)
-	b.snapshotChunkCache = newSnapshotChunkCache(snapshotChunkCacheLimit)
-
-	// Eleven maximum-size chunks exceed the per-session 16 MiB cache budget.
-	// The cache keeps its warmed working set rather than admitting every
-	// oldest-to-newest scan miss.
-	aHistory := snapshotCacheHistory(t, 11, 'a')
-	aCapture := snapshotCacheCapture(a, aHistory, 1)
-	aFirst, err := d.incrementalPublication(aCapture)
-	require.NoError(t, err)
-	require.NotEmpty(t, aFirst.Objects)
-	require.LessOrEqual(t, a.snapshotChunkCache.used, a.snapshotChunkCache.limit)
-	require.LessOrEqual(t, a.snapshotChunkCache.limit, snapshotChunkCacheLimit)
-	require.Contains(t, a.snapshotChunkCache.byPtr, aHistory.Chunk(0), "session A should retain its warmed entry")
-
-	bHistory := snapshotCacheHistory(t, 1, 'b')
-	bCapture := snapshotCacheCapture(b, bHistory, 1)
-	_, err = d.incrementalPublication(bCapture)
-	require.NoError(t, err)
-	require.Contains(t, b.snapshotChunkCache.byPtr, bHistory.Chunk(0))
-
-	inFlightBytes := append([]byte(nil), aFirst.Objects[0].Data...)
-	aSecond := snapshotCacheCapture(a, snapshotCacheHistory(t, 1, 'z'), 2)
-	_, err = d.incrementalPublication(aSecond)
-	require.NoError(t, err)
-	require.True(t, bytes.Equal(inFlightBytes, aFirst.Objects[0].Data), "cache pruning must not mutate queued publication bytes")
-	require.LessOrEqual(t, a.snapshotChunkCache.used, snapshotChunkCacheLimit)
-
-	_, err = d.incrementalPublication(snapshotCacheCapture(b, bHistory, 2))
-	require.NoError(t, err)
-	require.Contains(t, b.snapshotChunkCache.byPtr, bHistory.Chunk(0), "session A eviction must not affect session B")
-	require.LessOrEqual(t, b.snapshotChunkCache.used, snapshotChunkCacheLimit)
-}
-
-func snapshotCacheHistory(t *testing.T, chunks int, first rune) vt.HistorySnapshotView {
-	t.Helper()
-	history := vt.NewHistory(vt.HistoryConfig{MaxRows: chunks * 256, ChunkRows: 256})
-	for row := 0; row < chunks*256; row++ {
-		cells := make([]renderer.Cell, 160)
-		for col := range cells {
-			cells[col] = renderer.Cell{Rune: first + rune((row+col)%26)}
+	history := vt.NewHistory(vt.HistoryConfig{MaxRows: 2, ChunkRows: 1})
+	appendHistoryRow(t, history, testRow("shared"))
+	view := history.SnapshotView()
+	publish := func(sess *session) []snapcodec.ObjectKind {
+		capture := singlePaneCapture(sess, view)
+		publication, err := d.incrementalPublication(capture)
+		require.NoError(t, err)
+		capture.build.Commit(capture.manifest)
+		var kinds []snapcodec.ObjectKind
+		for _, object := range publication.Objects {
+			kind, err := snapcodec.PreflightObject(object.Data)
+			require.NoError(t, err)
+			kinds = append(kinds, kind)
 		}
-		appendHistoryRow(t, history, cells)
+		return kinds
 	}
-	return history.SnapshotView()
-}
+	whole := []snapcodec.ObjectKind{snapcodec.HistoryChunk, snapcodec.HistoryTail, snapcodec.RecoveryTranscript}
 
-func snapshotCacheCapture(sess *session, history vt.HistorySnapshotView, generation uint64) *snapshotCapture {
-	return &snapshotCapture{
-		session:     sess,
-		name:        sess.name,
-		incarnation: sess.incarnation,
-		generation:  generation,
-		tabs: []snapshotCaptureTab{{
-			stableID: "tab",
-			cols:     1,
-			rows:     1,
-			panes: []snapshotCapturePane{{
-				id:       "pane",
-				stableID: "pane",
-				terminal: snapcodec.PaneCapture{History: history, Screen: vt.NewScreen(1, 1).RecoveryTranscriptSnapshot()},
-			}},
-		}},
-	}
+	require.Equal(t, whole, publish(a))
+	require.Equal(t, whole, publish(b))
+	require.Equal(t, whole[1:], publish(a))
 }

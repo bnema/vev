@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/mux/layout"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
@@ -103,12 +104,11 @@ type session struct {
 	snapshotPublicationContext context.Context
 	snapshotPublicationCancel  context.CancelFunc
 	snapshotQuarantined        bool
-	// snapshotChunkCache retains encoded sealed history only for this named
-	// session. snapshotMu owns it so cache touches never contend with pane
-	// state or mutate bytes retained by queued/in-flight publications.
-	snapshotChunkCache *snapshotChunkCache
-	snapshotChanged    chan struct{}
-	snapshotWake       chan struct{}
+	// snapshotEncoder is created by the first checkpoint and dropped by
+	// teardown. It is guarded by snapshotMu.
+	snapshotEncoder *snapcodec.Encoder
+	snapshotChanged chan struct{}
+	snapshotWake    chan struct{}
 	// syncGen makes synchronized-output watchdog generations unique across all
 	// panes in this session.
 	syncGen atomic.Uint64
@@ -414,9 +414,6 @@ func (d *Daemon) createSessionLockedWithModeAndInactiveFence(name string, epheme
 		env:          env,
 		live:         live,
 		snapshotWake: d.snapshots.wake,
-	}
-	if !ephemeral && name != "" {
-		sess.snapshotChunkCache = newSnapshotChunkCache(snapshotChunkCacheLimit)
 	}
 	sess.mruAt.Store(lastUsedSeq)
 	sess.snapEligible.Store(!ephemeral && name != "")
@@ -1156,11 +1153,6 @@ func (d *Daemon) renameSession(sess *session, name string) error {
 	sess.snapEligible.Store(name != "")
 	sess.mu.Unlock()
 	d.mu.Unlock()
-	if wasEphemeral {
-		sess.snapshotMu.Lock()
-		sess.snapshotChunkCache = newSnapshotChunkCache(snapshotChunkCacheLimit)
-		sess.snapshotMu.Unlock()
-	}
 	markSnapshotDirty(sess)
 	if wasEphemeral && d.agents != nil {
 		// Naming an ephemeral session gives it a new lifecycle: re-key its
@@ -2007,7 +1999,7 @@ func (d *Daemon) killSessionWithSnapshotDeadlineAndCondition(sess *session, reas
 		// Joining first preserves byte ownership for a publication that is still
 		// encoding while this session is being torn down. Once Serve's shared
 		// budget expires, the worker is cancelled by its one final join instead;
-		// keep the cache reachable because an uncooperative writer may still be
+		// keep the encoder reachable because an uncooperative writer may still be
 		// encoding immutable state.
 		var quarantineDone <-chan struct{}
 		if retainSnapshotRetry {
@@ -2028,7 +2020,7 @@ func (d *Daemon) killSessionWithSnapshotDeadlineAndCondition(sess *session, reas
 		}
 		if joined {
 			sess.snapshotMu.Lock()
-			sess.snapshotChunkCache = nil
+			sess.snapshotEncoder = nil
 			sess.snapshotMu.Unlock()
 		}
 		if d.afterSessionKillQuarantine != nil {
