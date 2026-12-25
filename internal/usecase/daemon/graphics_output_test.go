@@ -1067,7 +1067,7 @@ func copyGraphicsTestMode(screen *vt.Screen, viewportTop int) *copymode.Mode {
 }
 
 func copyGraphicsDestinations(state *capturedRenderState) []graphics.PixelRect {
-	_, placements := composedGraphicsRecords(state)
+	_, placements := composedGraphicsRecords(state, nil)
 	destinations := make([]graphics.PixelRect, 0, len(placements))
 	for _, placement := range placements {
 		destinations = append(destinations, placement.dest)
@@ -1165,8 +1165,8 @@ func TestGraphicsOutputCopyModeAtBottomMatchesLiveProjection(t *testing.T) {
 	screen := copyGraphicsTestScreen(t, 2)
 	live := copyGraphicsTestState(screen, nil)
 	copied := copyGraphicsTestState(screen, copyGraphicsTestMode(screen, 2))
-	_, livePlacements := composedGraphicsRecords(live)
-	_, copyPlacements := composedGraphicsRecords(copied)
+	_, livePlacements := composedGraphicsRecords(live, nil)
+	_, copyPlacements := composedGraphicsRecords(copied, nil)
 	require.Len(t, livePlacements, 1)
 	require.Equal(t, livePlacements, copyPlacements, "keys and records must match the live projection")
 
@@ -1526,6 +1526,6 @@ func TestGraphicsOutputFloatingCoverageKeepsUncoveredCellPlacement(t *testing.T)
 			Inner:  domain.Rect{X: 1, Y: 1, Width: 18, Height: 2},
 		},
 	}
-	_, placements := composedGraphicsRecords(state)
+	_, placements := composedGraphicsRecords(state, nil)
 	require.Len(t, placements, 1, "an uncovered cell placement below a floating pane must stay visible")
 }

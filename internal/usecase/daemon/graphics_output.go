@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"strconv"
 	"sync/atomic"
@@ -86,6 +87,10 @@ type graphicsOutputState struct {
 	mayHaveEmitted bool
 	transform      graphicsOutputTransform
 	transformSet   bool
+	// digests remembers the content digests of the last projected assets, so an
+	// unchanged image is not hashed again. Each projection replaces the map,
+	// which is never written afterwards.
+	digests map[graphicsDigestSlot]graphicsDigest
 }
 
 type preparedGraphicsOutput struct {
@@ -208,6 +213,7 @@ func cloneGraphicsOutputState(in *graphicsOutputState) graphicsOutputState {
 	out.namespaceFence = in.namespaceFence
 	out.mayHaveEmitted = in.mayHaveEmitted
 	out.transform, out.transformSet = in.transform, in.transformSet
+	out.digests = in.digests
 	for key, asset := range in.assets {
 		out.assets[key] = asset
 	}
@@ -445,39 +451,68 @@ func graphicsSnapshotRecordsForSource(snapshot *graphics.Snapshot, source string
 }
 
 func graphicsSnapshotRecordsForSourceOrdered(snapshot *graphics.Snapshot, source string, paneOrder int, viewports ...graphics.Viewport) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
-	return graphicsSnapshotRecordsForSourceShifted(snapshot, source, paneOrder, 0, viewports...)
+	return projectGraphicsRecords(nil, snapshot, source, paneOrder, 0, viewports...)
 }
 
-// graphicsSnapshotRecordsForSourceShifted adds destShiftY pixels to every
-// visible fragment destination before keying it. Copy mode uses it to move a
-// frozen scene by the scrolled row count.
-func graphicsSnapshotRecordsForSourceShifted(snapshot *graphics.Snapshot, source string, paneOrder int, destShiftY int64, viewports ...graphics.Viewport) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
+// projectGraphicsRecords adds destShiftY pixels to every visible fragment
+// destination before keying it; copy mode uses it to move a frozen scene by the
+// scrolled row count. It finds the visible fragments first and then reads only
+// the assets they use, so a scrollback image costs no more than its placement.
+// Without viewports every asset and placement is projected.
+func projectGraphicsRecords(digests *graphicsDigests, snapshot *graphics.Snapshot, source string, paneOrder int, destShiftY int64, viewports ...graphics.Viewport) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
 	assets := make(map[string]graphics.AssetView)
 	placements := make(map[string]graphicsOutputPlacement)
 	if snapshot == nil {
 		return assets, placements
 	}
-	assetKeys := make(map[string]string)
-	for _, asset := range snapshot.Assets() {
-		key := graphicsAssetKeyForSource(source, asset)
+	assetKeys := make(map[graphics.AssetID]string)
+	addAsset := func(asset graphics.AssetView) string {
+		key := digests.assetKey(source, asset)
 		assets[key] = asset
-		assetKeys[asset.ID().String()] = key
+		assetKeys[asset.ID()] = key
+		return key
 	}
 
-	placementViews := snapshot.Placements()
 	if len(viewports) == 0 {
-		for order, placement := range placementViews {
-			addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKeys, placement.ID().String(), placement.AssetID().String(), placement.Source(), placement.Destination(), placement.Cells(), placement.Layer(), placementCellAxes(placement))
+		for _, asset := range snapshot.Assets() {
+			addAsset(asset)
+		}
+		for order, placement := range snapshot.Placements() {
+			addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKeys[placement.AssetID()], placement.ID().String(), placement.Source(), placement.Destination(), placement.Cells(), placement.Layer(), placementCellAxes(placement))
 		}
 		return assets, placements
 	}
 
-	byPlacementID := make(map[string]graphics.PlacementView, len(placementViews))
-	placementOrders := make(map[string]int, len(placementViews))
-	for order, placement := range placementViews {
-		id := placement.ID().String()
-		byPlacementID[id] = placement
-		placementOrders[id] = order
+	// Listing every placement is only needed once something is visible.
+	var all []graphics.PlacementView
+	add := func(fragments []graphics.VisibleFragment) {
+		if len(fragments) == 0 {
+			return
+		}
+		if all == nil {
+			all = snapshot.Placements()
+		}
+		// Fragments are a subsequence of the placements, in the same order.
+		order := 0
+		for _, fragment := range fragments {
+			for order < len(all) && all[order].ID() != fragment.PlacementID {
+				order++
+			}
+			if order == len(all) {
+				return
+			}
+			assetKey, known := assetKeys[fragment.AssetID]
+			if !known {
+				asset, ok := snapshot.Asset(fragment.AssetID)
+				if !ok {
+					continue
+				}
+				assetKey = addAsset(asset)
+			}
+			destination := fragment.Destination
+			destination.Y += destShiftY
+			addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKey, fragment.PlacementID.String(), fragment.Source, destination, fragment.Cells, all[order].Layer(), placementCellAxes(all[order]))
+		}
 	}
 	for _, viewport := range viewports {
 		if viewport.Pixels.Valid() && !viewport.Pixels.Empty() {
@@ -485,54 +520,20 @@ func graphicsSnapshotRecordsForSourceShifted(snapshot *graphics.Snapshot, source
 			// rectangles carry only cell dimensions (origin 0,0), not pane
 			// position, so intersecting them with a non-zero-origin viewport
 			// cell rectangle would falsely drop uncovered placements.
-			for _, fragment := range snapshot.VisiblePixelFragments(viewport.Pixels) {
-				placement, ok := byPlacementID[fragment.PlacementID.String()]
-				if !ok {
-					continue
-				}
-				order := placementOrders[fragment.PlacementID.String()]
-				destination := fragment.Destination
-				destination.Y += destShiftY
-				addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKeys, fragment.PlacementID.String(), fragment.AssetID.String(), fragment.Source, destination, fragment.Cells, placement.Layer(), placementCellAxes(placement))
-			}
+			add(snapshot.VisiblePixelFragments(viewport.Pixels))
 			continue
 		}
 		// A cell-only viewport is useful to callers that do not know pixel
 		// geometry. Cell-aware placements already carry enough information for
 		// the graphics package to map the clipped destination back to pixels.
 		if viewport.Cells.Valid() && !viewport.Cells.Empty() {
-			for _, fragment := range snapshot.VisibleFragments(viewport) {
-				placement, ok := byPlacementID[fragment.PlacementID.String()]
-				if !ok {
-					continue
-				}
-				order := placementOrders[fragment.PlacementID.String()]
-				destination := fragment.Destination
-				destination.Y += destShiftY
-				addGraphicsOutputPlacementForSourceOrdered(placements, source, paneOrder, order, assetKeys, fragment.PlacementID.String(), fragment.AssetID.String(), fragment.Source, destination, fragment.Cells, placement.Layer(), placementCellAxes(placement))
-			}
-		}
-	}
-	// A viewport is an attachment-local visibility boundary. Do not upload
-	// assets that have no visible placement in that boundary: a pane can retain
-	// decoded Kitty images after its last placement was erased, but those image
-	// records must not leak through a covered or collapsed projection.
-	if len(viewports) != 0 {
-		usedAssets := make(map[string]struct{}, len(placements))
-		for _, placement := range placements {
-			usedAssets[placement.asset] = struct{}{}
-		}
-		for key := range assets {
-			if _, ok := usedAssets[key]; !ok {
-				delete(assets, key)
-			}
+			add(snapshot.VisibleFragments(viewport))
 		}
 	}
 	return assets, placements
 }
 
-func addGraphicsOutputPlacementForSourceOrdered(dst map[string]graphicsOutputPlacement, source string, paneOrder, order int, assetKeys map[string]string, placementID, assetID string, sourceRect, destination graphics.PixelRect, cells graphics.CellRect, layer int64, axes graphicsCellAxes) {
-	assetKey := assetKeys[assetID]
+func addGraphicsOutputPlacementForSourceOrdered(dst map[string]graphicsOutputPlacement, source string, paneOrder, order int, assetKey, placementID string, sourceRect, destination graphics.PixelRect, cells graphics.CellRect, layer int64, axes graphicsCellAxes) {
 	if assetKey == "" {
 		return
 	}
@@ -556,8 +557,47 @@ func graphicsCellAxesKeySuffix(axes graphicsCellAxes) string {
 	}
 }
 
-func graphicsAssetKeyForSource(source string, asset graphics.AssetView) string {
-	digest := sha256.Sum256(asset.Encoded())
+// Asset IDs start again when a pane shows another scene (terminal reset,
+// alternate screen), so asset keys carry a content digest. A remembered digest
+// is reused only for an asset equal to the one it was computed from.
+type graphicsDigestSlot struct {
+	source string
+	asset  graphics.AssetID
+}
+
+type graphicsDigest struct {
+	asset graphics.AssetView
+	sum   [sha256.Size]byte
+}
+
+// graphicsDigests carries the digests of one frame's assets to the next. next
+// only receives the assets projected now, which bounds it to the visible ones.
+type graphicsDigests struct {
+	previous, next map[graphicsDigestSlot]graphicsDigest
+}
+
+func (d *graphicsDigests) sum(source string, asset graphics.AssetView) [sha256.Size]byte {
+	if d == nil {
+		return sha256.Sum256(asset.Encoded())
+	}
+	slot := graphicsDigestSlot{source: source, asset: asset.ID()}
+	known, ok := d.previous[slot]
+	// DeepEqual stops at once on shared storage, which is the unchanged case,
+	// and otherwise compares the bytes; neither copies them.
+	if !ok || !reflect.DeepEqual(known.asset, asset) {
+		known.sum = sha256.Sum256(asset.Encoded())
+	}
+	// Hold the current storage, so the next comparison is immediate.
+	known.asset = asset
+	if d.next == nil {
+		d.next = make(map[graphicsDigestSlot]graphicsDigest)
+	}
+	d.next[slot] = known
+	return known.sum
+}
+
+func (d *graphicsDigests) assetKey(source string, asset graphics.AssetView) string {
+	digest := d.sum(source, asset)
 	if source == "" {
 		return fmt.Sprintf("%s:%d:%d:%x", asset.ID().String(), asset.Width(), asset.Height(), digest)
 	}
@@ -818,6 +858,7 @@ func (s *graphicsOutputState) cleanup() {
 	s.pendingPlaces = make(map[uint64]uint64)
 	s.transform = graphicsOutputTransform{}
 	s.transformSet = false
+	s.digests = nil
 }
 
 func graphicsOutputViewportRect(content domain.Rect, geometry domain.Geometry) (graphics.Viewport, bool) {
@@ -994,7 +1035,7 @@ func graphicsOutputData(state *capturedRenderState, ac *attachedClient, reset bo
 // composedGraphicsRecords is the pane-layout projection boundary. It reads
 // only immutable captured snapshots and produces attachment-local keys and
 // placements. In particular, it never joins or mutates the generic VT scenes.
-func composedGraphicsRecords(state *capturedRenderState) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
+func composedGraphicsRecords(state *capturedRenderState, digests *graphicsDigests) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
 	assets := make(map[string]graphics.AssetView)
 	placements := make(map[string]graphicsOutputPlacement)
 	if state == nil {
@@ -1033,9 +1074,9 @@ func composedGraphicsRecords(state *capturedRenderState) (map[string]graphics.As
 		var paneAssets map[string]graphics.AssetView
 		var panePlacements map[string]graphicsOutputPlacement
 		if copyTarget {
-			paneAssets, panePlacements = copyModeGraphicsRecords(state.overlays.copyMode, pane.graphicsGeometry, source, index, viewports)
+			paneAssets, panePlacements = copyModeGraphicsRecords(digests, state.overlays.copyMode, pane.graphicsGeometry, source, index, viewports)
 		} else {
-			paneAssets, panePlacements = graphicsSnapshotRecordsForSourceOrdered(pane.graphics, source, index, viewports...)
+			paneAssets, panePlacements = projectGraphicsRecords(digests, pane.graphics, source, index, 0, viewports...)
 		}
 		mergeGraphicsRecords(assets, placements, paneAssets, panePlacements, transform)
 	}
@@ -1054,9 +1095,9 @@ func composedGraphicsRecords(state *capturedRenderState) (map[string]graphics.As
 			var paneAssets map[string]graphics.AssetView
 			var panePlacements map[string]graphicsOutputPlacement
 			if copyActive && copyFloating {
-				paneAssets, panePlacements = copyModeGraphicsRecords(state.overlays.copyMode, state.floating.pane.graphicsGeometry, source, len(state.panes), viewports)
+				paneAssets, panePlacements = copyModeGraphicsRecords(digests, state.overlays.copyMode, state.floating.pane.graphicsGeometry, source, len(state.panes), viewports)
 			} else {
-				paneAssets, panePlacements = graphicsSnapshotRecordsForSourceOrdered(state.floating.pane.graphics, source, len(state.panes), viewports...)
+				paneAssets, panePlacements = projectGraphicsRecords(digests, state.floating.pane.graphics, source, len(state.panes), 0, viewports...)
 			}
 			mergeGraphicsRecords(assets, placements, paneAssets, panePlacements, transform)
 		}
@@ -1084,7 +1125,7 @@ func graphicsCopyTarget(state *capturedRenderState) (floating bool, tiled layout
 // document. The copy view shows live-screen row r at r+shift, where shift is
 // the history length minus the viewport top. Clipping happens in pixel space
 // only, because placement cell rectangles carry no position.
-func copyModeGraphicsRecords(mode *copymode.Mode, geometry domain.Geometry, source string, paneOrder int, viewports []graphics.Viewport) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
+func copyModeGraphicsRecords(digests *graphicsDigests, mode *copymode.Mode, geometry domain.Geometry, source string, paneOrder int, viewports []graphics.Viewport) (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
 	empty := func() (map[string]graphics.AssetView, map[string]graphicsOutputPlacement) {
 		return map[string]graphics.AssetView{}, map[string]graphicsOutputPlacement{}
 	}
@@ -1115,7 +1156,7 @@ func copyModeGraphicsRecords(mode *copymode.Mode, geometry domain.Geometry, sour
 	if len(shifted) == 0 {
 		return empty()
 	}
-	return graphicsSnapshotRecordsForSourceShifted(snapshot, source, paneOrder, shift, shifted...)
+	return projectGraphicsRecords(digests, snapshot, source, paneOrder, shift, shifted...)
 }
 
 func graphicsSourceKey(state *capturedRenderState, paneID layout.PaneID, stableID domain.PaneStableID, floating bool) string {
@@ -1288,7 +1329,9 @@ func graphicsOutputDataWithDaemonLimit(d *Daemon, state *capturedRenderState, ac
 	if ac == nil || ac.output == nil || ac.output.graphicsOutput == nil || state == nil || !ac.terminalCapabilities.SupportsKittyGraphics() {
 		return nil, nil
 	}
-	assets, placements := composedGraphicsRecords(state)
+	digests := &graphicsDigests{previous: ac.output.graphicsOutput.digests}
+	assets, placements := composedGraphicsRecords(state, digests)
+	ac.output.graphicsOutput.digests = digests.next
 	prepared, err := ac.output.graphicsOutput.prepareWithRecordsLimit(assets, placements, reset, graphicsOutputTransform{}, maxBytes)
 	if errors.Is(err, errGraphicsIDExhausted) {
 		d.disableGraphicsOutput(ac)
