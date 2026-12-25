@@ -133,6 +133,8 @@ func (d *Daemon) executeMove(topology moveTopology) (result error) {
 	if err := t.admit(); err != nil {
 		return err
 	}
+	t.source.adopt()
+	t.destination.adopt()
 	t.topology.afterAdmission(d)
 	if t.follows() && t.request.beforeFollow != nil {
 		if err := t.request.beforeFollow(); err != nil {

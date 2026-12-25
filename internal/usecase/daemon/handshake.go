@@ -161,7 +161,8 @@ func handshakeContextError(parent context.Context, timedOut <-chan struct{}, fal
 
 // failHandshakeAttachment synchronously retires the exact connection admitted
 // by route. A fresh route-owned session is purged only after its attachment is
-// removed; existing sessions and their unrelated attachments are preserved.
+// removed, and only if nobody else used it; existing sessions and their
+// unrelated attachments are preserved.
 func (d *Daemon) failHandshakeAttachment(sess *session, ac *attachedClient, tr ports.ServerConnection, welcomed bool) {
 	if sess == nil || ac == nil {
 		if tr != nil {
@@ -191,6 +192,6 @@ func (d *Daemon) failHandshakeAttachment(sess *session, ac *attachedClient, tr p
 		_ = tr.Close()
 	}
 	if ac.routeCreatedSession {
-		_ = d.killSessionIfEmpty(sess, protocol.ReasonSessionKilled, ac.routeSessionPurge)
+		_ = d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, ac.routeSessionPurge)
 	}
 }

@@ -54,8 +54,8 @@ negotiated ceiling.
 - Daemon (`internal/usecase/daemon/handshake.go`, `daemon.go:handleConn`):
   `newHandshakeContext` + `watchHandshakeTransport` close the exact
   admitted connection on timeout; `failHandshakeAttachment` retires only
-  that connection and purges a route-created session only when empty. An
-  accepted connection that implements the optional
+  that connection and purges a route-created session only when it is empty
+  and nobody else used it. An accepted connection that implements the optional
   `ports.HandshakeDeadlineProvider` seam supplies the absolute deadline it
   was admitted with, which the daemon adopts verbatim: queue delay is
   consumed instead of restarting the budget, and an already-elapsed

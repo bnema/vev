@@ -535,6 +535,11 @@ func (d *Daemon) dispatchAction(x daemonActionDispatch) (bool, error) {
 		}
 		return runner.Run(request)
 	}
+	// Before the mutation, so that a rollback publishing meanwhile cannot miss
+	// it. An unset target belongs to an attachment, which adopted it already.
+	if sess := request.target.session; sess != nil {
+		sess.adopt()
+	}
 	var err error
 	if x.serialize != nil {
 		err = x.serialize.runMutation(run)

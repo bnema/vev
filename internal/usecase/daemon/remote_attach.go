@@ -130,10 +130,10 @@ func (d *Daemon) sendCommittedRouteIdentityForAttachment(effect *attachmentEffec
 }
 
 func (d *Daemon) finishRouteAttach(sess *session, tr ports.ServerConnection, sz domain.Size, h protocol.Hello, routeCreated, purge bool) (*attachedClient, error) {
-	ac, attachErr := d.finishAttach(sess, tr, sz, h)
+	ac, attachErr := d.finishAttach(sess, tr, sz, h, routeCreated)
 	err := attachErr
 	if attachErr != nil && routeCreated {
-		if cleanupErr := d.killSessionIfEmpty(sess, protocol.ReasonSessionKilled, purge); cleanupErr != nil {
+		if cleanupErr := d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, purge); cleanupErr != nil {
 			err = errors.Join(err, cleanupErr)
 		}
 	}

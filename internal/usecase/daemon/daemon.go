@@ -1477,7 +1477,7 @@ func (e *protoErr) Error() string { return e.text }
 // unlocking d.mu before returning, including every error path. It publishes
 // terminal and role state before releasing d.mu, then defers coordinator
 // cleanup so obsolete workers never delay the new handshake.
-func (d *Daemon) finishAttach(sess *session, tr ports.ServerConnection, sz domain.Size, h protocol.Hello) (*attachedClient, error) {
+func (d *Daemon) finishAttach(sess *session, tr ports.ServerConnection, sz domain.Size, h protocol.Hello, routeCreated bool) (*attachedClient, error) {
 	initialTabIndex := -1
 	if h.SessionTarget != nil {
 		var ok bool
@@ -1518,6 +1518,9 @@ func (d *Daemon) finishAttach(sess *session, tr ports.ServerConnection, sz domai
 		geometry = domain.Geometry{Size: sz}
 	}
 	ac := d.prepareAttachedClientLocked(sess, tr, geometry, opts)
+	if routeCreated {
+		ac.routeCreatedCore = sess.core()
+	}
 	d.mu.Unlock()
 	result, err := d.transitionAttachment(attachmentTransitionRequest{
 		target:            sess,

@@ -1446,6 +1446,9 @@ type sessionKillParticipants struct {
 	// requireEphemeral aborts the kill if the target stopped being ephemeral
 	// (a concurrent rename) between the snapshot and publication.
 	requireEphemeral bool
+	// requireUnadopted aborts the kill if somebody else used the target between
+	// the snapshot and publication.
+	requireUnadopted bool
 }
 
 func (d *Daemon) killSessionForAttachment(sess *session, reason uint8, purge bool, effect *attachmentEffect, action string) error {
@@ -1460,7 +1463,7 @@ func (d *Daemon) killSessionForAttachment(sess *session, reason uint8, purge boo
 // drained. The initiator is part of the same deduplicated global gate set even
 // when it belongs to a different source session.
 func (d *Daemon) snapshotSessionKillParticipants(target *session, admission *sessionKillAdmission, condition sessionKillCondition) (sessionKillParticipants, bool) {
-	snapshot := sessionKillParticipants{target: target, requireEphemeral: condition.ephemeral}
+	snapshot := sessionKillParticipants{target: target, requireEphemeral: condition.ephemeral, requireUnadopted: condition.unadopted}
 	if admission != nil {
 		token := admission.capability
 		if token.sess == nil || token.ac == nil || token.transport.transport == nil {
@@ -1485,7 +1488,7 @@ func (d *Daemon) snapshotSessionKillParticipants(target *session, admission *ses
 	}
 	unlockSessions := lockAttachmentSessions(source, target)
 	if condition.empty && (len(target.attachments) != 0 || d.sessionHasPendingResumeLocked(target)) ||
-		condition.ephemeral && !target.ephemeral {
+		condition.ephemeral && !target.ephemeral || condition.unadopted && target.adopted {
 		unlockSessions()
 		d.notices.routingMu.Unlock()
 		d.mu.Unlock()
@@ -1567,7 +1570,7 @@ func (d *Daemon) sessionKillParticipantsCurrent(snapshot sessionKillParticipants
 // session and coordinator locks.
 func sessionKillParticipantsCurrentLocked(snapshot sessionKillParticipants, sourceCoordinator *renderCoordinator) bool {
 	target := snapshot.target
-	if snapshot.requireEphemeral && !target.ephemeral {
+	if snapshot.requireEphemeral && !target.ephemeral || snapshot.requireUnadopted && target.adopted {
 		return false
 	}
 	if len(target.attachments) != len(snapshot.attachments) {
@@ -1786,18 +1789,23 @@ func (d *Daemon) killSessionWithSnapshotDeadline(sess *session, reason uint8, pu
 type sessionKillCondition struct {
 	// empty requires no attachment and no parked or parking resume credential.
 	empty bool
+	// unadopted requires that nobody but the creating client used the target.
+	unadopted bool
 	// ephemeral requires the target to still be an ephemeral session.
 	ephemeral bool
 }
 
-// killSessionIfEmpty tears down sess only while its exact registry entry has no
-// attachments and no parked or parking resume credential. Membership is
-// captured under the normal architecture locks and fenced again at publication, so an attachment winning either side survives.
-func (d *Daemon) killSessionIfEmpty(sess *session, reason uint8, purge bool) error {
-	return d.killSessionWithSnapshotDeadlineAndCondition(sess, reason, purge, nil, nil, sessionKillCondition{empty: true})
+// killUnadoptedSession rolls back a session on behalf of the client that
+// created it: it tears down sess only while its exact registry entry has no
+// attachments, no parked or parking resume credential, and no other user so
+// far. This is captured under the normal architecture locks and fenced again at
+// publication, so an attachment or a change winning either side survives.
+func (d *Daemon) killUnadoptedSession(sess *session, reason uint8, purge bool) error {
+	return d.killSessionWithSnapshotDeadlineAndCondition(sess, reason, purge, nil, nil, sessionKillCondition{empty: true, unadopted: true})
 }
 
-// killEphemeralSessionIfEmpty is killSessionIfEmpty that also refuses a target
+// killEphemeralSessionIfEmpty tears down an ephemeral sess only while it has no
+// attachments and no parked or parking resume credential. It refuses a target
 // renamed into a named session after the caller's check.
 func (d *Daemon) killEphemeralSessionIfEmpty(sess *session, reason uint8) error {
 	return d.killSessionWithSnapshotDeadlineAndCondition(sess, reason, false, nil, nil, sessionKillCondition{empty: true, ephemeral: true})

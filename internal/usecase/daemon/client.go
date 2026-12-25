@@ -185,6 +185,10 @@ type attachedClient struct {
 	routeAttentionSubscription protocol.RouteAttentionSubscription
 	routeSubscriptionTransport transportSnapshot
 	routeObservationAfter      map[protocol.RouteAttentionTarget]time.Time
+	// routeCreatedCore is the session this attachment's route created, set
+	// before the attachment is first published so that publishing it does not
+	// count as an adoption.
+	routeCreatedCore *sessionCore
 	// routeCreatedSession marks a session created by this attachment's route.
 	// A handshake that never commits Welcome must tear down that exact empty
 	// session, while an attachment routed to an existing session must not.

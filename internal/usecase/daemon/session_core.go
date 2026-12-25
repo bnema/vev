@@ -25,6 +25,9 @@ type sessionCore struct {
 	attachments      map[*attachedClient]struct{}
 	attachmentOrder  map[*attachedClient]uint64
 	nextAttachmentID uint64
+	// adopted records that somebody other than the client that created this
+	// session has attached to it or changed it. It is never cleared.
+	adopted bool
 	// geometry owns immutable Attachment claims, latest-valid selection, and
 	// accepted shared PTY geometry. Its zero value is ready for Session literals
 	// used by restore and focused tests.

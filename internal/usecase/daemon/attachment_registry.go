@@ -74,6 +74,15 @@ func (ac *attachedClient) publishViewIfCurrent(before, view attachmentView) bool
 	return true
 }
 
+// adopt records that somebody other than the client that created s has used it:
+// the failure of that client's handshake no longer removes s. The caller does
+// not hold s.mu.
+func (s *session) adopt() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.adopted = true
+}
+
 // registerAttachmentLocked admits ac exactly once. Caller holds s.mu and must
 // have acquired dispatchMu first when the operation came from a client.
 func (s *session) registerAttachmentLocked(ac *attachedClient) bool {
@@ -102,6 +111,9 @@ func (c *sessionCore) registerAttachmentLocked(ac *attachedClient) bool {
 		c.attachmentOrder = make(map[*attachedClient]uint64)
 	}
 	c.nextAttachmentID++
+	if ac.routeCreatedCore != c {
+		c.adopted = true
+	}
 	c.attachments[ac] = struct{}{}
 	c.attachmentOrder[ac] = c.nextAttachmentID
 	if c.geometry.claimLocked(c, ac, ac.geometrySnapshot()) == nil {
