@@ -268,7 +268,7 @@ func TestNewEndpointConnectorValidation(t *testing.T) {
 }
 
 // TestEndpointConnectorSetupTimeout proves Connect is bounded without a caller
-// deadline, that a slow ssh login still fits, and that the limit ends with setup:
+// deadline, that a slow dial still fits, and that the limit ends with setup:
 // the live connection does not depend on it.
 func TestEndpointConnectorSetupTimeout(t *testing.T) {
 	binding := mustServerBinding(t)

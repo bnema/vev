@@ -45,7 +45,7 @@ Layer map:
 - `internal/adapters/sessionwire`: typed message ↔ raw frame adaptation.
 - `internal/usecase/daemon`: sessions, tabs, panes, VT screens, renderer shadows, and daemon features.
 - `internal/usecase/client`: raw-mode thin client; writes output bytes verbatim, except that it deletes all Kitty images before a new attachment's first frame and on return to the picker. On remote attachments it also mirrors them in a local VT screen for predictive echo.
-- `internal/adapters`: IPC, UDP, SSH stdio, PTY, terminal, clock, and observability implementations.
+- `internal/adapters`: IPC, SSH and QUIC carriage (over `bnema.dev/libnefer/mux`), PTY, terminal, clock, and observability implementations.
 
 Before touching daemon teardown paths, read the lock-ordering notes at the top of `internal/usecase/daemon/client.go`.
 

@@ -265,7 +265,7 @@ than `KillResult` and `CommandResult`.
 | Output states in flight | 8 (`MaxOutputWindow`) preferred for QUIC/IPC/SSH | daemon, negotiated down |
 | Unacknowledged Output bytes | 2 MiB (`MaxOutputWindowBytes`); one frame always allowed when none is in flight | daemon |
 | Broker stream window | 4 MiB per stream and direction (`brokerwire.StreamWindowBytes`), returned by `StreamWindowUpdate` | `adapters/brokerwire`, enforced in `adapters/brokeripc` |
-| QUIC unauthenticated peers | 4 connections, 3 s auth deadline, one bidirectional stream each; extra/unidirectional streams rejected | `libnefer/mux/quic` |
+| QUIC unauthenticated peers | 4 connections, 3 s auth deadline (when all slots are taken, a new client can replace the oldest after 500 ms), one bidirectional stream each; extra/unidirectional streams rejected | `libnefer/mux/quic` |
 | QUIC bootstrap | 32-byte token + 16-byte nonce (base64), ≤4 KiB readiness (schema v1, host-independent port, optional SSH server address, SHA-256 pin, ≤15 s expiry), one bounded (512 B) auth record, atomic one-time consumption, token erasure on close | `libnefer/mux/quic` credentials, `app/_broker-mux-quic-bootstrap` + `_broker-mux-quic-proxy` |
 | Handshake, dial → first committed publication | 15 s, single absolute deadline propagated unchanged, never reset | both ends |
 | Command result | 10 s per request | `daemon/command_tracker.go` |
@@ -273,7 +273,9 @@ than `KillResult` and `CommandResult`.
 | `CatalogueUpdate` document | 1 MiB (`CatalogueUpdateMaxBytes`) | `protocol/catalogue_watch.go` |
 | Route snapshot publication | 32 entries | `protocol/routes.go` |
 | Route label | 256 bytes, UTF-8, no controls | `protocol/routes.go` |
-| Broker connection setup, dial and daemonmux handshake | 150 s, or the earlier deadline of the caller; leaves time for an ssh login prompt | `daemonmux/connector.go` |
+| Broker connection setup, dial and daemonmux handshake | 150 s, or the earlier deadline of the caller | `daemonmux/connector.go` |
+| QUIC bootstrap readiness, ssh login included | 30 s | `app/broker_offline_mux.go` |
+| Observation of one daemon, end to end | 20 s | `usecase/broker/registry.go` |
 | SSH shutdown wait | 3 s | `libnefer/mux/ssh` |
 
 Framing on IPC/SSH stdio/QUIC stream: 4-byte big-endian length, then one complete

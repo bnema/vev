@@ -37,9 +37,10 @@ import (
 // sandbox fixtures retain their immutable configured routes and trust inputs. It
 // never authenticates the carriage itself: the daemonmux physical preamble
 // verifies the daemon identity, incarnation, and policy the resolver already
-// pinned. One caller-supplied setup context bounds bootstrap, pinned dial, and
-// the daemonmux handshake together; a successful physical connection detaches
-// from that context and is owned by the pool.
+// pinned. The setup context of the connector, which ends with the caller's or at
+// the connector's own limit, bounds bootstrap, pinned dial, and the daemonmux
+// handshake together; a successful physical connection detaches from that context
+// and is owned by the pool.
 //
 // The remote side is three hidden helpers, excluded from public help:
 //

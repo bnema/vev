@@ -168,19 +168,6 @@ CPU/work signal for QUIC. Track it together with bounded retained heap and zero
 queue overflow; treat the train profile as a resilience workload rather than a
 local-latency gate.
 
-Application recovery after irreversible QUIC loss is covered separately by
-`TestRealQUICApplicationReconnectResumesTypedSession`. It runs the real client
-use case over two distinct production QUIC connections and two sessionwire
-preambles. Closing the first accepted connection must trigger a second dial
-whose `Hello` uses `IntentResume`, preserves the client ID and previous resume
-token, receives a rotated token, accepts a fresh full Output, presents it, and
-returns the matching ACK without requesting an Output reset. Run it with:
-
-```sh
-go test ./internal/adapters/quicnettest -race \
-  -run TestRealQUICApplicationReconnectResumesTypedSession -count=10
-```
-
 ## In-process checks
 
 These commands measure local daemon or VT work only, not end-to-end transport

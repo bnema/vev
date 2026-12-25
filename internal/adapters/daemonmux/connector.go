@@ -54,12 +54,13 @@ import (
 var ErrConnectorConfig = errors.New("daemonmux: invalid endpoint connector configuration")
 
 // connectorSetupTimeout bounds one Connect whose caller sets no earlier deadline,
-// as the pool does. Without it, a remote command that never ends would hold its
-// endpoint until the last waiting user left.
+// as the pool does. It is the last resort for a setup that nothing else ends:
+// without it, a remote command that never ends would hold its endpoint until the
+// last waiting user left.
 //
-// It must leave time to log in: ssh can wait there for a passphrase dialog or the
-// touch of a security key. sshd allows 120 s for that by default; the rest is for
-// connecting and the handshake.
+// It is longer than the 120 s sshd allows for a login by default, but shorter
+// limits usually come first: the wait for the readiness of a QUIC bootstrap, the
+// handshake budget of an attachment and the deadline of an observation.
 const connectorSetupTimeout = 150 * time.Second
 
 // RawCarrierDialer establishes one already authenticated raw framed carriage
