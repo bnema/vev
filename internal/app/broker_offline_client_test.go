@@ -300,7 +300,7 @@ func TestOfflineEphemeralSessionIsNotPersistedViaBroker(t *testing.T) {
 			Size: domain.Size{Cols: 80, Rows: 24}, EnvironmentPolicy: protocol.EnvironmentPolicyClientOwned,
 		}))
 		receiveOfflineWelcome(t, stream)
-		require.NoError(t, stream.Close())
+		detachOfflineCreation(t, stream)
 	}
 
 	create("persisted", ports.BrokerAdmissionCreateNamed, protocol.IntentNew)
@@ -309,16 +309,18 @@ func TestOfflineEphemeralSessionIsNotPersistedViaBroker(t *testing.T) {
 	// The daemon persists on its own cadence; the durable catalogue must settle
 	// to exactly the named record and never gain the ephemeral one.
 	// The catalogue is on disk and publishes no event, so this polls.
-	require.True(t, pollUntil(brokerTestWait, func() bool {
-		records, err := fixture.catalogue.Records()
-		return err == nil && len(records) == 1 && records[0].Name == "persisted"
-	}), "the durable catalogue must hold exactly the named session")
-
-	records, err := fixture.catalogue.Records()
-	require.NoError(t, err)
-	for _, record := range records {
-		require.NotEmpty(t, record.Name, "an ephemeral session must never be persisted")
+	var records []domain.CatalogueRecord
+	var recordsErr error
+	settled := pollUntil(brokerTestWait, func() bool {
+		records, recordsErr = fixture.catalogue.Records()
+		return recordsErr == nil && len(records) == 1 && records[0].Name == "persisted"
+	})
+	require.NoError(t, recordsErr, "the durable catalogue cannot be read (a failed save also fences it)")
+	names := make([]string, len(records))
+	for i, record := range records {
+		names[i] = record.Name
 	}
+	require.True(t, settled, "the durable catalogue must hold exactly the session %q, it holds %d: %q (without it: the named session was removed; any other: the ephemeral one was persisted)", "persisted", len(records), names)
 }
 
 // real I/O: real unix-socket broker/daemon stack, a real PTY.
@@ -525,6 +527,17 @@ func sendOfflineDetach(t *testing.T, connection ports.BrokerLogicalConnection) {
 	if err := connection.SendClient(protocol.Detach{}); err != nil && !errors.Is(err, io.EOF) {
 		require.ErrorIs(t, err, frame.ErrClosed)
 	}
+}
+
+// detachOfflineCreation leaves a session this stream has just created, keeping
+// it. Closing right after Welcome is not enough: the attach may not be committed
+// yet, and the daemon then removes the session it created for it. The daemon
+// reads Detach only once the attach is committed.
+func detachOfflineCreation(t *testing.T, connection ports.BrokerLogicalConnection) {
+	t.Helper()
+	sendOfflineDetach(t, connection)
+	require.NoError(t, receiveOfflineDetachedEOF(t, connection))
+	require.NoError(t, connection.Close())
 }
 
 // receiveOfflineDetachedEOF returns nil once the daemon confirmed a detach and

@@ -835,7 +835,7 @@ func TestTerminalExactAttachAcceptedByRealDaemon(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, create.SendClient(protocol.Hello{Version: protocol.Version, Intent: protocol.IntentNew, Name: "attach-exact", Size: domain.Size{Cols: 80, Rows: 24}}))
 	target := receiveOfflineWelcome(t, create).CommittedIdentity.Target
-	require.NoError(t, create.Close())
+	detachOfflineCreation(t, create)
 
 	exactID, err := service.NextStreamID()
 	require.NoError(t, err)
