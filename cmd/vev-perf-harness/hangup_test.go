@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -67,11 +69,19 @@ func TestClientTracePairsAfterPTYHangup(t *testing.T) {
 	var daemonProc launchedProcess
 	var client *cliProcess
 	var clientMapping processMapping
+	var launched []launchedRole
+	// Runs last: stops whatever was launched when the test fails part way.
+	defer func() {
+		if err := closeLaunchedRoles(launched); err != nil {
+			t.Errorf("close launched roles: %v", err)
+		}
+	}()
 	for _, pm := range launchOrder(maps) {
 		p, err := launcher.Launch(pm, routeRoleArgs(s, pm, selected))
 		if err != nil {
 			t.Fatalf("launch %s: %v", pm.Role, err)
 		}
+		launched = append(launched, launchedRole{mapping: pm, process: p})
 		switch pm.Role {
 		case "daemon":
 			daemonProc = p
@@ -93,28 +103,14 @@ func TestClientTracePairsAfterPTYHangup(t *testing.T) {
 	if client == nil || daemonProc == nil {
 		t.Fatal("did not launch both roles")
 	}
-	// Close the daemon last, on every exit path, so a failed assertion cannot
-	// leak a foreground daemon or its runtime directory.
-	defer func() {
-		if err := daemonProc.Close(); err != nil {
-			t.Errorf("close daemon role: %v", err)
-		}
-	}()
-	// Close the client on every exit path so a failed assertion cannot leak the
-	// process. Close is idempotent (sync.Once): the explicit call below, once
-	// reached, is the one whose result is asserted; this defer is a backstop.
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("close client role: %v", err)
-		}
-	}()
-
 	// Wait until the broker-backed client reaches a real attached shell before
 	// severing its terminal. Session carriage tracing now belongs to the broker,
 	// not the thin client process.
 	if err := client.waitForTerminalReady(); err != nil {
 		t.Fatalf("client never reached an attached shell: %v", err)
 	}
+
+	requireDaemonsStopped(t, bin)
 
 	// Sever the controlling terminal with no graceful exit. This is the harness
 	// hangup escalation stage, delivering SIGHUP to the client session leader.
@@ -132,6 +128,53 @@ func TestClientTracePairsAfterPTYHangup(t *testing.T) {
 	if _, err := mergeProcessTraces([]processMapping{clientMapping}); err != nil {
 		t.Fatalf("client trace did not pair after PTY hangup: %v", err)
 	}
+}
+
+// TestDaemonRoleCloseStopsDaemonAfterServerExit ends the foreground server
+// behind the harness's back: its detached daemon must still be stopped.
+// real I/O: launches public CLI processes and process groups.
+func TestDaemonRoleCloseStopsDaemonAfterServerExit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("public CLI early server exit")
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir, err := os.MkdirTemp("", "vev-early-exit-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removeTestTree(t, runDir)
+	bin := filepath.Join(runDir, "vev")
+	build := exec.Command("go", "build", "-o", bin, "./")
+	build.Dir = root
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build public CLI: %v\n%s", err, output)
+	}
+	m := processMapping{ProcessID: "early-exit", ClockDomain: "early-exit", TracePath: filepath.Join(runDir, "daemon.jsonl"), Role: "daemon", Scenario: "early-exit", Run: 1, Identity: "harness-assigned:early-exit"}
+	process, err := (&cliLauncher{bin: bin}).Launch(m, routeRoleArgs(scenario{ID: m.Scenario}, m, transport{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, ok := process.(*cliProcess)
+	if !ok {
+		t.Fatalf("daemon role is %T, want *cliProcess", process)
+	}
+	defer func() {
+		if err := server.Close(); err != nil {
+			t.Errorf("close daemon role: %v", err)
+		}
+	}()
+	if err := server.WaitReady(); err != nil {
+		t.Fatalf("daemon readiness: %v", err)
+	}
+	requireDaemonsStopped(t, bin)
+	if err := server.cmd.Process.Kill(); err != nil {
+		t.Fatalf("end server early: %v", err)
+	}
+	// Keep the exit result available to Close, which owns reaping.
+	server.waitErr <- <-server.waitErr
 }
 
 // TestClientGracefulShutdownDrainsTracedStdioDescendant proves the launcher's
@@ -179,6 +222,13 @@ func TestClientGracefulShutdownDrainsTracedStdioDescendant(t *testing.T) {
 	var daemon, peer launchedProcess
 	var client *cliProcess
 	var peerMapping processMapping
+	var launched []launchedRole
+	// Runs last: stops whatever was launched when the test fails part way.
+	defer func() {
+		if err := closeLaunchedRoles(launched); err != nil {
+			t.Errorf("close launched roles: %v", err)
+		}
+	}()
 	for _, pm := range launchOrder(maps) {
 		var command roleCommand
 		switch pm.Role {
@@ -194,6 +244,7 @@ func TestClientGracefulShutdownDrainsTracedStdioDescendant(t *testing.T) {
 		if err != nil {
 			t.Fatalf("launch %s: %v", pm.Role, err)
 		}
+		launched = append(launched, launchedRole{mapping: pm, process: process})
 		switch pm.Role {
 		case "daemon":
 			daemon = process
@@ -217,23 +268,10 @@ func TestClientGracefulShutdownDrainsTracedStdioDescendant(t *testing.T) {
 	if daemon == nil || peer == nil || client == nil {
 		t.Fatal("did not launch complete stdio process tree")
 	}
-	defer func() {
-		if err := peer.Close(); err != nil {
-			t.Errorf("close peer role: %v", err)
-		}
-		if err := daemon.Close(); err != nil {
-			t.Errorf("close daemon role: %v", err)
-		}
-	}()
-	defer func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("close client role: %v", err)
-		}
-	}()
-
 	if err := client.waitForTerminalReady(); err != nil {
 		t.Fatalf("stdio client never reached an attached shell: %v", err)
 	}
+	requireDaemonsStopped(t, bin)
 	processGroup := client.cmd.Process.Pid
 	if err := client.Close(); err != nil {
 		t.Fatalf("graceful client close: %v", err)
@@ -244,6 +282,53 @@ func TestClientGracefulShutdownDrainsTracedStdioDescendant(t *testing.T) {
 	if err := waitForProcessGroupGone(processGroup, 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// requireDaemonsStopped fails the test if a daemon running this test's own
+// binary outlives the role closers. It checks as a cleanup, after the deferred
+// closes and before the run directory is removed. It only observes: it never
+// signals a process.
+func requireDaemonsStopped(t *testing.T, bin string) {
+	t.Helper()
+	if len(daemonsRunning(t, bin)) == 0 {
+		t.Fatalf("no daemon runs %s; the leak check would prove nothing", bin)
+	}
+	t.Cleanup(func() {
+		for _, pid := range daemonsRunning(t, bin) {
+			// Waiting on the process group is only meaningful for its leader.
+			if pgid, err := syscall.Getpgid(pid); err == nil && pgid != pid {
+				t.Errorf("daemon %d does not lead its process group %d", pid, pgid)
+				continue
+			}
+			if err := waitForProcessGroupGone(pid, 10*time.Second); err != nil {
+				t.Errorf("daemon %d left running: %v", pid, err)
+			}
+		}
+	})
+}
+
+func daemonsRunning(t *testing.T, bin string) []int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var daemons []int
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		// A process may exit, or belong to another user, while being listed.
+		if exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe")); err != nil || exe != bin {
+			continue
+		}
+		cmdline, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
+		if err == nil && strings.HasSuffix(string(cmdline), "\x00--daemon\x00") {
+			daemons = append(daemons, pid)
+		}
+	}
+	return daemons
 }
 
 func waitForProcessGroupGone(pgid int, timeout time.Duration) error {
@@ -276,7 +361,7 @@ func pollUntil(timeout time.Duration, ready func() (bool, error)) error {
 		select {
 		case <-ticker.C:
 		case <-deadline.C:
-			return fmt.Errorf("process group remained after client shutdown")
+			return fmt.Errorf("process group remained after shutdown")
 		}
 	}
 }

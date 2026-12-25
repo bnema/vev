@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	mock "github.com/stretchr/testify/mock"
@@ -391,9 +392,20 @@ func (_c *mockclock_Now_Call) RunAndReturn(run func() int64) *mockclock_Now_Call
 }
 
 // Sleep provides a mock function for the type mockclock
-func (_mock *mockclock) Sleep(duration time.Duration) {
-	_mock.Called(duration)
-	return
+func (_mock *mockclock) Sleep(context1 context.Context, duration time.Duration) error {
+	ret := _mock.Called(context1, duration)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Sleep")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, time.Duration) error); ok {
+		r0 = returnFunc(context1, duration)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
 }
 
 // mockclock_Sleep_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Sleep'
@@ -402,30 +414,36 @@ type mockclock_Sleep_Call struct {
 }
 
 // Sleep is a helper method to define mock.On call
+//   - context1 context.Context
 //   - duration time.Duration
-func (_e *mockclock_Expecter) Sleep(duration any) *mockclock_Sleep_Call {
-	return &mockclock_Sleep_Call{Call: _e.mock.On("Sleep", duration)}
+func (_e *mockclock_Expecter) Sleep(context1 any, duration any) *mockclock_Sleep_Call {
+	return &mockclock_Sleep_Call{Call: _e.mock.On("Sleep", context1, duration)}
 }
 
-func (_c *mockclock_Sleep_Call) Run(run func(duration time.Duration)) *mockclock_Sleep_Call {
+func (_c *mockclock_Sleep_Call) Run(run func(context1 context.Context, duration time.Duration)) *mockclock_Sleep_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 time.Duration
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(time.Duration)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 time.Duration
+		if args[1] != nil {
+			arg1 = args[1].(time.Duration)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
 }
 
-func (_c *mockclock_Sleep_Call) Return() *mockclock_Sleep_Call {
-	_c.Call.Return()
+func (_c *mockclock_Sleep_Call) Return(err error) *mockclock_Sleep_Call {
+	_c.Call.Return(err)
 	return _c
 }
 
-func (_c *mockclock_Sleep_Call) RunAndReturn(run func(duration time.Duration)) *mockclock_Sleep_Call {
-	_c.Run(run)
+func (_c *mockclock_Sleep_Call) RunAndReturn(run func(context1 context.Context, duration time.Duration) error) *mockclock_Sleep_Call {
+	_c.Call.Return(run)
 	return _c
 }

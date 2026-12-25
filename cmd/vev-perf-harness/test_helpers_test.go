@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -20,7 +21,10 @@ func newClockMock(t *testing.T) *mockclock {
 	c := newMockclock(t)
 	var tick int64
 	c.EXPECT().Now().RunAndReturn(func() int64 { tick += 10; return tick }).Maybe()
-	c.EXPECT().Sleep(mock.Anything).Run(func(d time.Duration) { tick += d.Nanoseconds() }).Maybe()
+	c.EXPECT().Sleep(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, d time.Duration) error {
+		tick += d.Nanoseconds()
+		return ctx.Err()
+	}).Maybe()
 	return c
 }
 
@@ -106,7 +110,9 @@ func insufficientEventLauncher(t *testing.T, clock *mockclock) *mocklauncher {
 					if err := injected(); err != nil {
 						return err
 					}
-					clock.Sleep(minimumDuration)
+					if err := clock.Sleep(t.Context(), minimumDuration); err != nil {
+						return err
+					}
 					return flushed()
 				})
 			}), nil

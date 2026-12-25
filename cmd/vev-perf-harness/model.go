@@ -2,7 +2,10 @@
 
 package main
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 const (
 	minimumDuration               = 30 * time.Second
@@ -127,7 +130,8 @@ type spanSummary struct {
 
 type clock interface {
 	Now() int64
-	Sleep(time.Duration)
+	// Sleep waits for d, or returns the error of ctx when it ends first.
+	Sleep(context.Context, time.Duration) error
 }
 
 type systemClock struct{ start time.Time }

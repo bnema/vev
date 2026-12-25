@@ -32,7 +32,15 @@ type harnessMark struct {
 
 func (c systemClock) Now() int64 { return time.Since(c.start).Nanoseconds() }
 
-func (systemClock) Sleep(d time.Duration) { time.Sleep(d) }
+func (systemClock) Sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+	return ctx.Err()
+}
 
 func newPTYLocalEcho(input []byte) *ptyLocalEcho {
 	expected := make([]byte, 0, len(input))
@@ -104,7 +112,7 @@ func recordedGitSHA() string {
 	return "unknown"
 }
 
-func run(args []string, h *harness) (err error) {
+func run(ctx context.Context, args []string, h *harness) (err error) {
 	opt, err := parseOptions(args)
 	if err != nil {
 		return err
@@ -149,7 +157,7 @@ func run(args []string, h *harness) (err error) {
 			continue
 		}
 		for r := 1; r <= opt.repetitions; r++ {
-			rr, err := h.runOne(opt, m, s, r, raw)
+			rr, err := h.runOne(ctx, opt, m, s, r, raw)
 			if err != nil {
 				return fmt.Errorf("scenario %s run %d: %w", s.ID, r, err)
 			}
@@ -181,7 +189,7 @@ func aggregateEventResults(results []runResult) (all, cadence []int64, maxGap in
 	return all, cadence, maxGap, runP50s
 }
 
-func (h *harness) runOne(o options, mat manifest, s scenario, run int, raw io.Writer) (res runResult, err error) {
+func (h *harness) runOne(ctx context.Context, o options, mat manifest, s scenario, run int, raw io.Writer) (res runResult, err error) {
 	dir := filepath.Join(o.out, fmt.Sprintf("%s-run-%03d", safeName(s.ID), run))
 	createRunDir := h.createRunDir
 	if createRunDir == nil {
@@ -217,7 +225,7 @@ func (h *harness) runOne(o options, mat manifest, s scenario, run int, raw io.Wr
 		return res, err
 	}
 	if h.launcher == nil {
-		h.launcher = &cliLauncher{bin: o.vevBin}
+		h.launcher = &cliLauncher{bin: o.vevBin, interrupted: ctx.Done()}
 	}
 	processes := make([]launchedRole, 0, len(maps))
 	closed := false
@@ -246,6 +254,9 @@ func (h *harness) runOne(o options, mat manifest, s scenario, run int, raw io.Wr
 		return res, e
 	}
 	for _, pm := range launchOrder(maps) {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
 		p, e := h.launcher.Launch(pm, routeRoleArgs(s, pm, selectedTransport))
 		if e != nil {
 			return res, e
@@ -288,14 +299,18 @@ func (h *harness) runOne(o options, mat manifest, s scenario, run int, raw io.Wr
 	// The harness clock, rather than a process clock, owns the explicit warmup
 	// and measured intervals. Raw evidence retains every boundary, while only
 	// complete valid pairs within [Start, End) contribute measurement samples.
-	h.clock.Sleep(o.warmup)
+	if err := h.clock.Sleep(ctx, o.warmup); err != nil {
+		return res, err
+	}
 	interval := measuredInterval{Start: h.clock.Now()}
 	interval.End = interval.Start + o.duration.Nanoseconds()
 	nextInjection := interval.Start
 	for {
 		now := h.clock.Now()
 		if now < nextInjection {
-			h.clock.Sleep(time.Duration(nextInjection - now))
+			if err := h.clock.Sleep(ctx, time.Duration(nextInjection-now)); err != nil {
+				return res, err
+			}
 			now = h.clock.Now()
 		}
 		if now >= interval.End {
@@ -351,7 +366,9 @@ func (h *harness) runOne(o options, mat manifest, s scenario, run int, raw io.Wr
 		nextInjection = h.clock.Now() + measuredEventCadence.Nanoseconds()
 	}
 	if now := h.clock.Now(); now < interval.End {
-		h.clock.Sleep(time.Duration(interval.End - now))
+		if err := h.clock.Sleep(ctx, time.Duration(interval.End-now)); err != nil {
+			return res, err
+		}
 	}
 	events, e := measuredEventSamples(marks, interval)
 	if e != nil {

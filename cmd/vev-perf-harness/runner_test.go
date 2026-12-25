@@ -62,7 +62,7 @@ func TestHarnessCanonicalLocalRolesAreIsolatedAcrossRepetitions(t *testing.T) {
 	h.clock = newClockMock(t)
 	h.launcher = &cliLauncher{bin: bin}
 	for run := 1; run <= 3; run++ {
-		result, err := h.runOne(options{vevBin: bin, out: out, duration: minimumDuration}, m, local, run, raw)
+		result, err := h.runOne(t.Context(), options{vevBin: bin, out: out, duration: minimumDuration}, m, local, run, raw)
 		if err != nil {
 			t.Fatalf("run %d: %v", run, err)
 		}
@@ -167,7 +167,7 @@ func TestHarnessResolvesCanonicalRelativePathsBeforeRoleCWDChanges(t *testing.T)
 	// would make VEV_PERF_TRACE point at a nonexistent nested directory.
 	h := defaultHarness()
 	h.clock = newClockMock(t)
-	if err := run([]string{
+	if err := run(t.Context(), []string{
 		"--vev-bin", "./vev",
 		"--manifest", "testdata/perf/manifest.json",
 		"--out", "testdata/perf/results",
@@ -223,7 +223,7 @@ func TestHarnessRejectsExistingRunDirectoryBeforeLaunchingRoles(t *testing.T) {
 	launcher := &launcherState{}
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), newLauncherMock(t, launcher)
-	_, err = h.runOne(options{out: out, duration: minimumDuration}, manifest{}, s, 1, raw)
+	_, err = h.runOne(t.Context(), options{out: out, duration: minimumDuration}, manifest{}, s, 1, raw)
 	if err == nil || !strings.Contains(err.Error(), "create isolated run directory") {
 		t.Fatalf("existing run directory error = %v", err)
 	}
@@ -282,7 +282,7 @@ func TestHarnessFakeRunnerRoutesClientToPeerAndCleansEveryRole(t *testing.T) {
 			h := defaultHarness()
 			h.clock, h.launcher = newClockMock(t), newLauncherMock(t, l)
 			s := scenario{ID: "routed", Transport: tc.transport, Roles: []string{"daemon", "client", tc.peer}}
-			if _, err := h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}, manifest{}, s, 1, raw); err != nil {
+			if _, err := h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}, manifest{}, s, 1, raw); err != nil {
 				t.Fatal(err)
 			}
 			if len(l.mappings) != 3 || l.mappings[0].Role != tc.peer || l.mappings[1].Role != "daemon" || l.mappings[2].Role != "client" {
@@ -490,7 +490,7 @@ func TestResizeBoundaryPrecedesWorkloadWriteAndMarker(t *testing.T) {
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), resizeOrderingLauncher(t, client)
 	raw := &resizeOrderingWriter{order: &order}
-	_, err := h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "resize", Workload: "resize_sweep", Roles: []string{"daemon", "client"}}, 1, raw)
+	_, err := h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "resize", Workload: "resize_sweep", Roles: []string{"daemon", "client"}}, 1, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +535,7 @@ func TestHarnessRawRecordsContainEveryMarkWhileSamplesRemainFiltered(t *testing.
 	}
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), newLauncherMock(t, &launcherState{})
-	result, err := h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "raw-complete", Roles: []string{"daemon", "client"}}, 1, raw)
+	result, err := h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "raw-complete", Roles: []string{"daemon", "client"}}, 1, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,7 +567,7 @@ func TestHarnessPersistsFailedFlushDiagnostics(t *testing.T) {
 	failure := errors.New("flush failed")
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), failedFlushLauncher(t, failure)
-	_, err = h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "failed-flush", Roles: []string{"daemon", "client"}}, 1, raw)
+	_, err = h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "failed-flush", Roles: []string{"daemon", "client"}}, 1, raw)
 	if !errors.Is(err, failure) {
 		t.Fatalf("run error=%v, want failed flush", err)
 	}
@@ -593,7 +593,7 @@ func TestHarnessSchedulesMeasuredEventsAcrossFullInterval(t *testing.T) {
 	closeTestFile(t, raw)
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), newLauncherMock(t, &launcherState{})
-	result, err := h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "schedule", Roles: []string{"daemon", "client"}}, 1, raw)
+	result, err := h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "schedule", Roles: []string{"daemon", "client"}}, 1, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +627,7 @@ func TestHarnessPreservesWorkloadAndCleanupErrors(t *testing.T) {
 	}
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), newLauncherMock(t, launcher)
-	_, err = h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}, manifest{}, scenario{ID: "errors", Roles: []string{"daemon", "client"}}, 1, raw)
+	_, err = h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}, manifest{}, scenario{ID: "errors", Roles: []string{"daemon", "client"}}, 1, raw)
 	if !errors.Is(err, primary) || !errors.Is(err, cleanup) {
 		t.Fatalf("workload and cleanup errors were not both preserved: %v", err)
 	}
@@ -654,7 +654,7 @@ func TestHarnessCleansRunDirectoryOnProcessFailure(t *testing.T) {
 	// The client is the second role and fails after the daemon has started.
 	h.launcher = failingLauncher(t, launcher)
 	o := options{vevBin: "ignored", out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}
-	if _, err := h.runOne(o, manifest{}, scenario{ID: "cleanup", Roles: []string{"daemon", "client"}}, 1, raw); err == nil {
+	if _, err := h.runOne(t.Context(), o, manifest{}, scenario{ID: "cleanup", Roles: []string{"daemon", "client"}}, 1, raw); err == nil {
 		t.Fatal("failed process accepted")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "cleanup-run-001")); !os.IsNotExist(err) {

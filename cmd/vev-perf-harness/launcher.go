@@ -60,10 +60,14 @@ func closeLaunchedRoles(processes []launchedRole) error {
 // cliLauncher is deliberately limited to executing the supplied public vev
 // binary. Scenario orchestration never reaches into an in-process daemon.
 type cliLauncher struct {
-	bin      string
-	mu       sync.Mutex
-	peers    map[string]peerRoute
-	runtimes map[string]string
+	bin string
+	// interrupted ends the waits of this launcher and its roles when closed.
+	interrupted <-chan struct{}
+	mu          sync.Mutex
+	peers       map[string]peerRoute
+	runtimes    map[string]string
+	// daemonOwned marks the runs whose runtime directory a daemon role releases.
+	daemonOwned map[string]bool
 }
 
 type peerRoute struct {
@@ -137,6 +141,7 @@ func (o *capturedTerminalOutput) String() string {
 var setPTYWinsize = rawterm.SetWinsize
 
 type cliProcess struct {
+	interrupted      <-chan struct{}
 	cmd              *exec.Cmd
 	pty              io.ReadWriteCloser
 	output           terminalOutput
@@ -155,9 +160,10 @@ type cliProcess struct {
 	startCommand     *exec.Cmd
 	configureCommand *exec.Cmd
 	serverOutput     *synchronizedBuffer
-	peerCommand      *exec.Cmd
-	peerDone         chan error
-	closeResult      error
+	// daemon and peer are the daemons this role started.
+	daemon      *childDaemon
+	peer        *childDaemon
+	closeResult error
 }
 
 func (p *cliProcess) Resize(cols, rows uint16) error {
@@ -168,7 +174,7 @@ func (p *cliProcess) Resize(cols, rows uint16) error {
 	return setPTYWinsize(int(fd.Fd()), cols, rows)
 }
 
-func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProcess, error) {
+func (l *cliLauncher) Launch(m processMapping, role roleCommand) (_ launchedProcess, retErr error) {
 	if len(role.Args) == 0 {
 		return nil, errors.New("public CLI role has no arguments")
 	}
@@ -186,10 +192,19 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 	}
 	cmd := exec.Command(bin, role.Args...)
 	runDir := filepath.Dir(m.TracePath)
+	l.mu.Lock()
+	createsRuntime := l.runtimes[runDir] == ""
+	l.mu.Unlock()
 	runtimeDir, err := l.runtimeDir(runDir)
 	if err != nil {
 		return nil, err
 	}
+	launched := false
+	defer func() {
+		if !launched && createsRuntime {
+			retErr = errors.Join(retErr, l.releaseRuntime(runDir))
+		}
+	}()
 	// All role inputs are absolute paths resolved at harness startup. Do not set
 	// a role working directory: daemon-owned subprocess cleanup may otherwise
 	// treat the evidence directory as its working tree and remove a preallocated
@@ -218,12 +233,19 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 			return nil, err
 		}
 	}
-	p := &cliProcess{cmd: cmd, waitErr: make(chan error, 1), serverOutput: &synchronizedBuffer{}}
+	p := &cliProcess{interrupted: l.interrupted, cmd: cmd, waitErr: make(chan error, 1), serverOutput: &synchronizedBuffer{}}
 	if m.Role == "daemon" {
 		// ls is read-only and cannot start an absent daemon. Start the daemon
 		// explicitly before requiring its observed local catalogue.
-		p.startCommand = exec.Command(bin, "--daemon-launcher")
-		p.startCommand.Env = cmd.Env
+		// The daemon is a child, so that Close can end it even before it serves.
+		// It otherwise starts as --daemon-launcher would start it: untraced, in
+		// its own session and in the home directory.
+		p.startCommand = exec.Command(bin, "--daemon")
+		p.startCommand.Env = withoutEnv(cmd.Env, "VEV_PERF_TRACE", "VEV_PERF_PROCESS_ID", "VEV_PERF_SCENARIO", "VEV_PERF_RUN")
+		p.startCommand.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if p.startCommand.Dir, err = os.UserHomeDir(); err != nil {
+			p.startCommand.Dir = "/"
+		}
 		p.readyCommand = exec.Command(bin, "_broker-ready", "--require", "local-catalogue", "--timeout", "10s")
 		p.readyCommand.Env = cmd.Env
 		l.mu.Lock()
@@ -243,11 +265,21 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 				"XDG_STATE_HOME="+peer.stateDir,
 				noShellHistory,
 				"TERM=xterm-256color")
-			peerStartOutput := &bytes.Buffer{}
+			peerStartOutput := &synchronizedBuffer{}
 			peerStart.Stdin, peerStart.Stdout, peerStart.Stderr = nil, peerStartOutput, peerStartOutput
-			if err := peerStart.Start(); err != nil {
+			peerDaemon, err := startChildDaemon(peerStart, func(err error) {
+				p.serverOutput.WriteString(" remote-peer: " + err.Error() + " " + peerStartOutput.String())
+			})
+			if err != nil {
 				return nil, fmt.Errorf("start remote peer daemon: %w", err)
 			}
+			p.peer = peerDaemon
+			// Until Launch hands p to the caller, nobody else can stop the peer.
+			defer func() {
+				if !launched {
+					retErr = errors.Join(retErr, p.peer.stop())
+				}
+			}()
 			peerSocket := filepath.Join(peer.runtimeDir, "vev", "daemonmux.sock")
 			deadline := time.Now().Add(10 * time.Second)
 			for {
@@ -257,21 +289,13 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 				if time.Now().After(deadline) {
 					return nil, fmt.Errorf("remote peer daemon did not publish %s (output=%q)", peerSocket, peerStartOutput.String())
 				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			p.peerCommand = peerStart
-			p.peerDone = make(chan error, 1)
-			go func() {
-				err := peerStart.Wait()
-				if err != nil {
-					p.serverOutput.WriteString(" remote-peer: " + err.Error() + " " + peerStartOutput.String())
+				select {
+				case <-l.interrupted:
+					return nil, context.Canceled
+				case <-time.After(10 * time.Millisecond):
 				}
-				p.peerDone <- err
-			}()
+			}
 		}
-	}
-	if m.Role == "daemon" {
-		p.cleanupRuntime = func() error { return l.releaseRuntime(runDir) }
 	}
 	if m.Role == "client" {
 		master, slave, err := openPTY()
@@ -296,9 +320,6 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 			_ = output.Close()
 			_ = master.Close()
 			_ = slave.Close()
-			if p.cleanupRuntime != nil {
-				_ = p.cleanupRuntime()
-			}
 			return nil, err
 		}
 		_ = slave.Close()
@@ -321,9 +342,6 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = devNull, p.serverOutput, p.serverOutput
 		if err := cmd.Start(); err != nil {
 			_ = devNull.Close()
-			if p.cleanupRuntime != nil {
-				_ = p.cleanupRuntime()
-			}
 			return nil, err
 		}
 		_ = devNull.Close()
@@ -337,10 +355,32 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 			defer cancel()
 			shutdown := exec.CommandContext(ctx, bin, "_daemon-stop")
 			shutdown.Env = withoutEnv(cmd.Env, "VEV_PERF_TRACE", "VEV_PERF_PROCESS_ID", "VEV_PERF_SCENARIO", "VEV_PERF_RUN")
-			return shutdown.Run()
+			output, err := shutdown.CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("stop daemon: %w (output=%q)", err, output)
+			}
+			return nil
 		}
+		// This also stops a daemon that the broker started itself. The directory
+		// is the only way to reach such a daemon: keep it while the run lives.
+		p.cleanupRuntime = func() error {
+			stopErr := p.shutdown()
+			if err := waitRuntimeUnused(func() ([]int, error) { return processesUsing(runtimeDir) }, daemonEndTimeout); err != nil {
+				return errors.Join(fmt.Errorf("keeping %s: %w", runtimeDir, err), stopErr)
+			}
+			return l.releaseRuntime(runDir)
+		}
+		// From here the daemon role's Close owns the shared runtime directory:
+		// the daemon is only reachable, hence stoppable, while it exists.
+		l.mu.Lock()
+		if l.daemonOwned == nil {
+			l.daemonOwned = make(map[string]bool)
+		}
+		l.daemonOwned[runDir] = true
+		l.mu.Unlock()
 	}
 	go func() { p.waitErr <- cmd.Wait() }()
+	launched = true
 	return p, nil
 }
 
@@ -372,6 +412,7 @@ func (l *cliLauncher) releaseRuntime(runDir string) error {
 	l.mu.Lock()
 	path := l.runtimes[runDir]
 	delete(l.runtimes, runDir)
+	delete(l.daemonOwned, runDir)
 	l.mu.Unlock()
 	if path == "" {
 		return nil
@@ -450,7 +491,17 @@ esac
 	l.mu.Unlock()
 	peer := preparedPeer{route: route}
 	if peerOwnsRuntime {
-		peer.cleanupRuntime = func() error { return l.releaseRuntime(runDir) }
+		// Only a fallback for a run whose daemon role never launched, whichever
+		// order the roles are closed in.
+		peer.cleanupRuntime = func() error {
+			l.mu.Lock()
+			owned := l.daemonOwned[runDir]
+			l.mu.Unlock()
+			if owned {
+				return nil
+			}
+			return l.releaseRuntime(runDir)
+		}
 	}
 	return peer, nil
 }
@@ -525,9 +576,11 @@ func (p *cliProcess) WaitReady() error {
 	if p.startCommand != nil {
 		// Starting the daemon is separate from readiness: only the semantic
 		// catalogue probe below can establish that it is serving.
-		if output, err := p.startCommand.CombinedOutput(); err != nil {
-			return fmt.Errorf("start daemon for broker readiness: %w (output=%q)", err, output)
+		daemon, err := startChildDaemon(p.startCommand, nil)
+		if err != nil {
+			return fmt.Errorf("start daemon for broker readiness: %w", err)
 		}
+		p.daemon = daemon
 	}
 	if p.readyCommand == nil {
 		return errors.New("broker readiness command is empty")
@@ -556,6 +609,10 @@ func (p *cliProcess) WaitReady() error {
 			}
 		}
 		return nil
+	case <-p.interrupted:
+		_ = p.readyCommand.Process.Kill()
+		<-probeDone
+		return context.Canceled
 	case err := <-p.waitErr:
 		p.waitErr <- err
 		_ = p.readyCommand.Process.Kill()
@@ -616,6 +673,8 @@ func (p *cliProcess) waitForTerminalReady() error {
 	var observed []byte
 	for {
 		select {
+		case <-p.interrupted:
+			return context.Canceled
 		case chunk, ok := <-p.chunks:
 			if !ok {
 				return p.terminalClosedError("readiness output")
@@ -672,6 +731,8 @@ func (p *cliProcess) waitForTerminalMarker(marker, input []byte) error {
 	defer timer.Stop()
 	for !bytes.Contains(received, marker) {
 		select {
+		case <-p.interrupted:
+			return context.Canceled
 		case chunk, ok := <-p.chunks:
 			if !ok {
 				return p.terminalClosedError("application output")
@@ -817,29 +878,103 @@ func (p *cliProcess) Close() error {
 		if drainDone != nil {
 			<-drainDone
 		}
-		if p.peerCommand != nil && p.peerCommand.Process != nil {
-			_ = p.peerCommand.Process.Signal(syscall.SIGTERM)
-			if p.peerDone != nil {
-				select {
-				case <-p.peerDone:
-				case <-time.After(2 * time.Second):
-					_ = p.peerCommand.Process.Kill()
-					<-p.peerDone
-				}
-			}
-		}
+		// The broker is gone and cannot start another daemon.
+		p.closeResult = errors.Join(p.closeResult, p.daemon.stop(), p.peer.stop())
 		if p.output != nil {
-			if err := p.output.Close(); p.closeResult == nil {
-				p.closeResult = err
-			}
+			p.closeResult = errors.Join(p.closeResult, p.output.Close())
 		}
 		if p.cleanupRuntime != nil {
-			if err := p.cleanupRuntime(); p.closeResult == nil {
-				p.closeResult = err
-			}
+			p.closeResult = errors.Join(p.closeResult, p.cleanupRuntime())
 		}
 	})
 	return p.closeResult
+}
+
+// childDaemon is a daemon that the harness started as its own child.
+type childDaemon struct {
+	process *os.Process
+	done    chan struct{}
+}
+
+// startChildDaemon starts cmd and reaps it. failed, if set, receives the error
+// of a daemon that did not exit cleanly.
+func startChildDaemon(cmd *exec.Cmd, failed func(error)) (*childDaemon, error) {
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	d := &childDaemon{process: cmd.Process, done: make(chan struct{})}
+	go func() {
+		defer close(d.done)
+		if err := cmd.Wait(); err != nil && failed != nil {
+			failed(err)
+		}
+	}()
+	return d, nil
+}
+
+// stop ends and reaps the daemon, and reports one that had to be killed. A nil
+// daemon was never started.
+func (d *childDaemon) stop() error {
+	if d == nil {
+		return nil
+	}
+	_ = d.process.Signal(syscall.SIGTERM)
+	select {
+	case <-d.done:
+		return nil
+	case <-time.After(2 * time.Second):
+		_ = d.process.Kill()
+		<-d.done
+		return fmt.Errorf("daemon %d did not exit after SIGTERM; killed", d.process.Pid)
+	}
+}
+
+const daemonEndTimeout = 5 * time.Second
+
+// processesUsing lists the processes started with runtimeDir as their runtime
+// directory. The directory is private to one run, so all of them descend from
+// its roles.
+func processesUsing(runtimeDir string) ([]int, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, err
+	}
+	want := []byte("\x00XDG_RUNTIME_DIR=" + runtimeDir + "\x00")
+	var pids []int
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		// A process may exit, or belong to another user, while being listed.
+		environ, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "environ"))
+		if err == nil && bytes.Contains(append([]byte{0}, environ...), want) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids, nil
+}
+
+// waitRuntimeUnused waits for the end of the processes of one run, which the
+// harness cannot wait for as children and never signals. A scan can miss a
+// process that is being handed over, between the listing and the read of its
+// environment: only consecutive empty scans end the run.
+func waitRuntimeUnused(scan func() ([]int, error), timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for empty := 0; ; {
+		pids, err := scan()
+		if err != nil {
+			return err
+		}
+		if len(pids) == 0 {
+			if empty++; empty == 3 {
+				return nil
+			}
+		} else if empty = 0; time.Now().After(deadline) {
+			return fmt.Errorf("processes %v of the run are still alive after %v", pids, timeout)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // drainTerminalOutput consumes copyTerminal's chunks for the duration of a

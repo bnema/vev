@@ -3,15 +3,22 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"bnema.dev/libnefer/mux/safedir"
 )
 
 func main() {
-	if err := run(os.Args[1:], defaultHarness()); err != nil {
+	// The first signal ends the run through its deferred closes. It also
+	// restores the default handling, so that a second one ends it at once.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	if err := run(ctx, os.Args[1:], defaultHarness()); err != nil {
 		fmt.Fprintln(os.Stderr, "vev-perf-harness:", err)
 		os.Exit(2)
 	}

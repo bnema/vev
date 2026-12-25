@@ -356,13 +356,17 @@ func TestCLIProcessWaitReadyRunsJSONProbe(t *testing.T) {
 		wantProbe bool
 	}{
 		{name: "daemon started", start: "exit 0", wantProbe: true},
-		{name: "daemon start failed", start: "exit 7", wantErr: "start daemon for broker readiness: exit status 7"},
+		{name: "daemon cannot start", wantErr: "start daemon for broker readiness: fork/exec"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			marker := filepath.Join(t.TempDir(), "probe")
 			probe := exec.Command("sh", "-c", `printf '%s\n' '{"schema":"vev.broker-ready/v1","status":"ready"}'; touch "$1"`, "sh", marker)
-			p := &cliProcess{startCommand: exec.Command("sh", "-c", tt.start), readyCommand: probe, waitErr: make(chan error, 1)}
+			start := exec.Command(filepath.Join(t.TempDir(), "absent"))
+			if tt.start != "" {
+				start = exec.Command("sh", "-c", tt.start)
+			}
+			p := &cliProcess{startCommand: start, readyCommand: probe, waitErr: make(chan error, 1)}
 			err := p.WaitReady()
 			if tt.wantErr == "" {
 				if err != nil {
@@ -387,7 +391,8 @@ func TestCLILauncherIsolatesRoleXDGEnvironmentAcrossRepetitions(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "inherited-state"))
 
 	bin := filepath.Join(t.TempDir(), "capture-env")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nenv > \"$CAPTURE_DIR/$VEV_PERF_PROCESS_ID\"\n"), 0o700); err != nil {
+	// Only roles carry a trace identity; the daemon stop command does not.
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ -z \"$VEV_PERF_PROCESS_ID\" ] || env > \"$CAPTURE_DIR/$VEV_PERF_PROCESS_ID\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	launcher := &cliLauncher{bin: bin}
@@ -529,7 +534,7 @@ func TestHarnessCanonicalLocalSmokeRealRoles(t *testing.T) {
 	h := defaultHarness()
 	h.clock = newClockMock(t) // injected duration keeps the public 30s contract bounded in test
 	h.launcher = &cliLauncher{bin: bin}
-	result, err := h.runOne(options{vevBin: bin, out: dir, duration: minimumDuration}, m, local, 1, raw)
+	result, err := h.runOne(t.Context(), options{vevBin: bin, out: dir, duration: minimumDuration}, m, local, 1, raw)
 	if err != nil {
 		t.Fatal(err)
 	}

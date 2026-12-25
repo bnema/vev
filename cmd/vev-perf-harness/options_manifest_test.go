@@ -26,7 +26,7 @@ func TestHarnessScenarioSelectionKeepsCanonicalManifestValidation(t *testing.T) 
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), newLauncherMock(t, &launcherState{})
 	out := filepath.Join(t.TempDir(), "out")
-	if err := run([]string{"--vev-bin", "ignored", "--manifest", manifestPath, "--out", out, "--scenario", selected.ID, "--warmup", "0s", "--duration", "30s", "--repetitions", "10"}, h); err != nil {
+	if err := run(t.Context(), []string{"--vev-bin", "ignored", "--manifest", manifestPath, "--out", out, "--scenario", selected.ID, "--warmup", "0s", "--duration", "30s", "--repetitions", "10"}, h); err != nil {
 		t.Fatal(err)
 	}
 	var runs []runResult
@@ -63,7 +63,7 @@ func TestHarnessScenarioSelectionRejectsIncompleteCanonicalManifest(t *testing.T
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), newLauncherMock(t, launcher)
 	out := filepath.Join(dir, "out")
-	err = run([]string{"--vev-bin", "ignored", "--manifest", manifestPath, "--out", out, "--scenario", selected.ID, "--warmup", "0s", "--duration", "30s", "--repetitions", "10"}, h)
+	err = run(t.Context(), []string{"--vev-bin", "ignored", "--manifest", manifestPath, "--out", out, "--scenario", selected.ID, "--warmup", "0s", "--duration", "30s", "--repetitions", "10"}, h)
 	if err == nil || !strings.Contains(err.Error(), "missing scenario or inapplicable reason") {
 		t.Fatalf("incomplete manifest selection error = %v", err)
 	}
@@ -228,7 +228,7 @@ func TestHarnessCreatesExclusiveTraceManifestAndEvidence(t *testing.T) {
 	h.clock = newClockMock(t)
 	h.launcher = newLauncherMock(t, launcher)
 	o := options{vevBin: "ignored", out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}
-	r, err := h.runOne(o, manifest{}, scenario{ID: "4x4-local", Roles: []string{"daemon", "client"}}, 1, raw)
+	r, err := h.runOne(t.Context(), o, manifest{}, scenario{ID: "4x4-local", Roles: []string{"daemon", "client"}}, 1, raw)
 	if err != nil {
 		t.Fatal(err)
 	}

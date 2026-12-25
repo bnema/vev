@@ -119,7 +119,7 @@ func TestHarnessRunRejectsStraddlingEventsAsInsufficient(t *testing.T) {
 	clock := newClockMock(t)
 	h := defaultHarness()
 	h.clock, h.launcher = clock, insufficientEventLauncher(t, clock)
-	_, err = h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "late", Roles: []string{"daemon", "client"}}, 1, raw)
+	_, err = h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration}, manifest{}, scenario{ID: "late", Roles: []string{"daemon", "client"}}, 1, raw)
 	if err == nil || !strings.Contains(err.Error(), "insufficient in-interval event samples") {
 		t.Fatalf("straddling run error=%v, want insufficient in-interval sample rejection", err)
 	}
@@ -187,7 +187,7 @@ func TestHarnessClosesRolesBeforeMergingReceiveSpans(t *testing.T) {
 	launcher := &launcherState{}
 	h := defaultHarness()
 	h.clock, h.launcher = newClockMock(t), closeTraceLauncher(t, launcher)
-	result, err := h.runOne(options{out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}, manifest{}, scenario{ID: "receive-cleanup", Roles: []string{"daemon", "client"}}, 1, raw)
+	result, err := h.runOne(t.Context(), options{out: dir, warmup: time.Second, duration: minimumDuration, repetitions: minimumRepetitions}, manifest{}, scenario{ID: "receive-cleanup", Roles: []string{"daemon", "client"}}, 1, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestHarnessWritesRequiredEvidenceWithSufficientSpans(t *testing.T) {
 		}
 		return "measured-vev-sha"
 	}
-	if err := run([]string{"--vev-bin", "ignored", "--manifest", manifestPath, "--out", filepath.Join(dir, "out"), "--warmup", "1s", "--duration", "30s", "--repetitions", "10"}, h); err != nil {
+	if err := run(t.Context(), []string{"--vev-bin", "ignored", "--manifest", manifestPath, "--out", filepath.Join(dir, "out"), "--warmup", "1s", "--duration", "30s", "--repetitions", "10"}, h); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"raw-harness.jsonl", "runs.json", "summary.json"} {
