@@ -2208,10 +2208,18 @@ func (d *Daemon) refreshSessionCwd(sess *session) {
 	if p == nil {
 		return
 	}
+	// A stop has already read and applied it, and the process may be gone.
+	if _, retained := p.retainedFacts(); retained {
+		return
+	}
 	cwd, err := d.proc.Cwd(p.pty.Pid())
 	if err != nil || cwd == "" {
 		return
 	}
+	d.setSessionCwd(sess, cwd)
+}
+
+func (d *Daemon) setSessionCwd(sess *session, cwd string) {
 	d.mu.Lock()
 	if d.sessions[sess.id] != sess {
 		d.mu.Unlock()

@@ -144,6 +144,9 @@ type pane struct {
 	ctx              context.Context
 	cancel           context.CancelFunc
 	processCloseOnce sync.Once
+	// stopFacts is what a daemon stop read from this pane's processes before
+	// ending them; nil until then. Guarded by mu.
+	stopFacts *paneProcessFacts
 	// onExit is set before the reader starts and never changed. Floating panes
 	// use it to reap their independent slot without touching the layout tree.
 	onExit func()

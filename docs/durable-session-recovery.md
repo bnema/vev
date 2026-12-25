@@ -11,6 +11,10 @@ Named sessions are saved to disk and come back after a daemon restart. This page
 
 The live process state, cursor, and terminal modes are not restored.
 
+A clean stop (`vev kill --all`, or SIGTERM or SIGINT to the daemon) keeps every tab and pane of named sessions, with their directories. Allowed foreground programs are relaunched.
+
+A shell or program that ends before the stop reaches it is not covered. A shell that does so closes its pane, as after `exit`, and a session whose shells all end this way is deleted. This can happen when a logout or system shutdown signals all processes itself.
+
 vev keeps the latest checkpoint and the one before it as a fallback.
 
 ## Session states in `vev ls`

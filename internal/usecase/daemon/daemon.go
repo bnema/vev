@@ -933,6 +933,7 @@ func (d *Daemon) terminateAllForShutdown(reason uint8, deadline *snapshotShutdow
 	for _, s := range snapshot {
 		s.reserveShutdownTeardown()
 	}
+	d.retainPaneProcessFacts(snapshot)
 	d.cancelPaneProcesses()
 	d.log.Info("session termination begin", "reason", reason, "live_sessions", len(snapshot))
 	for _, s := range snapshot {
