@@ -583,6 +583,10 @@ func (d *Daemon) resumeStoppedAndSwitchLocked(from *session, ac *attachedClient,
 		sourceCapability := sourceEffect.capability()
 		var targetSess *session
 		d.mu.Unlock()
+		defer func() {
+			// The caller holds d.mu again here.
+			ac.routeCreatedCore = nil
+		}()
 		transition, err := d.transitionAttachment(attachmentTransitionRequest{
 			source: from, next: ac,
 			expectedTransport: sourceCapability.transport, sourceCapability: &sourceCapability, sourceEffect: sourceEffect, action: action,
@@ -600,8 +604,11 @@ func (d *Daemon) resumeStoppedAndSwitchLocked(from *session, ac *attachedClient,
 				from.mu.Unlock()
 				cwd := d.dirOrHome(current.cwd)
 				created, createErr := d.resumeInactiveSessionLocked(target.Name, cwd, ac.geometrySnapshot(), env, current, current.tabNames)
-				if createErr == nil && provisional {
-					markEnvironmentProvisional(created)
+				if createErr == nil {
+					ac.routeCreatedCore = created.core()
+					if provisional {
+						markEnvironmentProvisional(created)
+					}
 				}
 				targetSess = created
 				return created, createErr
@@ -611,7 +618,7 @@ func (d *Daemon) resumeStoppedAndSwitchLocked(from *session, ac *attachedClient,
 		if err != nil {
 			if targetSess != nil {
 				d.mu.Unlock()
-				_ = d.killSession(targetSess, protocol.ReasonSessionKilled, true)
+				_ = d.rollBackCreatedSession(targetSess, false)
 				d.mu.Lock()
 			}
 			return targetSess, attachmentTransitionResult{}, false, err

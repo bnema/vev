@@ -18,6 +18,7 @@ import (
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
+	"bnema.dev/vev/internal/usecase/picker"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
 
@@ -206,12 +207,17 @@ func TestFailedRouteAttachKeepsAnAdoptedSession(t *testing.T) {
 	tests := []struct {
 		name      string
 		ephemeral bool
-		visited   bool
-		kept      bool
+		// restored attaches to a stopped session instead of creating one: the
+		// rollback stops it again and keeps its saved record.
+		restored bool
+		visited  bool
+		kept     bool
 	}{
 		{name: "nobody else used it"},
 		{name: "another client attached and left", visited: true, kept: true},
 		{name: "ephemeral, another client attached and left", ephemeral: true, visited: true},
+		{name: "restored, nobody else used it", restored: true},
+		{name: "restored, another client attached and left", restored: true, visited: true, kept: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -222,6 +228,10 @@ func TestFailedRouteAttachKeepsAnAdoptedSession(t *testing.T) {
 				hello := adoptionHello(protocol.IntentNew, "work")
 				if tt.ephemeral {
 					hello = adoptionHello(protocol.IntentEphemeral, "")
+				}
+				if tt.restored {
+					stopSession(t, d, "work")
+					hello = adoptionHello(protocol.IntentAttach, "work")
 				}
 				var name string
 				d.afterAttachmentEffectParticipantsSnapshotted = func(_ string, clients []*attachedClient) {
@@ -240,11 +250,19 @@ func TestFailedRouteAttachKeepsAnAdoptedSession(t *testing.T) {
 				if !tt.ephemeral {
 					_, saved, err := opened.Catalogue.Record(name)
 					require.NoError(t, err)
-					require.Equal(t, tt.kept, saved, "saved record")
+					require.Equal(t, tt.kept || tt.restored, saved, "saved record")
 				}
 			})
 		})
 	}
+}
+
+// stopSession creates a named session and stops it, keeping its saved record.
+func stopSession(t *testing.T, d *Daemon, name string) {
+	t.Helper()
+	sess, err := createSessionForTest(d, name, false, "/tmp", defaultAdoptionSize, terminalEnv{}, d.baseEnv)
+	require.NoError(t, err)
+	require.NoError(t, d.killSession(sess, protocol.ReasonSessionKilled, false))
 }
 
 // switchCreations are the four ways an attached client creates a session and
@@ -489,4 +507,66 @@ func ownPaneCommand(slug, session string, args ...string) func(*testing.T, *Daem
 		require.True(t, ok, "got %T", message)
 		require.Equal(t, protocol.CommandSucceeded, result.Outcome, result.Text)
 	}
+}
+
+// TestFailedSwitchToStoppedSessionKeepsItsRecord fails the switch to a stopped
+// session the switch has just resumed. That session is older than the client's
+// use of it, so it is stopped again, unless somebody else used it meanwhile.
+//
+// real I/O: the catalogue is a file.
+func TestFailedSwitchToStoppedSessionKeepsItsRecord(t *testing.T) {
+	tests := []struct {
+		name    string
+		visited bool
+	}{
+		{name: "nobody else used it"},
+		{name: "a visitor left", visited: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d, opened := newAdoptionDaemon(t, newStubClock(t))
+				stopSession(t, d, "work")
+
+				// The daemon resumes a stopped target itself when the target was
+				// still live as the switch began.
+				failSwitch(t, d, func(name string) {
+					if tt.visited {
+						visitAndDetach(t, d, name, false)
+					}
+				}, func(sess *session, ac *attachedClient, effect func() *attachmentEffect) error {
+					return d.switchToTargetGuardedForAttachment(sess, ac, picker.Target{Name: "work", Stopped: true}, sessionHandoffGuard{}, effect(), "stopped-session")
+				})
+
+				require.Equal(t, tt.visited, liveSession(d, "work") != nil, "live session")
+				_, saved, err := opened.Catalogue.Record("work")
+				require.NoError(t, err)
+				require.True(t, saved, "saved record")
+				for _, sess := range liveSessions(d) {
+					for _, ac := range sess.snapshotAttachments() {
+						require.Nil(t, ac.routeCreatedCore, "a later attach must count as an adoption")
+					}
+				}
+			})
+		})
+	}
+}
+
+// real I/O: the catalogue is a file.
+func TestSuccessfulSwitchToStoppedSessionForgetsTheCreation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, _ := newAdoptionDaemon(t, newStubClock(t))
+		stopSession(t, d, "work")
+		tr, _ := newTrackedConnection(t)
+		sess, ac, err := d.route(adoptionHello(protocol.IntentNew, "home"), tr)
+		require.NoError(t, err)
+		effect, admitted := ac.beginAttachmentEffect(sess.captureAttachmentCapability(ac, tr))
+		require.True(t, admitted)
+
+		require.NoError(t, d.switchToTargetGuardedForAttachment(sess, ac, picker.Target{Name: "work", Stopped: true}, sessionHandoffGuard{}, effect, "stopped-session"))
+		d.attachmentCleanupWg.Wait()
+
+		require.Same(t, liveSession(d, "work"), ac.currentSession())
+		require.Nil(t, ac.routeCreatedCore)
+	})
 }
