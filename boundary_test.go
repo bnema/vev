@@ -75,6 +75,7 @@ var externalDependencyOwners = map[string][]packageLayer{
 	// vev's shared terminal building blocks, confined like other technology
 	// imports. A mux package without an entry here is refused everywhere.
 	"bnema.dev/libnefer/mux/agent":    {layerUsecase},
+	"bnema.dev/libnefer/mux/daemon":   {layerApp},
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
 	"bnema.dev/libnefer/mux/fuzzy":    {layerUsecase},
 	"bnema.dev/libnefer/mux/kv":       {layerPersist},
@@ -338,6 +339,8 @@ func TestExternalDependencyFixtures(t *testing.T) {
 		{"adapter rejects snapshot format", "/internal/adapters/ipc", snapshot, false},
 		{"port mocks accept snapshot format", "/internal/ports/mocks", snapshot, true},
 		{"port mocks reject snapshot store", "/internal/ports/mocks", snapshot + "/store", false},
+		{"app accepts daemon start", "/internal/app", "bnema.dev/libnefer/mux/daemon", true},
+		{"adapter rejects daemon start", "/internal/adapters/ipc", "bnema.dev/libnefer/mux/daemon", false},
 		{"app accepts snapshot store", "/internal/app", snapshot + "/store", true},
 		{"daemon rejects snapshot store", "/internal/usecase/daemon", snapshot + "/store", false},
 		{"ports rejects snapshot store", "/internal/ports", snapshot + "/store", false},

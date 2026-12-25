@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	snapcodec "bnema.dev/libnefer/mux/snapshot"
-
 	"bnema.dev/vev/internal/domain"
 )
 

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -56,7 +58,7 @@ type scriptedDaemonStarter struct {
 	daemonOwner lifecycleOwnership
 }
 
-func (s *scriptedDaemonStarter) starter(t *testing.T, backoff backoffConfig) brokerDaemonStarter {
+func (s *scriptedDaemonStarter) starter(t *testing.T, backoff muxdaemon.Backoff) brokerDaemonStarter {
 	t.Helper()
 	return brokerDaemonStarter{
 		dial: func(ctx context.Context, address string) (daemonmux.RawFramedTransport, error) {
@@ -95,7 +97,7 @@ func (s *scriptedDaemonStarter) dial(t *testing.T, _ context.Context, carriage s
 	return transport, nil
 }
 
-func (s *scriptedDaemonStarter) spawn() error {
+func (s *scriptedDaemonStarter) spawn(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.spawns++
@@ -107,7 +109,7 @@ func (s *scriptedDaemonStarter) spawn() error {
 	// therefore observes ErrBusy and waits for the carriage rather than
 	// electing a second spawner.
 	lockDir := filepath.Dir(s.publishedCarriageLocked())
-	if owner, err := daemonLifecycleProbe.TryAcquire(lockDir); err == nil {
+	if owner, err := muxdaemon.TryAcquire(lifetimeLockPath(lockDir)); err == nil {
 		s.daemonOwner = owner
 	}
 	return nil
@@ -153,7 +155,7 @@ func (s *scriptedDaemonStarter) counters() (dials, spawns int) {
 
 // fastDaemonStartBackoff bounds the election the way an unresponsive daemon
 // would, without the production five-second budget.
-var fastDaemonStartBackoff = backoffConfig{initial: time.Millisecond, max: 2 * time.Millisecond, total: 150 * time.Millisecond}
+var fastDaemonStartBackoff = muxdaemon.Backoff{Initial: time.Millisecond, Max: 2 * time.Millisecond, Total: 150 * time.Millisecond}
 
 // withDaemonStarter swaps the package start seam for one test and restores it.
 // The start seam is process state, so no caller of this helper runs in parallel.
@@ -443,15 +445,15 @@ func TestDaemonStartConcurrentRequestsShareOneElection(t *testing.T) {
 
 	// Another client's elected spawner holds the lock; the daemon it starts
 	// publishes the carriage shortly afterwards.
-	release, acquired, err := acquireSpawnLock(dir)
-	require.NoError(t, err)
-	require.True(t, acquired, "the test must hold the spawn lock")
+	startLock := filepath.Join(dir, spawnLockName)
+	require.NoError(t, os.Mkdir(startLock, 0o700))
+	release := func() { _ = os.Remove(startLock) }
 	t.Cleanup(release)
 	// The daemon being started takes lifecycle ownership at once and keeps it
 	// for its whole run, as the real daemon does. Without it, a caller that
 	// dialed just before the daemon was published could win the spawn lock
 	// once it is released and elect itself.
-	daemonOwner, err := daemonLifecycleProbe.TryAcquire(filepath.Dir(carriage))
+	daemonOwner, err := muxdaemon.TryAcquire(lifetimeLockPath(filepath.Dir(carriage)))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = daemonOwner.Release() })
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/sessionwire"
@@ -173,7 +174,7 @@ func productionCmdDeps() cmdDeps {
 		connect: connectProductionBroker,
 		dial:    realDial,
 		ensure: func(ctx context.Context, dir string) (wire.Transport, error) {
-			return ensureDaemonWithLifecycle(ctx, dir, realDial, realSpawn, defaultBackoff)
+			return ensureDaemonWithLifecycle(ctx, dir, realDial, realSpawn, muxdaemon.Backoff{})
 		},
 		clock: clock.New(),
 	}

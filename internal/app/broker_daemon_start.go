@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/ports"
@@ -30,7 +31,7 @@ import (
 //     is the whole result — an already running daemon is never restarted. Only
 //     when the dial proves the daemon is absent does the start proceed, and only
 //     when the resolved policy explicitly authorizes launching. The start itself
-//     is the existing election in spawn.go: lifecycle availability, one elected
+//     is the election of mux/daemon: lifecycle availability, one elected
 //     spawner under the shared spawn lock, then a bounded redial of the same
 //     carriage under the same budget.
 //
@@ -62,7 +63,7 @@ import (
 type brokerDaemonStarter struct {
 	dial    func(ctx context.Context, carriage string) (daemonmux.RawFramedTransport, error)
 	spawn   spawnFunc
-	backoff backoffConfig
+	backoff muxdaemon.Backoff // zero is the production schedule
 	// published returns the private daemonmux carriage the spawned daemon binds.
 	// Nil means the production endpoint of this process.
 	published func() string
@@ -73,19 +74,9 @@ type brokerDaemonStarter struct {
 // launcher publishes. It is the broker process' starter and a remote mux
 // helper's starter alike, because both start the daemon published on their own
 // machine by re-executing their own binary. A test replaces it with scripted
-// mechanics and restores it immediately; it is package state for the same reason
-// defaultBackoff is, and no test mutates it in parallel.
+// mechanics and restores it immediately; it is package state, so no test that
+// replaces it runs in parallel.
 var localDaemonStarter = brokerDaemonStarter{dial: dialLocalDaemonCarriage, spawn: realSpawn}
-
-// effectiveBackoff returns the starter's explicit backoff, or the production
-// default read at call time, so a test that narrows defaultBackoff still governs
-// the daemon start.
-func (s brokerDaemonStarter) effectiveBackoff() backoffConfig {
-	if s.backoff.total > 0 {
-		return s.backoff
-	}
-	return defaultBackoff
-}
 
 // effectivePublished returns the private daemonmux carriage the spawned daemon
 // binds: the starter's explicit endpoint, or this process' own production
@@ -163,7 +154,7 @@ func dialBrokerDaemonCarriage(ctx context.Context, carriage string, target ports
 		return nil, err
 	}
 	published := starter.effectivePublished()
-	return ensureMuxDaemon(ctx, filepath.Dir(published), carriage, starter.dial, starter.spawn, starter.effectiveBackoff())
+	return ensureMuxDaemon(ctx, filepath.Dir(published), carriage, starter.dial, starter.spawn, starter.backoff)
 }
 
 // validateDaemonCarriage refuses a carriage that cannot be a provisioned private

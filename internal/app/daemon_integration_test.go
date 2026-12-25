@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	snapcodec "bnema.dev/libnefer/mux/snapshot"
 
 	"github.com/stretchr/testify/mock"
@@ -27,7 +28,6 @@ import (
 	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/adapters/pty"
 	"bnema.dev/vev/internal/adapters/sessionwire"
 	"bnema.dev/vev/internal/domain"
@@ -1031,7 +1031,7 @@ func TestIntegration_NamedSessionRestoresPersistedIdentity(t *testing.T) {
 // real I/O: real flock lifecycle locks.
 func TestMultipleClientsOneLifecycleOwner(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "runtime")
-	owner, err := lifecycle.TryAcquire(dir)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(dir))
 	require.NoError(t, err)
 
 	ready := make(chan struct{})
@@ -1056,14 +1056,14 @@ func TestMultipleClientsOneLifecycleOwner(t *testing.T) {
 		}
 	}
 	var spawns atomic.Int32
-	cfg := backoffConfig{initial: time.Millisecond, max: 2 * time.Millisecond, total: time.Second}
+	cfg := muxdaemon.Backoff{Initial: time.Millisecond, Max: 2 * time.Millisecond, Total: time.Second}
 
 	const clients = 4
 	errs := make(chan error, clients)
 	var wg sync.WaitGroup
 	for range clients {
 		wg.Go(func() {
-			_, err := ensureDaemonWithLifecycle(context.Background(), dir, dial, func() error {
+			_, err := ensureDaemonWithLifecycle(context.Background(), dir, dial, func(context.Context) error {
 				spawns.Add(1)
 				return nil
 			}, cfg)
@@ -1148,15 +1148,15 @@ func TestLifecycleOwnershipOutlivesMaintenanceWriter(t *testing.T) {
 	}
 	assertLifecycleStagePending(t, catalogueClosed, "catalogue close while maintenance is blocked")
 	assertLifecycleResultPending(t, wrapperReturned, "lifecycle wrapper return while maintenance is blocked")
-	_, err = lifecycle.TryAcquire(runtimeDir)
-	require.ErrorIs(t, err, lifecycle.ErrBusy)
+	_, err = muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
+	require.ErrorIs(t, err, muxdaemon.ErrBusy)
 
 	releaseMaintenance()
 	awaitLifecycleStage(t, maintenance.returned, "maintenance repository return")
 	awaitLifecycleStage(t, catalogueClosed, "catalogue close after maintenance")
 	awaitLifecycleStage(t, callbackReturned, "Serve callback return after catalogue close")
 	require.NoError(t, awaitLifecycleResult(t, wrapperReturned, "lifecycle wrapper return"))
-	owner, err := lifecycle.TryAcquire(runtimeDir)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 	require.NoError(t, err)
 	require.NoError(t, owner.Release())
 }
@@ -1166,13 +1166,13 @@ func TestLifecycleOwnershipOutlivesSnapshotWriter(t *testing.T) {
 	result := runBlockedSnapshotWriterShutdown(t)
 	assertLifecycleStagePending(t, result.callbackReturned, "Serve callback return while snapshot writer is blocked")
 	assertLifecycleResultPending(t, result.wrapperReturned, "lifecycle wrapper return while snapshot writer is blocked")
-	_, err := lifecycle.TryAcquire(result.runtimeDir)
-	require.ErrorIs(t, err, lifecycle.ErrBusy)
+	_, err := muxdaemon.TryAcquire(lifetimeLockPath(result.runtimeDir))
+	require.ErrorIs(t, err, muxdaemon.ErrBusy)
 
 	result.releaseWriter()
 	awaitLifecycleStage(t, result.publishReturned, "snapshot writer return")
 	require.NoError(t, awaitLifecycleResult(t, result.wrapperReturned, "lifecycle wrapper return"))
-	owner, err := lifecycle.TryAcquire(result.runtimeDir)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(result.runtimeDir))
 	require.NoError(t, err)
 	require.NoError(t, owner.Release())
 }
@@ -1191,8 +1191,8 @@ func TestLifecycleCallbackWaitsForEveryWriter(t *testing.T) {
 func TestFinalCheckpointTimeoutKeepsOwner(t *testing.T) {
 	result := runBlockedSnapshotWriterShutdown(t)
 	assertLifecycleResultPending(t, result.wrapperReturned, "ownership release after checkpoint timeout with writer alive")
-	_, err := lifecycle.TryAcquire(result.runtimeDir)
-	require.ErrorIs(t, err, lifecycle.ErrBusy)
+	_, err := muxdaemon.TryAcquire(lifetimeLockPath(result.runtimeDir))
+	require.ErrorIs(t, err, muxdaemon.ErrBusy)
 
 	result.releaseWriter()
 	require.NoError(t, awaitLifecycleResult(t, result.wrapperReturned, "lifecycle wrapper return"))
@@ -1275,14 +1275,14 @@ func TestLifecycleOwnershipOutlivesRestorationWriter(t *testing.T) {
 	}
 	assertLifecycleStagePending(t, callbackReturned, "Serve callback return while restoration is blocked")
 	assertLifecycleResultPending(t, wrapperReturned, "lifecycle wrapper return while restoration is blocked")
-	_, err = lifecycle.TryAcquire(runtimeDir)
-	require.ErrorIs(t, err, lifecycle.ErrBusy)
+	_, err = muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
+	require.ErrorIs(t, err, muxdaemon.ErrBusy)
 
 	releaseRestore()
 	awaitLifecycleStage(t, restore.returned, "restoration repository return")
 	awaitLifecycleStage(t, callbackReturned, "Serve callback return after restoration")
 	require.NoError(t, awaitLifecycleResult(t, wrapperReturned, "lifecycle wrapper return"))
-	owner, err := lifecycle.TryAcquire(runtimeDir)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 	require.NoError(t, err)
 	require.NoError(t, owner.Release())
 }
@@ -1444,7 +1444,7 @@ func TestLifecycleManualTimerRepeatedFireIsNonBlocking(t *testing.T) {
 func TestLifecycleSocketCloseCatalogueRace(t *testing.T) {
 	runtimeDir := filepath.Join(t.TempDir(), "runtime")
 	stateDir := filepath.Join(t.TempDir(), "state")
-	oldOwner, err := lifecycle.TryAcquire(runtimeDir)
+	oldOwner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 	require.NoError(t, err)
 	oldOpened, err := persist.OpenOrCreate(stateDir)
 	require.NoError(t, err)
@@ -1529,7 +1529,7 @@ func TestLifecycleSocketCloseCatalogueRace(t *testing.T) {
 			ensurePrivate: func(string) error { return nil },
 			acquire: func(ctx context.Context, dir string, retry time.Duration) (lifecycleOwnership, error) {
 				close(newAcquireAttempted)
-				owner, err := lifecycle.Acquire(ctx, dir, retry)
+				owner, err := muxdaemon.Acquire(ctx, lifetimeLockPath(dir), retry)
 				if err != nil {
 					return nil, err
 				}

@@ -167,7 +167,7 @@ func TestProductionMuxHelperExistingOnlyNeverSpawns(t *testing.T) {
 			require.Equal(t, daemonmux.SocketPath(ipc.SocketDir()), path)
 			return nil, os.ErrNotExist
 		},
-		spawn: func() error { spawns++; return nil },
+		spawn: func(context.Context) error { spawns++; return nil },
 	}
 	_, err := dialBrokerMuxHelper(context.Background(), brokerMuxOptions{startMode: ports.BrokerDaemonExistingOnly})
 	require.ErrorIs(t, err, os.ErrNotExist)

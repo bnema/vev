@@ -1,15 +1,12 @@
 package app
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -129,7 +126,7 @@ func TestRealSpawnWaitsForLauncherExitAndDoesNotPropagateTrace(t *testing.T) {
 
 	spawnResult := make(chan error, 1)
 	go func() {
-		spawnResult <- realSpawn()
+		spawnResult <- realSpawn(t.Context())
 	}()
 
 	launcherPID := waitForProcessRecord(t, launcherFile)
@@ -254,105 +251,4 @@ func terminateProcessFromFile(path string) error {
 		return err
 	}
 	return waitForProcessExit(pid, 2*time.Second)
-}
-
-// real I/O: real flock lifecycle locks.
-func TestAcquireSpawnLockSingleWinnerUnderRace(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "vev")
-	const racers = 16
-
-	var wins atomic.Int32
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	releases := make(chan func(), racers)
-
-	for range racers {
-		wg.Go(func() {
-			<-start
-			release, acquired, err := acquireSpawnLock(dir)
-			if err != nil {
-				t.Errorf("acquireSpawnLock: %v", err)
-				return
-			}
-			if acquired {
-				wins.Add(1)
-				releases <- release
-			}
-		})
-	}
-
-	close(start)
-	wg.Wait()
-	close(releases)
-
-	if got := wins.Load(); got != 1 {
-		t.Fatalf("expected exactly one winner, got %d", got)
-	}
-	for release := range releases {
-		release()
-	}
-	// After release, the lock directory is gone and can be re-acquired.
-	release, acquired, err := acquireSpawnLock(dir)
-	if err != nil || !acquired {
-		t.Fatalf("re-acquire after release: acquired=%v err=%v", acquired, err)
-	}
-	release()
-}
-
-// real I/O: real flock lifecycle locks.
-func TestAcquireSpawnLockTakesOverStaleLock(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "vev")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatalf("seeding socket dir: %v", err)
-	}
-	lockPath := filepath.Join(dir, spawnLockName)
-	if err := os.Mkdir(lockPath, 0o700); err != nil {
-		t.Fatalf("seeding lock: %v", err)
-	}
-
-	// A fresh lock must NOT be taken over.
-	if _, acquired, err := acquireSpawnLock(dir); err != nil || acquired {
-		t.Fatalf("fresh lock taken over: acquired=%v err=%v", acquired, err)
-	}
-
-	// Backdate the lock beyond the stale threshold; now it is taken over.
-	old := time.Now().Add(-2 * staleLockAge)
-	if err := os.Chtimes(lockPath, old, old); err != nil {
-		t.Fatalf("backdating lock: %v", err)
-	}
-	release, acquired, err := acquireSpawnLock(dir)
-	if err != nil || !acquired {
-		t.Fatalf("stale lock not taken over: acquired=%v err=%v", acquired, err)
-	}
-	release()
-}
-
-func TestRetryAttemptsChecksOperationErrorBeforeDeadline(t *testing.T) {
-	attemptErr := errors.New("attempt failed")
-	calls := 0
-	_, err := retryAttempts(context.Background(), backoffConfig{}, func() (struct{}, bool, error) {
-		calls++
-		return struct{}{}, false, attemptErr
-	})
-	if !errors.Is(err, attemptErr) {
-		t.Fatalf("retryAttempts error = %v, want %v", err, attemptErr)
-	}
-	if calls != 1 {
-		t.Fatalf("attempt called %d times, want 1", calls)
-	}
-}
-
-func TestRetryAttemptsClampsNonPositiveInitialDelay(t *testing.T) {
-	started := time.Now()
-	calls := 0
-	_, err := retryAttempts(context.Background(), backoffConfig{total: time.Second, max: time.Second}, func() (struct{}, bool, error) {
-		calls++
-		return struct{}{}, calls == 2, nil
-	})
-	if err != nil {
-		t.Fatalf("retryAttempts: %v", err)
-	}
-	if elapsed := time.Since(started); elapsed < 500*time.Microsecond {
-		t.Fatalf("retryAttempts retried after %s, want a positive initial delay", elapsed)
-	}
 }

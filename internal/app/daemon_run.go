@@ -15,15 +15,14 @@ import (
 	"syscall"
 	"time"
 
-	snapshotstore "bnema.dev/libnefer/mux/snapshot/store"
-
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/libnefer/mux/safedir"
+	snapshotstore "bnema.dev/libnefer/mux/snapshot/store"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/config"
 	"bnema.dev/vev/internal/adapters/daemonidentity"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/adapters/livesocket"
 	"bnema.dev/vev/internal/adapters/noticefile"
 	"bnema.dev/vev/internal/adapters/pty"
@@ -94,7 +93,7 @@ func lifecycleStartupDependencies(log *slog.Logger) lifecycleStartupDeps {
 	return lifecycleStartupDeps{
 		ensurePrivate: safedir.EnsurePrivate,
 		acquire: func(ctx context.Context, runtimeDir string, retry time.Duration) (lifecycleOwnership, error) {
-			return lifecycle.Acquire(ctx, runtimeDir, retry)
+			return muxdaemon.Acquire(ctx, lifetimeLockPath(runtimeDir), retry)
 		},
 		log: log,
 	}
@@ -115,7 +114,7 @@ func runWithLifecycleOwnerDeps(ctx context.Context, runtimeDir, stateDir string,
 	if err := deps.ensurePrivate(stateDir); err != nil {
 		return fmt.Errorf("secure state directory: %w", err)
 	}
-	lockPath := lifecycle.Path(runtimeDir)
+	lockPath := lifetimeLockPath(runtimeDir)
 	log.Info("lifecycle_owner_wait", "path", lockPath)
 	owner, err := deps.acquire(ctx, runtimeDir, lifecycleAcquireRetry)
 	if err != nil {

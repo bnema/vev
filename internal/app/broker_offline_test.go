@@ -15,13 +15,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
+
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
@@ -352,7 +353,7 @@ func TestBrokerServeIdleShutdownOnEmptyConfig(t *testing.T) {
 // requireOwnerLockReleased proves the lifetime lock is no longer held.
 func requireOwnerLockReleased(t *testing.T, runtimeDir string) {
 	t.Helper()
-	owner, err := lifecycle.TryAcquire(runtimeDir)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 	require.NoError(t, err)
 	require.NoError(t, owner.Release())
 }
@@ -436,7 +437,7 @@ func TestBrokerServeRefusesDuplicateOwnership(t *testing.T) {
 	// A second foreground owner fails fast on the lifetime lock.
 	secondDeps, _ := testBrokerServeDeps(idleSandboxClock(t))
 	err := runBrokerServe(context.Background(), brokerServeOptions{}, secondDeps)
-	require.ErrorIs(t, err, lifecycle.ErrBusy)
+	require.ErrorIs(t, err, muxdaemon.ErrBusy)
 
 	// A duplicate listener on the live socket is refused as well.
 	duplicate, err := ipc.ListenMux(socketPath)

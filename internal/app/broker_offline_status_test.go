@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
+
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 )
 
 // sandboxEmptyDocument is a marker-valid sandbox configuration with no
@@ -213,7 +214,7 @@ func TestBrokerStatusEnsureWaitsForAnotherSpawner(t *testing.T) {
 	})
 	deps.acquireElection = func(string) (brokerStatusLock, error) {
 		rec.elections.Add(1)
-		return nil, lifecycle.ErrBusy
+		return nil, muxdaemon.ErrBusy
 	}
 	report, err := ensureBrokerReady(context.Background(), productionStatusRequest(layout, time.Second), deps)
 	require.NoError(t, err)
@@ -259,7 +260,7 @@ func TestBrokerStatusEnsureRecoversAfterSpawnerDeath(t *testing.T) {
 		rec.elections.Add(1)
 		if atomic.AddInt32(&electionAttempts, 1) <= 3 {
 			// The previous elected spawner is still alive (or mid-startup).
-			return nil, lifecycle.ErrBusy
+			return nil, muxdaemon.ErrBusy
 		}
 		lock := newStatusLock(t)
 		rec.locks = append(rec.locks, lock)

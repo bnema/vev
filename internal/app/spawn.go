@@ -1,22 +1,17 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
-	"time"
 
-	"bnema.dev/libnefer/mux/safedir"
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/platform"
 	"bnema.dev/vev/internal/protocol/wire"
 )
@@ -35,9 +30,11 @@ var ErrLifecycleHeldByOther = errors.New("a vev daemon holds the lifecycle lock 
 // re-exec multiple daemons.
 const spawnLockName = "spawn.lock"
 
-// staleLockAge bounds how long a spawn lock may persist before it is treated
-// as abandoned (spawner crashed mid-flight) and forcibly taken over.
-const staleLockAge = 10 * time.Second
+// lifetimeLockPath is the lock a daemon or a broker holds in its runtime
+// directory for its whole life.
+func lifetimeLockPath(runtimeDir string) string {
+	return filepath.Join(runtimeDir, "lifecycle.lock")
+}
 
 // dialFunc dials the daemon socket in dir. Injected so tests can drive the
 // spawn/backoff logic without a real socket.
@@ -45,119 +42,13 @@ type dialFunc func(ctx context.Context, dir string) (wire.Transport, error)
 
 // spawnFunc launches a detached daemon process. Injected so tests never
 // re-exec a real binary.
-type spawnFunc func() error
-
-type lifecycleProbe interface {
-	TryAcquire(string) (lifecycleOwnership, error)
-}
-
-type osLifecycleProbe struct{}
-
-func (osLifecycleProbe) TryAcquire(runtimeDir string) (lifecycleOwnership, error) {
-	return lifecycle.TryAcquire(runtimeDir)
-}
-
-var daemonLifecycleProbe lifecycleProbe = osLifecycleProbe{}
-
-// backoffConfig parameterises retry-dial timing so tests can shrink it.
-type backoffConfig struct {
-	initial time.Duration
-	max     time.Duration
-	total   time.Duration
-}
-
-// defaultBackoff is the production retry schedule: 10ms, 20ms, 40ms... capped
-// at 500ms, for roughly 5s total.
-var defaultBackoff = backoffConfig{
-	initial: 10 * time.Millisecond,
-	max:     500 * time.Millisecond,
-	total:   5 * time.Second,
-}
-
-func retryAttempts[T any](ctx context.Context, cfg backoffConfig, attempt func() (T, bool, error)) (T, error) {
-	deadline := time.Now().Add(cfg.total)
-	backoff := cfg.initial
-	if backoff <= 0 {
-		backoff = time.Millisecond
-	}
-	for {
-		if err := ctx.Err(); err != nil {
-			var zero T
-			return zero, err
-		}
-		result, done, err := attempt()
-		if err != nil {
-			var zero T
-			return zero, err
-		}
-		if done {
-			return result, nil
-		}
-		if !time.Now().Before(deadline) {
-			var zero T
-			return zero, ErrDaemonUnreachable
-		}
-		if err := waitBackoff(ctx, backoff); err != nil {
-			var zero T
-			return zero, err
-		}
-		if backoff *= 2; backoff > cfg.max {
-			backoff = cfg.max
-		}
-	}
-}
-
-// waitForTargetOrLifecycle is the shared election primitive behind every
-// connect-or-spawn path: it repeatedly dials the target and probes lifecycle
-// ownership in lockDir until one of the two is available, a non-contention
-// failure is reported, or the caller's context or the retry budget ends. It is
-// generic over the dial result so the session transport and the daemonmux
-// carriage obey exactly one election discipline instead of two that could drift
-// apart. The dial closure and lockDir stay separate because the daemon's
-// lifecycle lock lives in its runtime directory while a session transport and
-// a daemonmux carriage are two different endpoints of the same daemon.
-func waitForTargetOrLifecycle[T any](ctx context.Context, lockDir string, dial func(ctx context.Context) (T, error), cfg backoffConfig) (T, lifecycleOwnership, error) {
-	type targetOrLifecycle struct {
-		target T
-		owner  lifecycleOwnership
-	}
-	result, err := retryAttempts(ctx, cfg, func() (targetOrLifecycle, bool, error) {
-		if target, err := dial(ctx); err == nil {
-			return targetOrLifecycle{target: target}, true, nil
-		}
-		owner, err := daemonLifecycleProbe.TryAcquire(lockDir)
-		if err == nil {
-			return targetOrLifecycle{owner: owner}, true, nil
-		}
-		if !errors.Is(err, lifecycle.ErrBusy) {
-			return targetOrLifecycle{}, false, err
-		}
-		return targetOrLifecycle{}, false, nil
-	})
-	if errors.Is(err, ErrDaemonUnreachable) {
-		// retryAttempts only runs out of budget after busy-lock attempts: the
-		// lock stayed held and the target never answered for the whole budget.
-		err = fmt.Errorf("%w (%w)", ErrLifecycleHeldByOther, err)
-	}
-	return result.target, result.owner, err
-}
-
-func waitBackoff(ctx context.Context, duration time.Duration) error {
-	timer := time.NewTimer(duration)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
+type spawnFunc func(context.Context) error
 
 // ensureDaemonWithLifecycle never elects a spawner while another lifecycle
 // owner may still be initializing or tearing down durable state. It is the
-// session-transport spelling of the shared election primitive.
-func ensureDaemonWithLifecycle(ctx context.Context, dir string, dial dialFunc, spawn spawnFunc, cfg backoffConfig) (wire.Transport, error) {
-	return ensureTargetWithLifecycle(ctx, dir, func(ctx context.Context) (wire.Transport, error) { return dial(ctx, dir) }, spawn, cfg)
+// session-transport spelling of ensureTargetWithLifecycle.
+func ensureDaemonWithLifecycle(ctx context.Context, dir string, dial dialFunc, spawn spawnFunc, backoff muxdaemon.Backoff) (wire.Transport, error) {
+	return ensureTargetWithLifecycle(ctx, dir, func(ctx context.Context) (wire.Transport, error) { return dial(ctx, dir) }, spawn, backoff)
 }
 
 // ensureMuxDaemon returns a raw framed carriage to a running daemon, electing
@@ -167,125 +58,36 @@ func ensureDaemonWithLifecycle(ctx context.Context, dir string, dial dialFunc, s
 // reaches. Its readiness proof is the carriage itself: it never dials a
 // session, opens a session control stream, or otherwise asks the daemon a
 // session question.
-func ensureMuxDaemon(ctx context.Context, lockDir, carriage string, dial func(ctx context.Context, carriage string) (daemonmux.RawFramedTransport, error), spawn spawnFunc, cfg backoffConfig) (daemonmux.RawFramedTransport, error) {
-	return ensureTargetWithLifecycle(ctx, lockDir, func(ctx context.Context) (daemonmux.RawFramedTransport, error) { return dial(ctx, carriage) }, spawn, cfg)
+func ensureMuxDaemon(ctx context.Context, lockDir, carriage string, dial func(ctx context.Context, carriage string) (daemonmux.RawFramedTransport, error), spawn spawnFunc, backoff muxdaemon.Backoff) (daemonmux.RawFramedTransport, error) {
+	return ensureTargetWithLifecycle(ctx, lockDir, func(ctx context.Context) (daemonmux.RawFramedTransport, error) { return dial(ctx, carriage) }, spawn, backoff)
 }
 
-// ensureTargetWithLifecycle is the shared connect-or-spawn election: one dial,
-// then lifecycle availability, then exactly one elected spawner, then a bounded
-// redial of the same target. It never spawns while another lifecycle owner may
-// still be initializing or tearing down durable state, and it returns the
-// dialed value unchanged.
-func ensureTargetWithLifecycle[T any](ctx context.Context, lockDir string, dial func(ctx context.Context) (T, error), spawn spawnFunc, cfg backoffConfig) (T, error) {
-	var zero T
-	if err := ctx.Err(); err != nil {
-		return zero, err
-	}
-	if target, err := dial(ctx); err == nil {
-		return target, nil
-	}
-	target, owner, err := waitForTargetOrLifecycle(ctx, lockDir, dial, cfg)
-	if err != nil {
-		return zero, err
-	}
-	if any(target) != nil {
-		// The target is an interface (a session transport or a raw mux
-		// carriage), so this is the same nil test the typed spelling used: a
-		// non-nil interface value means the dial succeeded.
-		return target, nil
-	}
-	if err := owner.Release(); err != nil {
-		return zero, fmt.Errorf("release lifecycle spawn probe: %w", err)
-	}
-	return ensureTarget(ctx, lockDir, dial, spawn, cfg)
-}
-
-// ensureTarget is the shared spawn election: it dials once, then takes the
-// spawn lock in lockDir, and only the elected winner spawns. Every dialer —
-// the session transport and the daemonmux carriage — therefore observes the
-// same single-spawner guarantee.
-func ensureTarget[T any](ctx context.Context, lockDir string, dial func(ctx context.Context) (T, error), spawn spawnFunc, cfg backoffConfig) (T, error) {
-	var zero T
-	if err := ctx.Err(); err != nil {
-		return zero, err
-	}
-	if t, err := dial(ctx); err == nil {
-		slog.Debug("daemon already reachable", "socket_dir", lockDir)
-		return t, nil
-	}
-
-	release, acquired, err := acquireSpawnLock(lockDir)
-	if err != nil {
-		return zero, fmt.Errorf("acquiring spawn lock: %w", err)
-	}
-	if acquired {
-		// We won the election: spawn, and hold the lock until the socket is
-		// dialable (or spawn fails) so late-arriving clients keep waiting
-		// rather than spawning a second daemon.
-		defer release()
-		slog.Info("spawning daemon", "socket_dir", lockDir)
-		if err := ctx.Err(); err != nil {
-			return zero, err
-		}
-		if err := spawn(); err != nil {
-			slog.Error("daemon spawn failed", "err", err)
-			return zero, fmt.Errorf("spawning daemon: %w", err)
-		}
-	} else {
-		slog.Debug("waiting for daemon spawned by another process", "socket_dir", lockDir)
-	}
-
-	return retryTarget(ctx, lockDir, dial, cfg)
-}
-
-// acquireSpawnLock attempts to create the spawn-lock directory. It returns
-// acquired=true with a release closure when it wins, acquired=false (with a
-// no-op release) when another process holds a fresh lock, and takes over a
-// lock older than staleLockAge (crash resilience).
-func acquireSpawnLock(dir string) (release func(), acquired bool, err error) {
-	if err := safedir.EnsurePrivate(dir); err != nil {
-		return nil, false, err
-	}
-	path := filepath.Join(dir, spawnLockName)
-
-	if mkErr := os.Mkdir(path, 0o700); mkErr == nil {
-		return func() { _ = os.Remove(path) }, true, nil
-	} else if !errors.Is(mkErr, os.ErrExist) {
-		return nil, false, mkErr
-	}
-
-	// Lock exists: take it over only if it looks abandoned.
-	if info, statErr := os.Stat(path); statErr == nil && time.Since(info.ModTime()) > staleLockAge {
-		age := time.Since(info.ModTime())
-		slog.Warn("taking over stale daemon spawn lock", "path", path, "age", age)
-		_ = os.Remove(path)
-		if mkErr := os.Mkdir(path, 0o700); mkErr == nil {
-			return func() { _ = os.Remove(path) }, true, nil
-		}
-	}
-
-	// A live peer is spawning; wait for it via retry-dial.
-	return func() {}, false, nil
-}
-
-// retryTarget is the shared bounded redial: it repeats the same dial with
-// exponential backoff until it answers, the caller's context ends, or the total
-// budget is exhausted. It is generic so the daemonmux carriage retries under
-// exactly the budget the session transport uses.
-func retryTarget[T any](ctx context.Context, lockDir string, dial func(ctx context.Context) (T, error), cfg backoffConfig) (T, error) {
+// ensureTargetWithLifecycle connects or spawns under the election of
+// mux/daemon, with the lifetime and spawn locks in lockDir, and reports its
+// failures as vev's errors. A zero backoff is the production schedule.
+func ensureTargetWithLifecycle[T any](ctx context.Context, lockDir string, dial func(ctx context.Context) (T, error), spawn spawnFunc, backoff muxdaemon.Backoff) (T, error) {
 	var lastDialErr error
-	target, err := retryAttempts(ctx, cfg, func() (T, bool, error) {
-		target, dialErr := dial(ctx)
-		if dialErr != nil {
-			lastDialErr = dialErr
-		}
-		return target, dialErr == nil, nil
+	target, err := muxdaemon.Ensure(ctx, muxdaemon.Options[T]{
+		LockPath:      lifetimeLockPath(lockDir),
+		StartLockPath: filepath.Join(lockDir, spawnLockName),
+		Backoff:       backoff,
+		Dial: func(ctx context.Context) (T, error) {
+			target, err := dial(ctx)
+			if err != nil {
+				lastDialErr = err
+			}
+			return target, err
+		},
+		Start: spawn,
+		Log:   slog.Default(),
 	})
-	if errors.Is(err, ErrDaemonUnreachable) {
-		slog.Error("daemon did not become reachable before retry budget expired", "socket_dir", lockDir, "budget", cfg.total, "last_dial_error", lastDialErr)
-		if lastDialErr != nil {
-			err = fmt.Errorf("%w: last dial: %v", ErrDaemonUnreachable, lastDialErr)
-		}
+	switch {
+	case errors.Is(err, muxdaemon.ErrLockHeld):
+		err = fmt.Errorf("%w (%w)", ErrLifecycleHeldByOther, ErrDaemonUnreachable)
+	case errors.Is(err, muxdaemon.ErrUnreachable):
+		// The last dial error is text only: callers classify dial errors, and
+		// an unreachable daemon is not the absence one of them reported.
+		err = fmt.Errorf("%w: last dial: %v", ErrDaemonUnreachable, lastDialErr)
 	}
 	return target, err
 }
@@ -298,33 +100,30 @@ func realDial(ctx context.Context, dir string) (wire.Transport, error) {
 // realSpawn re-execs this binary through a short-lived launcher. Waiting for
 // that launcher to exit ensures the daemon has been re-parented before the
 // client continues, keeping process-tree termination from reaching it.
-func realSpawn() error {
-	exePath, err := selfExePath()
+func realSpawn(ctx context.Context) error {
+	command, err := selfCommand("--daemon-launcher")
 	if err != nil {
-		return fmt.Errorf("resolving executable path: %w", err)
+		return err
 	}
-
-	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("opening %s: %w", os.DevNull, err)
-	}
-	defer func() { _ = devNull.Close() }()
-
-	var stderr bytes.Buffer
-	cmd := exec.Command(exePath, "--daemon-launcher")
-	cmd.Env = withoutPerformanceTraceEnv(os.Environ())
-	cmd.Dir = platform.DirOrHome("")
-	cmd.Stdin = devNull
-	cmd.Stdout = devNull
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if detail := bytes.TrimSpace(stderr.Bytes()); len(detail) > 0 {
-			return fmt.Errorf("%w: %s", err, detail)
-		}
+	if err := muxdaemon.RunLauncher(ctx, command); err != nil {
 		return err
 	}
 	slog.Info("daemon process detached")
 	return nil
+}
+
+// selfCommand runs this binary with arg.
+func selfCommand(arg string) (muxdaemon.Command, error) {
+	exePath, err := selfExePath()
+	if err != nil {
+		return muxdaemon.Command{}, fmt.Errorf("resolving executable path: %w", err)
+	}
+	return muxdaemon.Command{
+		Path: exePath,
+		Args: []string{arg},
+		Env:  withoutPerformanceTraceEnv(os.Environ()),
+		Dir:  platform.DirOrHome(""),
+	}, nil
 }
 
 func withoutPerformanceTraceEnv(env []string) []string {
@@ -344,26 +143,9 @@ func withoutPerformanceTraceEnv(env []string) []string {
 // the long-lived daemon in a new session and exits immediately; realSpawn
 // waits for this exit so the daemon is no longer descended from the client.
 func runDaemonLauncher() error {
-	exePath, err := selfExePath()
+	command, err := selfCommand("--daemon")
 	if err != nil {
-		return fmt.Errorf("resolving executable path: %w", err)
-	}
-
-	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("opening %s: %w", os.DevNull, err)
-	}
-	defer func() { _ = devNull.Close() }()
-
-	cmd := exec.Command(exePath, "--daemon")
-	cmd.Env = withoutPerformanceTraceEnv(os.Environ())
-	cmd.Dir = platform.DirOrHome("")
-	cmd.Stdin = devNull
-	cmd.Stdout = devNull
-	cmd.Stderr = devNull
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
 		return err
 	}
-	return cmd.Process.Release()
+	return muxdaemon.StartDetached(command)
 }

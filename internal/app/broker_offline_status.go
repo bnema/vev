@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/platform"
 	"bnema.dev/vev/internal/ports"
 )
@@ -120,12 +120,12 @@ func defaultBrokerStatusDeps() brokerStatusDeps {
 		wait:  waitBackoff,
 		probe: probeBrokerStatus,
 		acquireElection: func(dir string) (brokerStatusLock, error) {
-			return lifecycle.TryAcquire(dir)
+			return muxdaemon.TryAcquire(lifetimeLockPath(dir))
 		},
 		lifetimeOwner: func(runtimeDir string) (bool, error) {
-			owner, err := lifecycle.TryAcquire(runtimeDir)
+			owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 			if err != nil {
-				if errors.Is(err, lifecycle.ErrBusy) {
+				if errors.Is(err, muxdaemon.ErrBusy) {
 					return true, nil
 				}
 				return false, err
@@ -316,7 +316,7 @@ func ensureBrokerReady(ctx context.Context, req brokerStatusRequest, deps broker
 				if !errors.Is(err, errBrokerAbsent) {
 					return brokerStatusReport{}, fmt.Errorf("broker endpoint %s is live but incompatible: %w; run \"vev kill --all\" and retry", req.socketPath, err)
 				}
-			case errors.Is(err, lifecycle.ErrBusy):
+			case errors.Is(err, muxdaemon.ErrBusy):
 				// Another caller is elected and spawning. Only the elected
 				// spawner ever probes the broker lifetime lock, so a waiter can
 				// never briefly steal ownership from the broker it is waiting for.
@@ -468,4 +468,16 @@ func absentError(socketPath string) error {
 // incompatibleError wraps one live-but-incompatible diagnosis.
 func incompatibleError(socketPath string, cause error) error {
 	return fmt.Errorf("%w: %s: %w", errBrokerIncompatible, socketPath, cause)
+}
+
+// waitBackoff waits duration unless ctx ends first.
+func waitBackoff(ctx context.Context, duration time.Duration) error {
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }

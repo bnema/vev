@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/libnefer/mux/kv"
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/daemonmux"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/persist"
 	"bnema.dev/vev/internal/ports"
@@ -138,7 +138,7 @@ func TestCatalogueFailureDoesNotListen(t *testing.T) {
 			require.Zero(t, listenCalls)
 			require.NoFileExists(t, filepath.Join(runtimeDir, "daemon.sock"))
 
-			owner, acquireErr := lifecycle.TryAcquire(runtimeDir)
+			owner, acquireErr := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 			require.NoError(t, acquireErr, "catalogue failure must release lifecycle ownership")
 			require.NoError(t, owner.Release())
 		})
@@ -148,14 +148,14 @@ func TestCatalogueFailureDoesNotListen(t *testing.T) {
 // TestLifecycleOwnershipAcceptsOwnerOnlyVariantLock is the production-daemon
 // regression for the relaxed lock-permission rule: a pre-existing lock written
 // with an owner-only mode other than 0600 must still let the daemon start, while
-// group/other access stays refused (covered by the lifecycle unit tests).
+// group/other access stays refused (covered by the tests of mux/daemon).
 // real I/O: real flock lifecycle locks.
 func TestLifecycleOwnershipAcceptsOwnerOnlyVariantLock(t *testing.T) {
 	runtimeDir := filepath.Join(t.TempDir(), "runtime")
 	stateDir := filepath.Join(t.TempDir(), "state")
 	require.NoError(t, safedir.EnsurePrivate(runtimeDir))
-	require.NoError(t, os.WriteFile(lifecycle.Path(runtimeDir), nil, 0o600))
-	require.NoError(t, os.Chmod(lifecycle.Path(runtimeDir), 0o700))
+	require.NoError(t, os.WriteFile(lifetimeLockPath(runtimeDir), nil, 0o600))
+	require.NoError(t, os.Chmod(lifetimeLockPath(runtimeDir), 0o700))
 
 	started := false
 	err := runWithLifecycleOwner(context.Background(), runtimeDir, stateDir, func(context.Context) error {
@@ -165,7 +165,7 @@ func TestLifecycleOwnershipAcceptsOwnerOnlyVariantLock(t *testing.T) {
 	require.NoError(t, err, "an owner-only variant lock must not block production daemon startup")
 	require.True(t, started)
 
-	owner, err := lifecycle.TryAcquire(runtimeDir)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 	require.NoError(t, err, "lifecycle ownership must be released after startup")
 	require.NoError(t, owner.Release())
 }
@@ -208,13 +208,13 @@ func TestLifecycleOwnershipPrecedesDaemonStartup(t *testing.T) {
 		startErr := errors.New("catalogue corrupt")
 
 		err := runWithLifecycleOwner(context.Background(), runtimeDir, stateDir, func(context.Context) error {
-			_, lockErr := lifecycle.TryAcquire(runtimeDir)
-			require.ErrorIs(t, lockErr, lifecycle.ErrBusy)
+			_, lockErr := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
+			require.ErrorIs(t, lockErr, muxdaemon.ErrBusy)
 			return startErr
 		})
 		require.ErrorIs(t, err, startErr)
 
-		owner, err := lifecycle.TryAcquire(runtimeDir)
+		owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 		require.NoError(t, err, "callback failure must release lifecycle ownership")
 		require.NoError(t, owner.Release())
 	})
@@ -222,7 +222,7 @@ func TestLifecycleOwnershipPrecedesDaemonStartup(t *testing.T) {
 	t.Run("busy and unavailable ownership fail before startup", func(t *testing.T) {
 		runtimeDir := filepath.Join(t.TempDir(), "runtime")
 		stateDir := filepath.Join(t.TempDir(), "state")
-		owner, err := lifecycle.TryAcquire(runtimeDir)
+		owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 		require.NoError(t, err)
 		defer func() { require.NoError(t, owner.Release()) }()
 

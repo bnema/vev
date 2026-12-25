@@ -15,11 +15,12 @@ import (
 	"testing"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
+
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 )
 
 // Real-subprocess coverage for the hidden launcher and status entry points.
@@ -277,7 +278,7 @@ func TestBrokerStatusSubprocessRecoversStaleSocket(t *testing.T) {
 func TestBrokerStatusSubprocessWaitsForLiveSpawnerThenRecovers(t *testing.T) {
 	sandbox := newBrokerSubprocessSandbox(t, "3s")
 
-	spawner, err := lifecycle.TryAcquire(sandbox.layout.Spawn)
+	spawner, err := muxdaemon.TryAcquire(lifetimeLockPath(sandbox.layout.Spawn))
 	require.NoError(t, err)
 
 	_, err = sandbox.ensure(500 * time.Millisecond)
@@ -389,14 +390,14 @@ func TestBrokerStatusSubprocessNoOrphanProcess(t *testing.T) {
 	}
 	require.Len(t, sandbox.live(productionBrokerServeCommand), 1)
 
-	_, err = lifecycle.TryAcquire(sandbox.layout.Runtime)
-	require.ErrorIs(t, err, lifecycle.ErrBusy, "the live broker must own the lifetime lock")
+	_, err = muxdaemon.TryAcquire(lifetimeLockPath(sandbox.layout.Runtime))
+	require.ErrorIs(t, err, muxdaemon.ErrBusy, "the live broker must own the lifetime lock")
 
 	sandbox.terminate(productionBrokerServeCommand, syscall.SIGTERM)
 	require.Empty(t, sandbox.live(productionBrokerLauncherCommand), "no launcher may be left behind")
 	require.Empty(t, sandbox.live(productionBrokerServeCommand), "no broker may be left behind")
 	require.True(t, sandbox.waitForSocketGone(5*time.Second), "an orderly broker shutdown must unlink its socket")
-	owner, err := lifecycle.TryAcquire(sandbox.layout.Runtime)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(sandbox.layout.Runtime))
 	require.NoError(t, err, "the terminated broker must release the lifetime lock")
 	require.NoError(t, owner.Release())
 }

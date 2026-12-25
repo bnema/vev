@@ -16,9 +16,9 @@ import (
 	"syscall"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/platform"
 )
 
@@ -264,7 +264,7 @@ func removeDeadSockets(dir string) []string {
 		if err != nil || info.Mode().Type() != os.ModeSocket {
 			continue
 		}
-		owner, err := lifecycle.TryAcquire(runtime.lockDir)
+		owner, err := muxdaemon.TryAcquire(lifetimeLockPath(runtime.lockDir))
 		if err != nil {
 			continue // busy: a process is starting or still owns it
 		}

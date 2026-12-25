@@ -16,10 +16,11 @@ import (
 	"testing"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
+
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/platform"
 )
 
@@ -240,7 +241,7 @@ func TestRemoveDeadSocketsSkipsBusyLifecycle(t *testing.T) {
 	dead.(*net.UnixListener).SetUnlinkOnClose(false)
 	require.NoError(t, dead.Close())
 
-	owner, err := lifecycle.TryAcquire(dir)
+	owner, err := muxdaemon.TryAcquire(lifetimeLockPath(dir))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = owner.Release() })
 

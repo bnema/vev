@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokerconfig"
 	"bnema.dev/vev/internal/adapters/brokeripc"
@@ -21,7 +22,6 @@ import (
 	"bnema.dev/vev/internal/adapters/daemonidentity"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/adapters/sessionwire"
 	"bnema.dev/vev/internal/logging"
 	"bnema.dev/vev/internal/platform"
@@ -122,7 +122,7 @@ func defaultBrokerServeDeps() brokerServeDeps {
 	return brokerServeDeps{
 		clock: func() ports.Clock { return clock.New() },
 		acquire: func(runtimeDir string) (lifecycleOwnership, error) {
-			return lifecycle.TryAcquire(runtimeDir)
+			return muxdaemon.TryAcquire(lifetimeLockPath(runtimeDir))
 		},
 		newLogger: sandboxLogging,
 		newEpoch:  newBrokerEpoch,

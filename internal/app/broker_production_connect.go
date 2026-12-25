@@ -7,10 +7,10 @@ import (
 	"os"
 	"time"
 
+	muxdaemon "bnema.dev/libnefer/mux/daemon"
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/ipc"
-	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/ports"
 )
 
@@ -63,7 +63,7 @@ func connectProductionBroker(ctx context.Context) (ports.BrokerService, error) {
 	}
 	service, err := connect()
 	if errors.Is(err, brokeripc.ErrBrokerRetired) {
-		owner, acquireErr := lifecycle.Acquire(ctx, layout.Runtime, 50*time.Millisecond)
+		owner, acquireErr := muxdaemon.Acquire(ctx, lifetimeLockPath(layout.Runtime), 50*time.Millisecond)
 		if acquireErr != nil {
 			return nil, fmt.Errorf("wait for retiring broker: %w", acquireErr)
 		}
