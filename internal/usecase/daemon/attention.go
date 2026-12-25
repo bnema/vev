@@ -6,10 +6,10 @@ import (
 	"slices"
 	"time"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/picker"
 )
 
@@ -464,7 +464,7 @@ func (d *Daemon) agentAnimatingSessions(settled bool) []*session {
 // sessionViewsAgent reports whether the bar of an attachment of sess lists an
 // entry whose agent cell animates: a Blocked bell or a Done check until the
 // pulse settles, or a Working spinner when spinner is set.
-func sessionViewsAgent(sess *session, lookup func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator, spinner, settled bool) bool {
+func sessionViewsAgent(sess *session, lookup func(domain.SessionLifecycleID, domain.AgentActivity) muxagent.Indicator, spinner, settled bool) bool {
 	if lookup == nil {
 		return false
 	}
@@ -478,7 +478,7 @@ func sessionViewsAgent(sess *session, lookup func(domain.SessionLifecycleID, dom
 
 // routeAnimatesAgent is sessionViewsAgent for one attachment. lookup takes no
 // lock, so it runs under routeMu.
-func routeAnimatesAgent(ac *attachedClient, lookup func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator, spinner, settled bool) bool {
+func routeAnimatesAgent(ac *attachedClient, lookup func(domain.SessionLifecycleID, domain.AgentActivity) muxagent.Indicator, spinner, settled bool) bool {
 	ac.routeMu.RLock()
 	defer ac.routeMu.RUnlock()
 	for _, entry := range ac.routeSnapshot.Entries {

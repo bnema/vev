@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
@@ -85,8 +85,8 @@ func TestAgentActivityCarriedDoneWaitsForNewTabPaint(t *testing.T) {
 		t.Cleanup(moved.cancel)
 		r.sched.forget(moved)
 		r.startClaudeTurn()
-		r.endTurn(agentactivity.DefaultMinDoneWorking+time.Second, false)
-		require.Equal(t, agentactivity.IndicatorDone, r.sess.tabs[1].agentIndicator())
+		r.endTurn(muxagent.DefaultMinDoneWorking+time.Second, false)
+		require.Equal(t, muxagent.IndicatorDone, r.sess.tabs[1].agentIndicator())
 
 		require.NoError(t, r.d.movePane(movePaneRequest{
 			Source:           moveSessionLocator{ID: r.sess.id, Incarnation: r.sess.incarnation},
@@ -100,7 +100,7 @@ func TestAgentActivityCarriedDoneWaitsForNewTabPaint(t *testing.T) {
 		staleGen, seq := r.sched.gen, paneVisibilitySeq(destination)
 		r.advance(0)
 		r.settle()
-		require.Equal(t, agentactivity.IndicatorDone, destination.agentIndicator(), "the Done is carried")
+		require.Equal(t, muxagent.IndicatorDone, destination.agentIndicator(), "the Done is carried")
 
 		r.sched.requestAck(destination, staleGen, seq)
 		r.advance(0)
@@ -133,7 +133,7 @@ func TestAgentActivityStaleAckAfterVisibilityChange(t *testing.T) {
 				toggle := func() { require.NoError(t, r.d.toggleFloating(r.sess, nil)) }
 				toggle()
 				r.advance(0)
-				seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: agentactivity.Idle, done: true})
+				seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: muxagent.Idle, done: true})
 				return toggle, toggle
 			},
 		},
@@ -143,7 +143,7 @@ func TestAgentActivityStaleAckAfterVisibilityChange(t *testing.T) {
 				expand, collapse := r.stackAgentPane(tb, p)
 				expand()
 				r.advance(0)
-				seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: agentactivity.Idle, done: true})
+				seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: muxagent.Idle, done: true})
 				return collapse, expand
 			},
 		},
@@ -183,8 +183,8 @@ func TestAgentActivityUndrawnPaneDoneSurvivesOtherPanesAck(t *testing.T) {
 		floating, stacked := newAgentPane(t, tb, "float"), newAgentPane(t, tb, "stacked")
 		r.floatAgentPane(tb, floating)
 		expand, _ := r.stackAgentPane(tb, stacked)
-		seedAgentStatus(r.d, r.sess, tb, floating, agentPaneStatus{state: agentactivity.Idle, done: true, hidden: true})
-		seedAgentStatus(r.d, r.sess, tb, stacked, agentPaneStatus{state: agentactivity.Idle, done: true, hidden: true})
+		seedAgentStatus(r.d, r.sess, tb, floating, agentPaneStatus{state: muxagent.Idle, done: true, hidden: true})
+		seedAgentStatus(r.d, r.sess, tb, stacked, agentPaneStatus{state: muxagent.Idle, done: true, hidden: true})
 
 		r.proc.EXPECT().Cwd(mock.Anything).Return("", errors.New("no cwd")).Maybe()
 		require.NoError(t, r.d.toggleFloating(r.sess, r.ac))
@@ -214,7 +214,7 @@ func TestAgentActivityCollapsedAfterDoneOnUnviewedTab(t *testing.T) {
 		expand, collapse := r.stackAgentPane(tb, p)
 		expand()
 		r.advance(0)
-		seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: agentactivity.Idle, done: true})
+		seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: muxagent.Idle, done: true})
 
 		collapse()
 		r.advance(0)
@@ -234,8 +234,8 @@ func TestAgentActivityAckSweepKeepsUndrawnDone(t *testing.T) {
 		tb, other := r.sess.tabs[0], r.sess.tabs[1]
 		hidden, drawn := newAgentPane(t, tb, "hidden"), r.pane(0)
 		r.floatAgentPane(tb, hidden)
-		seedAgentStatus(r.d, r.sess, tb, hidden, agentPaneStatus{state: agentactivity.Idle, done: true, hidden: true})
-		seedAgentStatus(r.d, r.sess, tb, drawn, agentPaneStatus{state: agentactivity.Idle, done: true})
+		seedAgentStatus(r.d, r.sess, tb, hidden, agentPaneStatus{state: muxagent.Idle, done: true, hidden: true})
+		seedAgentStatus(r.d, r.sess, tb, drawn, agentPaneStatus{state: muxagent.Idle, done: true})
 		for len(r.sched.acks) < cap(r.sched.acks) {
 			r.sched.acks <- other
 		}
@@ -256,7 +256,7 @@ func TestAgentActivityCLIFloatingToggleKeepsUnseenDone(t *testing.T) {
 		tb := r.sess.tabs[0]
 		p := newAgentPane(t, tb, "agent")
 		r.floatAgentPane(tb, p)
-		seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: agentactivity.Idle, done: true, hidden: true})
+		seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: muxagent.Idle, done: true, hidden: true})
 		r.proc.EXPECT().Cwd(mock.Anything).Return("", errors.New("no cwd")).Maybe()
 
 		for range 3 {

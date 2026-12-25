@@ -5,10 +5,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 )
 
 // Agent activity scheduling.
@@ -38,7 +38,7 @@ const (
 // agentPaneStatus is the activity of one pane, kept in the scheduler-owned
 // record of the tab that owns the pane.
 type agentPaneStatus struct {
-	state agentactivity.State
+	state muxagent.State
 	// done marks a completed turn no attachment that may be seen has shown.
 	done bool
 	// doneGen is the first published generation that carries done. It orders
@@ -60,7 +60,7 @@ type agentPaneStatus struct {
 // agentTabState is the immutable activity snapshot of one tab. The scheduler
 // goroutine is its only writer; render and status code read it lock-free.
 type agentTabState struct {
-	indicator agentactivity.Indicator
+	indicator muxagent.Indicator
 	// done reports that some pane carries an unseen completion, even when a
 	// higher-priority state hides it.
 	done bool
@@ -95,25 +95,25 @@ type agentTabRecord struct {
 }
 
 // agentIndicator returns the tab's published indicator.
-func (tb *tab) agentIndicator() agentactivity.Indicator {
+func (tb *tab) agentIndicator() muxagent.Indicator {
 	if tb == nil {
-		return agentactivity.IndicatorNone
+		return muxagent.IndicatorNone
 	}
 	if state := tb.agentState.Load(); state != nil {
 		return state.indicator
 	}
-	return agentactivity.IndicatorNone
+	return muxagent.IndicatorNone
 }
 
 // agentActivityFor maps a tab indicator to the shared activity. An idle
 // agent has nothing to show.
-func agentActivityFor(indicator agentactivity.Indicator) domain.AgentActivity {
+func agentActivityFor(indicator muxagent.Indicator) domain.AgentActivity {
 	switch indicator {
-	case agentactivity.IndicatorWorking:
+	case muxagent.IndicatorWorking:
 		return domain.AgentActivityWorking
-	case agentactivity.IndicatorDone:
+	case muxagent.IndicatorDone:
 		return domain.AgentActivityDone
-	case agentactivity.IndicatorBlocked:
+	case muxagent.IndicatorBlocked:
 		return domain.AgentActivityBlocked
 	default:
 		return domain.AgentActivityNone
@@ -121,16 +121,16 @@ func agentActivityFor(indicator agentactivity.Indicator) domain.AgentActivity {
 }
 
 // agentIndicatorOf is the indicator of an activity another daemon reported.
-func agentIndicatorOf(activity domain.AgentActivity) agentactivity.Indicator {
+func agentIndicatorOf(activity domain.AgentActivity) muxagent.Indicator {
 	switch activity {
 	case domain.AgentActivityWorking:
-		return agentactivity.IndicatorWorking
+		return muxagent.IndicatorWorking
 	case domain.AgentActivityDone:
-		return agentactivity.IndicatorDone
+		return muxagent.IndicatorDone
 	case domain.AgentActivityBlocked:
-		return agentactivity.IndicatorBlocked
+		return muxagent.IndicatorBlocked
 	default:
-		return agentactivity.IndicatorNone
+		return muxagent.IndicatorNone
 	}
 }
 
@@ -151,7 +151,7 @@ func (tb *tab) agentDoneSeq() (uint64, bool) {
 		return 0, false
 	}
 	state := tb.agentState.Load()
-	if state == nil || state.indicator != agentactivity.IndicatorDone || !state.done {
+	if state == nil || state.indicator != muxagent.IndicatorDone || !state.done {
 		return 0, false
 	}
 	return state.doneSeq, true
@@ -160,13 +160,13 @@ func (tb *tab) agentDoneSeq() (uint64, bool) {
 func aggregateAgentPanes(panes map[*pane]agentPaneStatus) agentTabState {
 	var out agentTabState
 	for _, status := range panes {
-		out.indicator = agentactivity.MaxIndicator(out.indicator, agentactivity.IndicatorFor(status.state, status.done))
+		out.indicator = muxagent.MaxIndicator(out.indicator, muxagent.IndicatorFor(status.state, status.done))
 		if status.done && (!out.done || status.doneGen < out.doneSeq) {
 			out.doneSeq = status.doneGen
 		}
 		out.done = out.done || status.done
 		out.doneHidden = out.doneHidden || status.done && status.hidden
-		out.working = out.working || status.state == agentactivity.Working
+		out.working = out.working || status.state == muxagent.Working
 	}
 	return out
 }
@@ -175,8 +175,8 @@ func aggregateAgentPanes(panes map[*pane]agentPaneStatus) agentTabState {
 // scheduler goroutine touches it.
 type agentPaneRecord struct {
 	pane      *pane
-	tracker   agentactivity.Tracker
-	extractor agentactivity.Extractor
+	tracker   muxagent.Tracker
+	extractor muxagent.Extractor
 
 	// pending is set by output; checkAt is the next coalescing check and
 	// pendingSince bounds the latency. seenSeq is the output sequence seen
@@ -193,7 +193,7 @@ type agentPaneRecord struct {
 	// agentReverifyInterval for an agent and noneRetry for no agent.
 	pgid       int
 	pgidKnown  bool
-	agent      agentactivity.Agent
+	agent      muxagent.Kind
 	verifiedAt time.Time
 	noneRetry  time.Duration
 	missed     bool
@@ -611,7 +611,7 @@ func (s *agentActivityScheduler) applyAck(tb *tab) {
 			redraw = true
 		default:
 			status.done = false
-			if status.state == agentactivity.Unknown {
+			if status.state == muxagent.Unknown {
 				delete(tr.panes, p)
 				changed = true
 				continue
@@ -729,7 +729,7 @@ func (s *agentActivityScheduler) republish(tr *agentTabRecord) {
 		}
 	}
 	if after := tb.agentIndicator(); before != after || newDone {
-		if after == agentactivity.IndicatorDone || after == agentactivity.IndicatorBlocked {
+		if after == muxagent.IndicatorDone || after == muxagent.IndicatorBlocked {
 			d.pulseRestart.Store(true)
 		}
 		d.pokeAttentionTicker()
@@ -753,7 +753,7 @@ func (s *agentActivityScheduler) refreshSessionIndex(skip *session) {
 // agentSessionIndex maps a session lifecycle to the highest-priority
 // indicator of its tabs (Blocked > Done > Working). Sessions whose tabs are
 // all Idle or unobserved are absent.
-type agentSessionIndex map[domain.SessionLifecycleID]agentactivity.Indicator
+type agentSessionIndex map[domain.SessionLifecycleID]muxagent.Indicator
 
 // publishSessionIndex rebuilds the per-session index from the tab records and
 // returns the lifecycles whose aggregate changed. It takes each session.mu
@@ -766,7 +766,7 @@ func (s *agentActivityScheduler) publishSessionIndex() map[domain.SessionLifecyc
 			continue
 		}
 		indicator := tb.agentIndicator()
-		if indicator <= agentactivity.IndicatorIdle {
+		if indicator <= muxagent.IndicatorIdle {
 			continue
 		}
 		lifecycle, ok := lifecycles[tr.sess]
@@ -779,7 +779,7 @@ func (s *agentActivityScheduler) publishSessionIndex() map[domain.SessionLifecyc
 		if lifecycle == (domain.SessionLifecycleID{}) {
 			continue
 		}
-		next[lifecycle] = agentactivity.MaxIndicator(next[lifecycle], indicator)
+		next[lifecycle] = muxagent.MaxIndicator(next[lifecycle], indicator)
 	}
 	var prev agentSessionIndex
 	if p := s.sessions.Load(); p != nil {
@@ -804,19 +804,19 @@ func (s *agentActivityScheduler) publishSessionIndex() map[domain.SessionLifecyc
 
 // sessionIndicator returns the published aggregate of the session with
 // lifecycle, or IndicatorNone.
-func (s *agentActivityScheduler) sessionIndicator(lifecycle domain.SessionLifecycleID) agentactivity.Indicator {
+func (s *agentActivityScheduler) sessionIndicator(lifecycle domain.SessionLifecycleID) muxagent.Indicator {
 	if s == nil {
-		return agentactivity.IndicatorNone
+		return muxagent.IndicatorNone
 	}
 	if p := s.sessions.Load(); p != nil {
 		return (*p)[lifecycle]
 	}
-	return agentactivity.IndicatorNone
+	return muxagent.IndicatorNone
 }
 
 // agentSessionLookup returns the session aggregate reader the picker uses, or
 // nil when agent activity is off or nothing is published.
-func (d *Daemon) agentSessionLookup() func(domain.SessionLifecycleID) agentactivity.Indicator {
+func (d *Daemon) agentSessionLookup() func(domain.SessionLifecycleID) muxagent.Indicator {
 	if d == nil || d.agents == nil || !d.currentRuntimeConfig().agents.Activity {
 		return nil
 	}
@@ -825,7 +825,7 @@ func (d *Daemon) agentSessionLookup() func(domain.SessionLifecycleID) agentactiv
 		return nil
 	}
 	index := *p
-	return func(lifecycle domain.SessionLifecycleID) agentactivity.Indicator { return index[lifecycle] }
+	return func(lifecycle domain.SessionLifecycleID) muxagent.Indicator { return index[lifecycle] }
 }
 
 // noteOwnedLifecycle records a lifecycle this daemon holds (see
@@ -841,7 +841,7 @@ func (d *Daemon) noteOwnedLifecycle(lifecycle domain.SessionLifecycleID) {
 // published aggregate, never the reported activity, which lags behind; any
 // other session shows the activity its route entry reported. It takes no
 // lock.
-func (d *Daemon) routeAgentLookup() func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator {
+func (d *Daemon) routeAgentLookup() func(domain.SessionLifecycleID, domain.AgentActivity) muxagent.Indicator {
 	if d == nil || d.agents == nil || !d.currentRuntimeConfig().agents.Activity {
 		return nil
 	}
@@ -849,12 +849,12 @@ func (d *Daemon) routeAgentLookup() func(domain.SessionLifecycleID, domain.Agent
 	if p := d.agents.sessions.Load(); p != nil {
 		index = *p
 	}
-	return func(lifecycle domain.SessionLifecycleID, reported domain.AgentActivity) agentactivity.Indicator {
+	return func(lifecycle domain.SessionLifecycleID, reported domain.AgentActivity) muxagent.Indicator {
 		if indicator, ok := index[lifecycle]; ok {
 			return indicator
 		}
 		if d.ownsLifecycle(lifecycle) {
-			return agentactivity.IndicatorNone
+			return muxagent.IndicatorNone
 		}
 		return agentIndicatorOf(reported)
 	}
@@ -990,13 +990,13 @@ func (s *agentActivityScheduler) scan(rec *agentPaneRecord, now time.Time) {
 
 	agent := s.identify(rec, now)
 	u := rec.tracker.Identify(agent, now)
-	p.agentOwned.Store(rec.tracker.Agent() != agentactivity.None)
+	p.agentOwned.Store(rec.tracker.Agent() != muxagent.None)
 	if u.AgentChanged {
 		rec.extractor.Forget()
 		rec.titleKnown = false
 		rec.titleFromAgent = false
 	}
-	if agent != agentactivity.None {
+	if agent != muxagent.None {
 		title, ok := s.extract(rec)
 		if !ok {
 			s.forget(p)
@@ -1007,9 +1007,9 @@ func (s *agentActivityScheduler) scan(rec *agentPaneRecord, now time.Time) {
 		} else if title != rec.titleAtIdentify {
 			rec.titleFromAgent = true
 		}
-		var observed agentactivity.Update
+		var observed muxagent.Update
 		if rec.extractor.Commit(title) {
-			signal := agentactivity.Classify(agent, rec.extractor.Input(title, rec.titleFromAgent))
+			signal := muxagent.Classify(agent, rec.extractor.Input(title, rec.titleFromAgent))
 			observed = rec.tracker.Observe(signal, now)
 		} else {
 			observed = rec.tracker.Tick(now)
@@ -1022,7 +1022,7 @@ func (s *agentActivityScheduler) scan(rec *agentPaneRecord, now time.Time) {
 
 // mergeAgentUpdates folds an identification update and the observation that
 // followed it in the same scan into one transition.
-func mergeAgentUpdates(identified, observed agentactivity.Update) agentactivity.Update {
+func mergeAgentUpdates(identified, observed muxagent.Update) muxagent.Update {
 	if !identified.AgentChanged {
 		return observed
 	}
@@ -1037,32 +1037,32 @@ func mergeAgentUpdates(identified, observed agentactivity.Update) agentactivity.
 
 // identify returns the pane's foreground agent. A plain shell costs one
 // ioctl; /proc is read only on a pgid change or a due re-verification.
-func (s *agentActivityScheduler) identify(rec *agentPaneRecord, now time.Time) agentactivity.Agent {
+func (s *agentActivityScheduler) identify(rec *agentPaneRecord, now time.Time) muxagent.Kind {
 	p, proc := rec.pane, s.d.proc
 	if p.pty == nil || proc == nil {
-		return agentactivity.None
+		return muxagent.None
 	}
 	pgid, err := p.pty.ForegroundPgid()
 	if err != nil || pgid <= 0 {
 		rec.pgidKnown = false
-		return agentactivity.None
+		return muxagent.None
 	}
 	shellPid := p.pty.Pid()
 	if pgid == shellPid {
-		rec.pgid, rec.pgidKnown, rec.agent, rec.missed = pgid, true, agentactivity.None, false
-		return agentactivity.None
+		rec.pgid, rec.pgidKnown, rec.agent, rec.missed = pgid, true, muxagent.None, false
+		return muxagent.None
 	}
 	samePgid := rec.pgidKnown && pgid == rec.pgid
 	if samePgid {
 		interval := agentReverifyInterval
-		if rec.agent == agentactivity.None {
+		if rec.agent == muxagent.None {
 			interval = rec.noneRetry
 		}
 		if now.Sub(rec.verifiedAt) < interval {
 			return rec.agent
 		}
 	}
-	agent, ok := agentactivity.None, false
+	agent, ok := muxagent.None, false
 	// The group leader is the job the shell started; GroupArgv's member
 	// search is the fallback when the leader is gone or has no argv.
 	argv, err := proc.Argv(pgid)
@@ -1070,9 +1070,9 @@ func (s *agentActivityScheduler) identify(rec *agentPaneRecord, now time.Time) a
 		argv, err = proc.GroupArgv(pgid, shellPid)
 	}
 	if err == nil && len(argv) > 0 {
-		agent, ok = agentactivity.Identify(argv, ""), true
+		agent, ok = muxagent.Identify(argv, ""), true
 	} else if comm, err := proc.Comm(pgid); err == nil && comm != "" {
-		agent, ok = agentactivity.Identify(nil, comm), true
+		agent, ok = muxagent.Identify(nil, comm), true
 	}
 	if !ok && !rec.missed {
 		// The group may be exiting between the ioctl and /proc; keep the
@@ -1082,9 +1082,9 @@ func (s *agentActivityScheduler) identify(rec *agentPaneRecord, now time.Time) a
 		return rec.agent
 	}
 	switch {
-	case agent != agentactivity.None:
+	case agent != muxagent.None:
 		rec.noneRetry = 0
-	case samePgid && rec.agent == agentactivity.None && rec.noneRetry > 0:
+	case samePgid && rec.agent == muxagent.None && rec.noneRetry > 0:
 		rec.noneRetry = min(max(2*rec.noneRetry, agentReverifyInterval), agentNoneReverifyMax)
 	default:
 		rec.noneRetry = agentNoneReverifyFirst
@@ -1106,9 +1106,9 @@ func (s *agentActivityScheduler) extract(rec *agentPaneRecord) (string, bool) {
 	}
 	height, width := screen.Rows(), screen.Columns()
 	rec.extractor.Reset()
-	start, end := agentactivity.Window(height, func(y int) bool {
+	start, end := muxagent.Window(height, func(y int) bool {
 		for x := range width {
-			if cell := screen.Cell(x, y); !agentactivity.BlankCell(cell.Rune, cell.Continuation) {
+			if cell := screen.Cell(x, y); !muxagent.BlankCell(cell.Rune, cell.Continuation) {
 				return false
 			}
 		}
@@ -1127,7 +1127,7 @@ func (s *agentActivityScheduler) extract(rec *agentPaneRecord) (string, bool) {
 
 // publish projects the tracker state onto the record of the owning tab,
 // republishes it on change, and raises attention with no lock held.
-func (s *agentActivityScheduler) publish(rec *agentPaneRecord, owner *paneOwner, u agentactivity.Update, now time.Time) {
+func (s *agentActivityScheduler) publish(rec *agentPaneRecord, owner *paneOwner, u muxagent.Update, now time.Time) {
 	d, p := s.d, rec.pane
 	sess, tb := owner.session, owner.tab
 	if u.Changed() || u.Done {
@@ -1172,10 +1172,10 @@ func (s *agentActivityScheduler) publish(rec *agentPaneRecord, owner *paneOwner,
 	}
 	before := status
 	status.state = state
-	if agent == agentactivity.None {
-		status.state = agentactivity.Unknown
+	if agent == muxagent.None {
+		status.state = muxagent.Unknown
 	}
-	if status.state == agentactivity.Working {
+	if status.state == muxagent.Working {
 		status.done = false
 	}
 	if u.Done && !seen {
@@ -1195,13 +1195,13 @@ func (s *agentActivityScheduler) publish(rec *agentPaneRecord, owner *paneOwner,
 		}
 	}
 	raise := false
-	if status.state == agentactivity.Blocked {
+	if status.state == muxagent.Blocked {
 		raise = !status.blockedRaised
 		status.blockedRaised = true
 	} else {
 		status.blockedRaised = false
 	}
-	keep := status.state != agentactivity.Unknown || status.done
+	keep := status.state != muxagent.Unknown || status.done
 	switch {
 	case !keep && ok:
 		delete(tr.panes, p)
@@ -1236,14 +1236,14 @@ func (s *agentActivityScheduler) publish(rec *agentPaneRecord, owner *paneOwner,
 // closes the absorb window. An agent change or exit settles the previous
 // agent's bell at once and rings it, whatever the new agent's state: a
 // Blocked new agent's prompt does not own the old agent's bell.
-func (rec *agentPaneRecord) resolvePendingBell(u agentactivity.Update, state agentactivity.State, now time.Time) bool {
-	if u.AgentChanged || state == agentactivity.Working {
+func (rec *agentPaneRecord) resolvePendingBell(u muxagent.Update, state muxagent.State, now time.Time) bool {
+	if u.AgentChanged || state == muxagent.Working {
 		rec.absorbUntil = time.Time{}
 	}
 	if u.Done {
 		rec.absorbUntil = now.Add(agentBellAbsorbWindow)
 	}
-	if !u.AgentChanged && (state == agentactivity.Working || !u.Deadline.IsZero()) {
+	if !u.AgentChanged && (state == muxagent.Working || !u.Deadline.IsZero()) {
 		return false
 	}
 	absorb := now.Before(rec.absorbUntil)
@@ -1256,7 +1256,7 @@ func (rec *agentPaneRecord) resolvePendingBell(u agentactivity.Update, state age
 	if u.AgentChanged {
 		return pending
 	}
-	return pending && state != agentactivity.Blocked && !absorb
+	return pending && state != muxagent.Blocked && !absorb
 }
 
 // tabMaySeen reports whether an attachment that may be seen shows tb.
@@ -1335,13 +1335,13 @@ func (sess *session) agentAnimating(spinner, settled bool) bool {
 	defer sess.mu.Unlock()
 	for _, tb := range sess.tabs {
 		switch tb.agentIndicator() {
-		case agentactivity.IndicatorBlocked:
+		case muxagent.IndicatorBlocked:
 			return true
-		case agentactivity.IndicatorDone:
+		case muxagent.IndicatorDone:
 			if len(sess.attachments) > 0 {
 				return true
 			}
-		case agentactivity.IndicatorWorking:
+		case muxagent.IndicatorWorking:
 			if spinner {
 				return true
 			}

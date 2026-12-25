@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
@@ -106,14 +106,14 @@ func TestAgentActivityUndrawnPaneDoneShownUntilDrawn(t *testing.T) {
 					r.advance(0)
 					return strings.Contains(data, string(ui.DoneGlyph))
 				}
-				isDone := func() bool { return tb.agentIndicator() == agentactivity.IndicatorDone }
+				isDone := func() bool { return tb.agentIndicator() == muxagent.IndicatorDone }
 
 				output(claudeIdleRows...)
-				r.advance(agentactivity.DefaultStartupGrace)
+				r.advance(muxagent.DefaultStartupGrace)
 				output(claudeWorkingRows...)
-				r.advance(agentactivity.DefaultMinDoneWorking + time.Second)
+				r.advance(muxagent.DefaultMinDoneWorking + time.Second)
 				output(claudeIdleRows...)
-				r.advance(agentactivity.DefaultIdleHoldCap)
+				r.advance(muxagent.DefaultIdleHoldCap)
 				require.Equal(t, tt.wantDone, isDone())
 				if !tt.wantDone {
 					require.False(t, paint(), "a seen Done is never drawn")

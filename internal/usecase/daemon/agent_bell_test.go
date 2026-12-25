@@ -9,8 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 )
 
 // startClaudeTurn identifies an idle claude in background tab 1, lets the
@@ -19,7 +19,7 @@ func (r *agentTestRig) startClaudeTurn() {
 	r.runAgent(1, 777, "claude")
 	r.output(1, claudeIdleRows...)
 	r.settle()
-	r.advance(agentactivity.DefaultStartupGrace)
+	r.advance(muxagent.DefaultStartupGrace)
 	r.clearAttention(1)
 	r.output(1, claudeWorkingRows...)
 	r.settle()
@@ -33,23 +33,23 @@ func (r *agentTestRig) endTurn(working time.Duration, bell bool) {
 		r.bell(1)
 	}
 	r.settle()
-	r.advance(agentactivity.DefaultIdleHoldCap)
+	r.advance(muxagent.DefaultIdleHoldCap)
 }
 
 func TestAgentActivityDeferredBell(t *testing.T) {
 	short := time.Second
-	long := agentactivity.DefaultMinDoneWorking + time.Second
+	long := muxagent.DefaultMinDoneWorking + time.Second
 	tests := []struct {
 		name          string
 		run           func(r *agentTestRig)
 		wantAttention bool
-		wantIndicator agentactivity.Indicator
+		wantIndicator muxagent.Indicator
 	}{
 		{
 			name:          "short turn ending with a bell rings",
 			run:           func(r *agentTestRig) { r.endTurn(short, true) },
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorIdle,
+			wantIndicator: muxagent.IndicatorIdle,
 		},
 		{
 			name: "bell during a short turn rings once it settles",
@@ -61,12 +61,12 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.endTurn(short, false)
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorIdle,
+			wantIndicator: muxagent.IndicatorIdle,
 		},
 		{
 			name:          "long turn ending with a bell shows Done only",
 			run:           func(r *agentTestRig) { r.endTurn(long, true) },
-			wantIndicator: agentactivity.IndicatorDone,
+			wantIndicator: muxagent.IndicatorDone,
 		},
 		{
 			name: "bell during a long turn shows Done only",
@@ -74,7 +74,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.bell(1)
 				r.endTurn(long, false)
 			},
-			wantIndicator: agentactivity.IndicatorDone,
+			wantIndicator: muxagent.IndicatorDone,
 		},
 		{
 			name: "Blocked turn with a bell raises attention once",
@@ -86,7 +86,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.clearAttention(1)
 				r.endTurn(short, false)
 			},
-			wantIndicator: agentactivity.IndicatorIdle,
+			wantIndicator: muxagent.IndicatorIdle,
 		},
 		{
 			name: "Blocked then idle without Done rings its bell",
@@ -97,19 +97,19 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.endTurn(short, true)
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorIdle,
+			wantIndicator: muxagent.IndicatorIdle,
 		},
 		{
 			name: "short turn with a bell after a Done turn rings",
 			run: func(r *agentTestRig) {
 				r.endTurn(long, false)
-				require.Equal(t, agentactivity.IndicatorDone, r.sess.tabs[1].agentIndicator())
+				require.Equal(t, muxagent.IndicatorDone, r.sess.tabs[1].agentIndicator())
 				r.output(1, claudeWorkingRows...)
 				r.settle()
 				r.endTurn(short, true)
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorIdle,
+			wantIndicator: muxagent.IndicatorIdle,
 		},
 		{
 			name: "bell scanned after the Done publish is absorbed",
@@ -118,7 +118,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.bell(1)
 				r.settle()
 			},
-			wantIndicator: agentactivity.IndicatorDone,
+			wantIndicator: muxagent.IndicatorDone,
 		},
 		{
 			name: "bell after the Done turn settled rings",
@@ -130,7 +130,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.settle()
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorDone,
+			wantIndicator: muxagent.IndicatorDone,
 		},
 		{
 			name: "bell after the absorb window rings",
@@ -141,7 +141,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.settle()
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorDone,
+			wantIndicator: muxagent.IndicatorDone,
 		},
 		{
 			name: "agent change after a Done turn rings a later bell",
@@ -152,7 +152,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.settle()
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorDone,
+			wantIndicator: muxagent.IndicatorDone,
 		},
 		{
 			name: "agent change while a bell is pending rings it",
@@ -165,7 +165,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.settle()
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorNone,
+			wantIndicator: muxagent.IndicatorNone,
 		},
 		{
 			name: "agent exit while a bell is pending rings it",
@@ -178,7 +178,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.settle()
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorNone,
+			wantIndicator: muxagent.IndicatorNone,
 		},
 		{
 			name: "activity off rings at once",
@@ -194,7 +194,7 @@ func TestAgentActivityDeferredBell(t *testing.T) {
 				r.d.processPTYData(r.sess, r.sess.tabs[1], p, []byte("\a"), false)
 			},
 			wantAttention: true,
-			wantIndicator: agentactivity.IndicatorWorking,
+			wantIndicator: muxagent.IndicatorWorking,
 		},
 	}
 	for _, tt := range tests {
@@ -298,7 +298,7 @@ func TestAgentActivityPendingBellFollowsMovedPane(t *testing.T) {
 	r.advance(0)
 	r.settle()
 	require.True(t, moved.pendingBell.Load(), "the moved Working turn keeps the bell pending")
-	require.Equal(t, agentactivity.IndicatorWorking, destination.agentIndicator())
+	require.Equal(t, muxagent.IndicatorWorking, destination.agentIndicator())
 
 	// End the short turn on the destination tab.
 	moved.mu.Lock()
@@ -308,10 +308,10 @@ func TestAgentActivityPendingBellFollowsMovedPane(t *testing.T) {
 	r.sched.markDirty(moved)
 	r.advance(0)
 	r.settle()
-	r.advance(agentactivity.DefaultIdleHoldCap)
+	r.advance(muxagent.DefaultIdleHoldCap)
 
 	require.False(t, moved.pendingBell.Load(), "the bell is resolved")
-	require.Equal(t, agentactivity.IndicatorIdle, destination.agentIndicator(), "a short turn shows no Done")
+	require.Equal(t, muxagent.IndicatorIdle, destination.agentIndicator(), "a short turn shows no Done")
 	r.sess.mu.Lock()
 	rang := destination.attention
 	r.sess.mu.Unlock()
@@ -326,7 +326,7 @@ func TestAgentActivityPendingBellsRingWhenDisabled(t *testing.T) {
 		r.output(i, claudeIdleRows...)
 	}
 	r.settle()
-	r.advance(agentactivity.DefaultStartupGrace)
+	r.advance(muxagent.DefaultStartupGrace)
 	for i := 1; i <= 2; i++ {
 		r.output(i, claudeWorkingRows...)
 	}
@@ -358,16 +358,16 @@ func TestAgentActivityResolvePendingBellOnAgentChange(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	tests := []struct {
 		name    string
-		update  agentactivity.Update
-		state   agentactivity.State
+		update  muxagent.Update
+		state   muxagent.State
 		pending bool
 		want    bool
 	}{
-		{name: "agent change to a Blocked agent rings the old bell", update: agentactivity.Update{AgentChanged: true}, state: agentactivity.Blocked, pending: true, want: true},
-		{name: "agent change to a Working agent rings the old bell", update: agentactivity.Update{AgentChanged: true}, state: agentactivity.Working, pending: true, want: true},
-		{name: "agent change during startup grace rings the old bell", update: agentactivity.Update{AgentChanged: true, Deadline: now.Add(time.Second)}, state: agentactivity.Unknown, pending: true, want: true},
-		{name: "agent change without a bell rings nothing", update: agentactivity.Update{AgentChanged: true}, state: agentactivity.Blocked},
-		{name: "same agent's Blocked prompt owns the bell", state: agentactivity.Blocked, pending: true},
+		{name: "agent change to a Blocked agent rings the old bell", update: muxagent.Update{AgentChanged: true}, state: muxagent.Blocked, pending: true, want: true},
+		{name: "agent change to a Working agent rings the old bell", update: muxagent.Update{AgentChanged: true}, state: muxagent.Working, pending: true, want: true},
+		{name: "agent change during startup grace rings the old bell", update: muxagent.Update{AgentChanged: true, Deadline: now.Add(time.Second)}, state: muxagent.Unknown, pending: true, want: true},
+		{name: "agent change without a bell rings nothing", update: muxagent.Update{AgentChanged: true}, state: muxagent.Blocked},
+		{name: "same agent's Blocked prompt owns the bell", state: muxagent.Blocked, pending: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -402,7 +402,7 @@ func TestAgentActivityAgentChangeRingsOldBellOnce(t *testing.T) {
 	r.output(1, codexBlockedRows...)
 	r.settle()
 
-	require.Equal(t, agentactivity.IndicatorBlocked, r.sess.tabs[1].agentIndicator())
+	require.Equal(t, muxagent.IndicatorBlocked, r.sess.tabs[1].agentIndicator())
 	require.False(t, r.pane(1).pendingBell.Load(), "the old agent's bell is resolved")
 	require.True(t, r.tabAttention(1), "one attention event covers the bell and the prompt")
 }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/vev/internal/usecase/agentactivity"
+	muxagent "bnema.dev/libnefer/mux/agent"
 )
 
 // openClientPickerForTest marks ac's picker as client-owned and open, as an
@@ -51,7 +51,7 @@ func TestAttentionAnimatorRefreshesPickersOnTickClearingLastBell(t *testing.T) {
 		openClientPickerForTest(ac)
 		// A Working agent keeps the animator ticking once the bell clears.
 		tb := sess.tabs[1]
-		seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Working})
+		seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Working})
 		sess.mu.Lock()
 		tb.attention = true
 		tb.attentionAt = time.Unix(1, 0)
@@ -94,7 +94,7 @@ func TestAttentionAnimatorRefreshesPickersOnlyForBells(t *testing.T) {
 			name: "agent spinner only",
 			seed: func(d *Daemon, sess *session) {
 				tb := sess.tabs[1]
-				seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Working})
+				seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Working})
 			},
 		},
 		{

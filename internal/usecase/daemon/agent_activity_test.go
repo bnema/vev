@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol/wire"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 )
 
 const agentTestShellPid = 4242
@@ -210,7 +210,7 @@ func TestAgentActivityShellPaneSkipsProc(t *testing.T) {
 	}
 	// The mock inspector has no expectations: any /proc read fails the test.
 	require.Equal(t, int64(3), r.ptys[0].calls.Load())
-	require.Equal(t, agentactivity.IndicatorNone, r.sess.tabs[0].agentIndicator())
+	require.Equal(t, muxagent.IndicatorNone, r.sess.tabs[0].agentIndicator())
 }
 
 func TestAgentActivityIdentifyCaching(t *testing.T) {
@@ -282,7 +282,7 @@ func TestAgentActivityExecIntoAgentIsDetected(t *testing.T) {
 	r.advance(agentNoneReverifyFirst)
 	r.output(0, claudeWorkingRows...)
 	r.settle()
-	require.Equal(t, agentactivity.IndicatorWorking, r.sess.tabs[0].agentIndicator())
+	require.Equal(t, muxagent.IndicatorWorking, r.sess.tabs[0].agentIndicator())
 }
 
 func TestAgentActivityIdentifySource(t *testing.T) {
@@ -307,7 +307,7 @@ func TestAgentActivityIdentifySource(t *testing.T) {
 				}
 				r.output(0, claudeWorkingRows...)
 				r.settle()
-				require.Equal(t, agentactivity.IndicatorWorking, r.sess.tabs[0].agentIndicator())
+				require.Equal(t, muxagent.IndicatorWorking, r.sess.tabs[0].agentIndicator())
 			})
 		})
 	}
@@ -332,12 +332,12 @@ func TestAgentActivityTransitions(t *testing.T) {
 		name string
 		rows [][]string
 		gaps []time.Duration
-		want agentactivity.Indicator
+		want muxagent.Indicator
 	}{
-		{name: "working", rows: [][]string{claudeWorkingRows}, want: agentactivity.IndicatorWorking},
-		{name: "blocked", rows: [][]string{claudeBlockedRows}, want: agentactivity.IndicatorBlocked},
-		{name: "short turn ends idle", rows: [][]string{claudeWorkingRows, claudeIdleRows}, gaps: []time.Duration{0, time.Second}, want: agentactivity.IndicatorIdle},
-		{name: "long turn ends done", rows: [][]string{claudeWorkingRows, claudeIdleRows}, gaps: []time.Duration{0, 3 * time.Second}, want: agentactivity.IndicatorDone},
+		{name: "working", rows: [][]string{claudeWorkingRows}, want: muxagent.IndicatorWorking},
+		{name: "blocked", rows: [][]string{claudeBlockedRows}, want: muxagent.IndicatorBlocked},
+		{name: "short turn ends idle", rows: [][]string{claudeWorkingRows, claudeIdleRows}, gaps: []time.Duration{0, time.Second}, want: muxagent.IndicatorIdle},
+		{name: "long turn ends done", rows: [][]string{claudeWorkingRows, claudeIdleRows}, gaps: []time.Duration{0, 3 * time.Second}, want: muxagent.IndicatorDone},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -353,7 +353,7 @@ func TestAgentActivityTransitions(t *testing.T) {
 					r.settle()
 				}
 				// Resolve a pending idle hold.
-				r.advance(agentactivity.DefaultIdleHoldCap)
+				r.advance(muxagent.DefaultIdleHoldCap)
 				require.Equal(t, tt.want, r.sess.tabs[1].agentIndicator())
 			})
 		})
@@ -377,19 +377,19 @@ func TestAgentActivityBlockedRaisesAttentionOnce(t *testing.T) {
 	r.sess.mu.Lock()
 	require.False(t, tb.attention, "a persisting Blocked episode raises attention once")
 	r.sess.mu.Unlock()
-	require.Equal(t, agentactivity.IndicatorBlocked, tb.agentIndicator(), "the indicator persists after the bell is acknowledged")
+	require.Equal(t, muxagent.IndicatorBlocked, tb.agentIndicator(), "the indicator persists after the bell is acknowledged")
 }
 
 func TestAgentActivityTabAggregation(t *testing.T) {
 	tests := []struct {
 		name  string
 		panes []agentPaneStatus
-		want  agentactivity.Indicator
+		want  muxagent.Indicator
 	}{
-		{name: "done beats working", panes: []agentPaneStatus{{state: agentactivity.Idle, done: true}, {state: agentactivity.Working}}, want: agentactivity.IndicatorDone},
-		{name: "blocked beats done", panes: []agentPaneStatus{{state: agentactivity.Blocked}, {state: agentactivity.Idle, done: true}}, want: agentactivity.IndicatorBlocked},
-		{name: "blocked beats working", panes: []agentPaneStatus{{state: agentactivity.Working}, {state: agentactivity.Blocked}}, want: agentactivity.IndicatorBlocked},
-		{name: "working beats idle", panes: []agentPaneStatus{{state: agentactivity.Idle}, {state: agentactivity.Working}}, want: agentactivity.IndicatorWorking},
+		{name: "done beats working", panes: []agentPaneStatus{{state: muxagent.Idle, done: true}, {state: muxagent.Working}}, want: muxagent.IndicatorDone},
+		{name: "blocked beats done", panes: []agentPaneStatus{{state: muxagent.Blocked}, {state: muxagent.Idle, done: true}}, want: muxagent.IndicatorBlocked},
+		{name: "blocked beats working", panes: []agentPaneStatus{{state: muxagent.Working}, {state: muxagent.Blocked}}, want: muxagent.IndicatorBlocked},
+		{name: "working beats idle", panes: []agentPaneStatus{{state: muxagent.Idle}, {state: muxagent.Working}}, want: muxagent.IndicatorWorking},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -428,8 +428,8 @@ func TestAgentActivityDoneOnlyWhenUnseen(t *testing.T) {
 				r.advance(3 * time.Second)
 				r.output(1, claudeIdleRows...)
 				r.settle()
-				r.advance(agentactivity.DefaultIdleHoldCap)
-				got := r.sess.tabs[1].agentIndicator() == agentactivity.IndicatorDone
+				r.advance(muxagent.DefaultIdleHoldCap)
+				got := r.sess.tabs[1].agentIndicator() == muxagent.IndicatorDone
 				require.Equal(t, tt.wantDone, got)
 			})
 		})
@@ -440,7 +440,7 @@ func TestAgentActivityDoneClearedByAck(t *testing.T) {
 	r := newAgentTestRig(t, 2)
 	tb := r.sess.tabs[1]
 	p := r.pane(1)
-	seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: agentactivity.Idle, done: true})
+	seedAgentStatus(r.d, r.sess, tb, p, agentPaneStatus{state: muxagent.Idle, done: true})
 	gen := tb.agentState.Load().gen
 	selectTestAttachmentTab(r.sess, 0)
 	seq := paneVisibilitySeq(tb)
@@ -449,12 +449,12 @@ func TestAgentActivityDoneClearedByAck(t *testing.T) {
 	r.ac.setTerminalFocus(domain.TerminalFocusUnfocused)
 	require.False(t, r.sess.ackAgentDone(r.d, tb, r.ac, gen, seq), "an unfocused window does not acknowledge")
 	r.advance(0)
-	require.Equal(t, agentactivity.IndicatorDone, tb.agentIndicator())
+	require.Equal(t, muxagent.IndicatorDone, tb.agentIndicator())
 	r.ac.setTerminalFocus(domain.TerminalFocusFocused)
 	require.True(t, r.sess.ackAgentDone(r.d, tb, r.ac, gen, seq))
-	require.Equal(t, agentactivity.IndicatorDone, tb.agentIndicator(), "paint does not mutate the published state")
+	require.Equal(t, muxagent.IndicatorDone, tb.agentIndicator(), "paint does not mutate the published state")
 	r.advance(0)
-	require.Equal(t, agentactivity.IndicatorIdle, tb.agentIndicator())
+	require.Equal(t, muxagent.IndicatorIdle, tb.agentIndicator())
 }
 
 func TestAgentActivityAckKeepsNewerDone(t *testing.T) {
@@ -471,11 +471,11 @@ func TestAgentActivityAckKeepsNewerDone(t *testing.T) {
 				r := newAgentTestRig(t, 3)
 				selectTestAttachmentTab(r.sess, 0)
 				a, b := r.sess.tabs[1], r.sess.tabs[2]
-				seedAgentStatus(r.d, r.sess, a, r.pane(1), agentPaneStatus{state: agentactivity.Idle, done: true})
+				seedAgentStatus(r.d, r.sess, a, r.pane(1), agentPaneStatus{state: muxagent.Idle, done: true})
 				rendered := a.agentState.Load().gen
 				// A second completion published after the paint rendered gen.
-				seedAgentStatus(r.d, r.sess, a, &pane{}, agentPaneStatus{state: agentactivity.Idle, done: true})
-				seedAgentStatus(r.d, r.sess, b, r.pane(2), agentPaneStatus{state: agentactivity.Idle, done: true})
+				seedAgentStatus(r.d, r.sess, a, &pane{}, agentPaneStatus{state: muxagent.Idle, done: true})
+				seedAgentStatus(r.d, r.sess, b, r.pane(2), agentPaneStatus{state: muxagent.Idle, done: true})
 				if tt.overflow {
 					for len(r.sched.acks) < cap(r.sched.acks) {
 						r.sched.acks <- b
@@ -484,11 +484,11 @@ func TestAgentActivityAckKeepsNewerDone(t *testing.T) {
 				selectTestAttachmentTab(r.sess, 1)
 				require.True(t, r.sess.ackAgentDone(r.d, a, r.ac, rendered, paneVisibilitySeq(a)))
 				r.advance(0)
-				require.Equal(t, agentactivity.IndicatorDone, a.agentIndicator(), "a completion newer than the rendered generation survives")
+				require.Equal(t, muxagent.IndicatorDone, a.agentIndicator(), "a completion newer than the rendered generation survives")
 				r.sched.requestAck(a, a.agentState.Load().gen, paneVisibilitySeq(a))
 				r.advance(0)
-				require.Equal(t, agentactivity.IndicatorIdle, a.agentIndicator())
-				require.Equal(t, agentactivity.IndicatorDone, b.agentIndicator(), "another tab's completion is not acknowledged")
+				require.Equal(t, muxagent.IndicatorIdle, a.agentIndicator())
+				require.Equal(t, muxagent.IndicatorDone, b.agentIndicator(), "another tab's completion is not acknowledged")
 			})
 		})
 	}
@@ -511,7 +511,7 @@ func TestAgentActivityInboxOverflowRescans(t *testing.T) {
 		require.True(t, r.sched.rescanAll.Load(), "a full inbox falls back to a sweep")
 		r.advance(0)
 		r.settle()
-		require.Equal(t, agentactivity.IndicatorWorking, r.sess.tabs[0].agentIndicator())
+		require.Equal(t, muxagent.IndicatorWorking, r.sess.tabs[0].agentIndicator())
 	})
 }
 
@@ -551,9 +551,9 @@ func TestAgentActivityCleanup(t *testing.T) {
 				r.runAgent(1, 777, "claude")
 				r.output(1, claudeWorkingRows...)
 				r.settle()
-				require.Equal(t, agentactivity.IndicatorWorking, r.sess.tabs[1].agentIndicator())
+				require.Equal(t, muxagent.IndicatorWorking, r.sess.tabs[1].agentIndicator())
 				tt.cleanup(r)
-				require.Equal(t, agentactivity.IndicatorNone, r.sess.tabs[1].agentIndicator())
+				require.Equal(t, muxagent.IndicatorNone, r.sess.tabs[1].agentIndicator())
 			})
 		})
 	}
@@ -633,7 +633,7 @@ func TestAgentActivityScansStaticScreensWhenEnabled(t *testing.T) {
 				tt.enable(r)
 				r.advance(0)
 				r.settle()
-				require.Equal(t, agentactivity.IndicatorBlocked, r.sess.tabs[1].agentIndicator())
+				require.Equal(t, muxagent.IndicatorBlocked, r.sess.tabs[1].agentIndicator())
 			})
 		})
 	}
@@ -650,7 +650,7 @@ func TestAgentActivityRepublishesOnPaneMove(t *testing.T) {
 	r.runAgent(1, 777, "claude")
 	r.output(1, claudeWorkingRows...)
 	r.settle()
-	require.Equal(t, agentactivity.IndicatorWorking, source.agentIndicator())
+	require.Equal(t, muxagent.IndicatorWorking, source.agentIndicator())
 
 	require.NoError(t, r.d.movePane(movePaneRequest{
 		Source:           moveSessionLocator{ID: r.sess.id, Incarnation: r.sess.incarnation},
@@ -662,8 +662,8 @@ func TestAgentActivityRepublishesOnPaneMove(t *testing.T) {
 	require.Equal(t, moved, destination.panes[moved.id])
 	r.advance(0)
 	r.settle()
-	require.Equal(t, agentactivity.IndicatorWorking, destination.agentIndicator())
-	require.Equal(t, agentactivity.IndicatorNone, source.agentIndicator())
+	require.Equal(t, muxagent.IndicatorWorking, destination.agentIndicator())
+	require.Equal(t, muxagent.IndicatorNone, source.agentIndicator())
 }
 
 // zut rows as its redraw paints them: activity and meters, prompt, model, cwd.
@@ -705,21 +705,21 @@ func TestAgentActivityZutTurn(t *testing.T) {
 
 				write(1, zutIdleRows...)
 				r.settle()
-				r.advance(agentactivity.DefaultStartupGrace)
-				require.Equal(t, agentactivity.IndicatorIdle, tb.agentIndicator(), "settled zut is idle")
+				r.advance(muxagent.DefaultStartupGrace)
+				require.Equal(t, muxagent.IndicatorIdle, tb.agentIndicator(), "settled zut is idle")
 				require.True(t, r.sched.nextDeadline().IsZero(), "an idle pane parks the scheduler")
 
 				// Output long after the idle publish starts a new scan.
 				r.advance(10 * time.Second)
 				write(1, zutWorkingRows...)
 				r.settle()
-				require.Equal(t, agentactivity.IndicatorWorking, tb.agentIndicator())
+				require.Equal(t, muxagent.IndicatorWorking, tb.agentIndicator())
 
-				r.advance(agentactivity.DefaultMinDoneWorking)
+				r.advance(muxagent.DefaultMinDoneWorking)
 				write(1, zutIdleRows...)
 				r.settle()
-				r.advance(agentactivity.DefaultIdleHoldCap)
-				require.Equal(t, agentactivity.IndicatorDone, tb.agentIndicator())
+				r.advance(muxagent.DefaultIdleHoldCap)
+				require.Equal(t, muxagent.IndicatorDone, tb.agentIndicator())
 			})
 		})
 	}
@@ -754,15 +754,15 @@ func (r *agentTestRig) zutTurn() {
 	r.runAgent(1, 777, "zut")
 	r.output(1, zutIdleRows...)
 	r.settle()
-	r.advance(agentactivity.DefaultStartupGrace)
+	r.advance(muxagent.DefaultStartupGrace)
 	r.clearAttention(1)
 	r.output(1, zutWorkingRows...)
 	r.settle()
-	r.advance(agentactivity.DefaultMinDoneWorking)
+	r.advance(muxagent.DefaultMinDoneWorking)
 	r.output(1, zutIdleRows...)
 	r.bell(1)
 	r.settle()
-	r.advance(agentactivity.DefaultIdleHoldCap)
+	r.advance(muxagent.DefaultIdleHoldCap)
 }
 
 func TestAgentActivityTerminalBell(t *testing.T) {
@@ -835,7 +835,7 @@ func TestAgentActivityTerminalBell(t *testing.T) {
 				// The bottom bar of another session draws this session's entry
 				// from its route attention and the published session index.
 				view := r.sess.snapshotView(viewOptions{})
-				indicator := agentactivity.IndicatorNone
+				indicator := muxagent.IndicatorNone
 				if lookup := r.d.agentSessionLookup(); lookup != nil {
 					indicator = lookup(r.sess.incarnation)
 				}
@@ -851,7 +851,7 @@ func TestAgentActivityBlockedBellRaisesAttentionOnce(t *testing.T) {
 	r.runAgent(1, 777, "claude")
 	r.output(1, claudeWorkingRows...)
 	r.settle()
-	r.advance(agentactivity.DefaultStartupGrace)
+	r.advance(muxagent.DefaultStartupGrace)
 	r.clearAttention(1)
 
 	r.output(1, claudeBlockedRows...)

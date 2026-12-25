@@ -3,9 +3,9 @@ package daemon
 import (
 	"time"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
@@ -127,7 +127,7 @@ func (s *session) snapshotView(opts viewOptions) sessionView {
 // pickerView projects the view for the picker. The session label carries one
 // mark: the bell for a pending attention event, otherwise the session's
 // aggregate agent activity drawn statically (see pickerMarks).
-func (view sessionView) pickerView(marks pickerMarks, indicator agentactivity.Indicator) pickerSessionView {
+func (view sessionView) pickerView(marks pickerMarks, indicator muxagent.Indicator) pickerSessionView {
 	out := pickerSessionView{
 		ID:          view.id,
 		Incarnation: view.incarnation,
@@ -182,7 +182,7 @@ func newPickerMarks(glyphs ui.GlyphSet, spinner []rune) pickerMarks {
 }
 
 // forSession returns the label mark, or 0 for none.
-func (m pickerMarks) forSession(attention bool, indicator agentactivity.Indicator) rune {
+func (m pickerMarks) forSession(attention bool, indicator muxagent.Indicator) rune {
 	switch tabActivity(attention, indicator, false, false) {
 	case activityBell:
 		return m.bell

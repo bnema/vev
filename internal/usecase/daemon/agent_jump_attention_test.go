@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 )
 
 // newJumpTestSession registers another local session of d with tabs tabs.
@@ -31,7 +31,7 @@ func newJumpTestSession(t *testing.T, d *Daemon, id domain.SessionID, tabs int) 
 // seedDone publishes an unseen completion on tb. Each call finishes later
 // than the previous one.
 func seedDone(r *agentTestRig, sess *session, tb *tab) {
-	seedAgentStatus(r.d, sess, tb, &pane{}, agentPaneStatus{state: agentactivity.Idle, done: true})
+	seedAgentStatus(r.d, sess, tb, &pane{}, agentPaneStatus{state: muxagent.Idle, done: true})
 }
 
 func setBell(sess *session, tb *tab, at time.Time) {
@@ -105,7 +105,7 @@ func TestJumpAttentionReachesDoneAgentTabs(t *testing.T) {
 			setup: func(r *agentTestRig, b, c *session) {
 				tb := r.sess.tabs[1]
 				seedDone(r, r.sess, tb)
-				seedAgentStatus(r.d, r.sess, tb, &pane{}, agentPaneStatus{state: agentactivity.Working})
+				seedAgentStatus(r.d, r.sess, tb, &pane{}, agentPaneStatus{state: muxagent.Working})
 			},
 			wantTab: 1,
 		},
@@ -114,7 +114,7 @@ func TestJumpAttentionReachesDoneAgentTabs(t *testing.T) {
 			setup: func(r *agentTestRig, b, c *session) {
 				tb := r.sess.tabs[1]
 				seedDone(r, r.sess, tb)
-				seedAgentStatus(r.d, r.sess, tb, &pane{}, agentPaneStatus{state: agentactivity.Blocked})
+				seedAgentStatus(r.d, r.sess, tb, &pane{}, agentPaneStatus{state: muxagent.Blocked})
 				// Acknowledge the Blocked bell: only the Done could target it.
 				r.sess.mu.Lock()
 				tb.attention = false
@@ -213,7 +213,7 @@ func TestJumpAttentionRepeatedSkipsUnackedDone(t *testing.T) {
 
 	require.NoError(t, r.d.jumpAttention(r.sess, r.ac))
 	require.Equal(t, 1, testAttachmentTabIndex(r.sess))
-	require.Equal(t, agentactivity.IndicatorDone, r.sess.tabs[1].agentIndicator(), "the ack is not processed yet")
+	require.Equal(t, muxagent.IndicatorDone, r.sess.tabs[1].agentIndicator(), "the ack is not processed yet")
 
 	require.NoError(t, r.d.jumpAttention(r.sess, r.ac))
 	require.Equal(t, 2, testAttachmentTabIndex(r.sess), "the viewed Done tab is skipped")
@@ -230,12 +230,12 @@ func TestAggregateAgentPanesDoneSeqIsOldestCompletion(t *testing.T) {
 		wantSeq uint64
 		done    bool
 	}{
-		{name: "no completion", panes: []agentPaneStatus{{state: agentactivity.Idle}}},
-		{name: "one", panes: []agentPaneStatus{{state: agentactivity.Idle, done: true, doneGen: 7}}, wantSeq: 7, done: true},
+		{name: "no completion", panes: []agentPaneStatus{{state: muxagent.Idle}}},
+		{name: "one", panes: []agentPaneStatus{{state: muxagent.Idle, done: true, doneGen: 7}}, wantSeq: 7, done: true},
 		{name: "oldest of two", panes: []agentPaneStatus{
-			{state: agentactivity.Idle, done: true, doneGen: 9},
-			{state: agentactivity.Idle, done: true, doneGen: 4},
-			{state: agentactivity.Idle},
+			{state: muxagent.Idle, done: true, doneGen: 9},
+			{state: muxagent.Idle, done: true, doneGen: 4},
+			{state: muxagent.Idle},
 		}, wantSeq: 4, done: true},
 	}
 	for _, tt := range tests {

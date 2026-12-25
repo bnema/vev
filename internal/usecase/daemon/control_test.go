@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
 	appports "bnema.dev/vev/internal/ports"
@@ -24,7 +25,6 @@ import (
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/catalogue"
 	"bnema.dev/vev/internal/protocol/wire"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/command"
 )
 
@@ -927,13 +927,13 @@ func TestRemoteCatalogExportsAgentActivity(t *testing.T) {
 		stopped bool
 		want    domain.AgentActivity
 	}{
-		{name: "working", status: &agentPaneStatus{state: agentactivity.Working}, want: domain.AgentActivityWorking},
-		{name: "done", status: &agentPaneStatus{state: agentactivity.Idle, done: true}, want: domain.AgentActivityDone},
-		{name: "blocked", status: &agentPaneStatus{state: agentactivity.Blocked}, want: domain.AgentActivityBlocked},
-		{name: "idle", status: &agentPaneStatus{state: agentactivity.Idle}, want: domain.AgentActivityNone},
+		{name: "working", status: &agentPaneStatus{state: muxagent.Working}, want: domain.AgentActivityWorking},
+		{name: "done", status: &agentPaneStatus{state: muxagent.Idle, done: true}, want: domain.AgentActivityDone},
+		{name: "blocked", status: &agentPaneStatus{state: muxagent.Blocked}, want: domain.AgentActivityBlocked},
+		{name: "idle", status: &agentPaneStatus{state: muxagent.Idle}, want: domain.AgentActivityNone},
 		{name: "no agent", want: domain.AgentActivityNone},
 		// The scheduler has not run yet, so the indicator is still published.
-		{name: "activity off", status: &agentPaneStatus{state: agentactivity.Working}, off: true, want: domain.AgentActivityNone},
+		{name: "activity off", status: &agentPaneStatus{state: muxagent.Working}, off: true, want: domain.AgentActivityNone},
 		{name: "stopped session", stopped: true, want: domain.AgentActivityNone},
 	}
 	for _, tt := range tests {

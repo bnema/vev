@@ -6,9 +6,9 @@ import (
 	"sort"
 	"time"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/picker"
 	"bnema.dev/vev/internal/usecase/ui"
 )
@@ -53,9 +53,9 @@ func (d *Daemon) localPickerViews(cur *session, ac *attachedClient) pickerLocalV
 	glyphs := d.glyphsFor(ac)
 	marks := newPickerMarks(glyphs, d.spinnerFrames(glyphs))
 	lookup := d.agentSessionLookup()
-	indicatorFor := func(view sessionView) agentactivity.Indicator {
+	indicatorFor := func(view sessionView) muxagent.Indicator {
 		if lookup == nil {
-			return agentactivity.IndicatorNone
+			return muxagent.IndicatorNone
 		}
 		return lookup(view.incarnation)
 	}

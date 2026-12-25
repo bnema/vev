@@ -14,12 +14,12 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/catalogue"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 )
 
 // newBubbleClock is a MockClock whose timers run on the bubble's fake time, so
@@ -124,7 +124,7 @@ func TestCatalogueWatchPushes(t *testing.T) {
 	// Spacing plus revalidation stays below the keepalive, so a revalidated
 	// change cannot be mistaken for one.
 	const interval = 500 * time.Millisecond
-	setAgent := func(d *Daemon, sess *session, state agentactivity.State) {
+	setAgent := func(d *Daemon, sess *session, state muxagent.State) {
 		seedAgentStatus(d, sess, sess.tabs[0], sess.tabs[0].focusedPane(), agentPaneStatus{state: state})
 	}
 	tests := []struct {
@@ -135,7 +135,7 @@ func TestCatalogueWatchPushes(t *testing.T) {
 	}{
 		{
 			name: "agent change", after: interval,
-			change: func(d *Daemon, sess *session) { setAgent(d, sess, agentactivity.Working) },
+			change: func(d *Daemon, sess *session) { setAgent(d, sess, muxagent.Working) },
 			check: func(t *testing.T, tab catalogue.RemoteCatalogTab) {
 				require.Equal(t, domain.AgentActivityWorking, tab.Agent)
 			},
@@ -148,9 +148,9 @@ func TestCatalogueWatchPushes(t *testing.T) {
 		{
 			name: "burst coalesces", after: interval,
 			change: func(d *Daemon, sess *session) {
-				setAgent(d, sess, agentactivity.Working)
+				setAgent(d, sess, muxagent.Working)
 				d.noteAttention(sess, sess.tabs[0])
-				setAgent(d, sess, agentactivity.Blocked)
+				setAgent(d, sess, muxagent.Blocked)
 			},
 			check: func(t *testing.T, tab catalogue.RemoteCatalogTab) {
 				require.True(t, tab.Attention)
@@ -320,7 +320,7 @@ func TestCatalogueWakeHooks(t *testing.T) {
 		}},
 		{name: "bell raised", act: func(_ *testing.T, d *Daemon, sess *session) { d.noteAttention(sess, sess.tabs[0]) }},
 		{name: "agent published", act: func(_ *testing.T, d *Daemon, sess *session) {
-			seedAgentStatus(d, sess, sess.tabs[0], sess.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Working})
+			seedAgentStatus(d, sess, sess.tabs[0], sess.tabs[0].focusedPane(), agentPaneStatus{state: muxagent.Working})
 		}},
 	}
 	for _, tt := range tests {

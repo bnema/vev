@@ -7,10 +7,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/ui"
 )
 
@@ -53,9 +53,9 @@ func TestBottomBarAgentOwnership(t *testing.T) {
 		{name: "foreign with activity off", reported: domain.AgentActivityBlocked, off: true, want: ' '},
 		{name: "foreign working without spinner", reported: domain.AgentActivityWorking, noSpinner: true, want: ' '},
 		{name: "foreign done without spinner", reported: domain.AgentActivityDone, noSpinner: true, want: ui.DoneGlyph},
-		{name: "owned shows its publication", owned: true, status: &agentPaneStatus{state: agentactivity.Blocked}, reported: domain.AgentActivityWorking, want: ui.AttentionGlyph},
+		{name: "owned shows its publication", owned: true, status: &agentPaneStatus{state: muxagent.Blocked}, reported: domain.AgentActivityWorking, want: ui.AttentionGlyph},
 		{name: "owned ignores a stale report with an empty index", owned: true, reported: domain.AgentActivityBlocked, want: ' '},
-		{name: "owned idle ignores a stale report", owned: true, status: &agentPaneStatus{state: agentactivity.Idle}, reported: domain.AgentActivityDone, want: ' '},
+		{name: "owned idle ignores a stale report", owned: true, status: &agentPaneStatus{state: muxagent.Idle}, reported: domain.AgentActivityDone, want: ' '},
 		{name: "removed session stays owned", owned: true, removed: true, reported: domain.AgentActivityBlocked, want: ' '},
 	}
 	for _, tt := range tests {
@@ -257,6 +257,6 @@ func TestStoppedRecordsAreOwnedFromStartup(t *testing.T) {
 	lifecycle := domain.IncarnationID{9}
 	d := New(nil, newStubClock(t), nil, WithCatalogue(nil, []domain.CatalogueRecord{{Name: "old", IncarnationID: lifecycle}}))
 	lookup := d.routeAgentLookup()
-	require.Equal(t, agentactivity.IndicatorNone, lookup(lifecycle, domain.AgentActivityBlocked))
-	require.Equal(t, agentactivity.IndicatorBlocked, lookup(domain.IncarnationID{10}, domain.AgentActivityBlocked))
+	require.Equal(t, muxagent.IndicatorNone, lookup(lifecycle, domain.AgentActivityBlocked))
+	require.Equal(t, muxagent.IndicatorBlocked, lookup(domain.IncarnationID{10}, domain.AgentActivityBlocked))
 }

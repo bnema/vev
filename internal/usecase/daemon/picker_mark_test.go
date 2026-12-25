@@ -6,7 +6,7 @@ import (
 
 	"bnema.dev/vev/internal/protocol"
 
-	"bnema.dev/vev/internal/usecase/agentactivity"
+	muxagent "bnema.dev/libnefer/mux/agent"
 	"bnema.dev/vev/internal/usecase/ui"
 	"github.com/stretchr/testify/require"
 )
@@ -19,7 +19,7 @@ func TestPickerAndPaletteSessionMarks(t *testing.T) {
 				snap := sess.snapshotView(viewOptions{tabDetails: true})
 				require.Equal(t, marked, snap.marked)
 				require.Equal(t, marked, sess.snapshotView(viewOptions{}).marked, "attention on an earlier tab must not stop aggregation")
-				view := snap.pickerView(newPickerMarks(glyphs, glyphs.Spinner), agentactivity.IndicatorDone)
+				view := snap.pickerView(newPickerMarks(glyphs, glyphs.Spinner), muxagent.IndicatorDone)
 				require.Contains(t, view.Name, string(glyphs.Attention))
 				require.Equal(t, "work", view.TargetName)
 				if marked {

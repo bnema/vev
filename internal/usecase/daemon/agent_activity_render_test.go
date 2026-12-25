@@ -8,11 +8,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol/wire"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 	"bnema.dev/vev/internal/usecase/ui"
 )
@@ -21,24 +21,24 @@ func TestTabActivityPriority(t *testing.T) {
 	tests := []struct {
 		name      string
 		bell      bool
-		indicator agentactivity.Indicator
+		indicator muxagent.Indicator
 		working   bool
 		active    bool
 		seen      bool
 		want      statusActivity
 	}{
 		{name: "nothing", want: activityNone},
-		{name: "idle agent", indicator: agentactivity.IndicatorIdle, want: activityNone},
-		{name: "bell beats working", bell: true, indicator: agentactivity.IndicatorWorking, want: activityBell},
-		{name: "blocked pulses without a bell", indicator: agentactivity.IndicatorBlocked, active: true, seen: true, want: activityBell},
-		{name: "working", indicator: agentactivity.IndicatorWorking, active: true, seen: true, want: activityWorking},
-		{name: "done on background tab", indicator: agentactivity.IndicatorDone, want: activityDone},
-		{name: "done hidden on seen active tab", indicator: agentactivity.IndicatorDone, active: true, seen: true, want: activityNone},
-		{name: "done on active tab of unfocused window", indicator: agentactivity.IndicatorDone, active: true, want: activityDone},
-		{name: "done beats working", indicator: agentactivity.IndicatorDone, working: true, want: activityDone},
-		{name: "seen done falls back to working", indicator: agentactivity.IndicatorDone, working: true, active: true, seen: true, want: activityWorking},
-		{name: "blocked beats done", indicator: agentactivity.IndicatorBlocked, working: true, want: activityBell},
-		{name: "bell beats done", bell: true, indicator: agentactivity.IndicatorDone, want: activityBell},
+		{name: "idle agent", indicator: muxagent.IndicatorIdle, want: activityNone},
+		{name: "bell beats working", bell: true, indicator: muxagent.IndicatorWorking, want: activityBell},
+		{name: "blocked pulses without a bell", indicator: muxagent.IndicatorBlocked, active: true, seen: true, want: activityBell},
+		{name: "working", indicator: muxagent.IndicatorWorking, active: true, seen: true, want: activityWorking},
+		{name: "done on background tab", indicator: muxagent.IndicatorDone, want: activityDone},
+		{name: "done hidden on seen active tab", indicator: muxagent.IndicatorDone, active: true, seen: true, want: activityNone},
+		{name: "done on active tab of unfocused window", indicator: muxagent.IndicatorDone, active: true, want: activityDone},
+		{name: "done beats working", indicator: muxagent.IndicatorDone, working: true, want: activityDone},
+		{name: "seen done falls back to working", indicator: muxagent.IndicatorDone, working: true, active: true, seen: true, want: activityWorking},
+		{name: "blocked beats done", indicator: muxagent.IndicatorBlocked, working: true, want: activityBell},
+		{name: "bell beats done", bell: true, indicator: muxagent.IndicatorDone, want: activityBell},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -225,12 +225,12 @@ func TestAnimatorActivePredicate(t *testing.T) {
 		spinner bool
 		want    bool
 	}{
-		{name: "working with spinner", status: agentPaneStatus{state: agentactivity.Working}, spinner: true, want: true},
-		{name: "working without spinner", status: agentPaneStatus{state: agentactivity.Working}, want: false},
-		{name: "blocked", status: agentPaneStatus{state: agentactivity.Blocked}, want: true},
-		{name: "done pulses", status: agentPaneStatus{state: agentactivity.Idle, done: true}, spinner: true, want: true},
-		{name: "done pulses without spinner", status: agentPaneStatus{state: agentactivity.Idle, done: true}, want: true},
-		{name: "idle", status: agentPaneStatus{state: agentactivity.Idle}, spinner: true, want: false},
+		{name: "working with spinner", status: agentPaneStatus{state: muxagent.Working}, spinner: true, want: true},
+		{name: "working without spinner", status: agentPaneStatus{state: muxagent.Working}, want: false},
+		{name: "blocked", status: agentPaneStatus{state: muxagent.Blocked}, want: true},
+		{name: "done pulses", status: agentPaneStatus{state: muxagent.Idle, done: true}, spinner: true, want: true},
+		{name: "done pulses without spinner", status: agentPaneStatus{state: muxagent.Idle, done: true}, want: true},
+		{name: "idle", status: agentPaneStatus{state: muxagent.Idle}, spinner: true, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,7 +270,7 @@ func TestAttentionAnimatorTicksForWorkingAgentAndParks(t *testing.T) {
 
 		tb := sess.tabs[1]
 		p := tb.focusedPane()
-		seedAgentStatus(d, sess, tb, p, agentPaneStatus{state: agentactivity.Working})
+		seedAgentStatus(d, sess, tb, p, agentPaneStatus{state: muxagent.Working})
 
 		// The animator arms one timer and re-arms it with Reset. It advances
 		// the tick before it repaints, so each repaint carries the next tick.
@@ -282,7 +282,7 @@ func TestAttentionAnimatorTicksForWorkingAgentAndParks(t *testing.T) {
 		}
 
 		// The park repaint follows the reset to frame 0.
-		seedAgentStatus(d, sess, tb, p, agentPaneStatus{state: agentactivity.Idle})
+		seedAgentStatus(d, sess, tb, p, agentPaneStatus{state: muxagent.Idle})
 		_ = mustOutputData(t, sends)
 		require.Equal(t, uint64(0), d.animationTick())
 		require.Empty(t, clkTimers, "an idle tab must leave the animator parked")
@@ -304,11 +304,11 @@ func TestNotificationPulseSettlesAndRestarts(t *testing.T) {
 				case "bell":
 					d.noteAttention(sess, tb)
 				case "done":
-					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Idle, done: true})
 				case "blocked":
-					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Blocked})
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Blocked})
 				case "spinner", "masked":
-					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Working})
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Working})
 					if kind == "masked" {
 						d.noteAttention(sess, tb)
 					}
@@ -337,11 +337,11 @@ func TestNotificationPulseSettlesAndRestarts(t *testing.T) {
 				require.False(t, d.animatorActive())
 				require.Equal(t, pulseFrameCount/2, d.attentionFrame())
 				if kind == "blocked" {
-					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle})
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Idle})
 					synctest.Wait()
-					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Blocked})
+					seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Blocked})
 				} else if kind == "done" {
-					seedAgentStatus(d, sess, tb, &pane{}, agentPaneStatus{state: agentactivity.Idle, done: true})
+					seedAgentStatus(d, sess, tb, &pane{}, agentPaneStatus{state: muxagent.Idle, done: true})
 				} else {
 					d.noteAttention(sess, tb)
 				}
@@ -375,7 +375,7 @@ func TestAttentionAnimatorPulsesDoneUntilAcknowledged(t *testing.T) {
 
 		// Only a Done check is shown: the animator must tick for it.
 		tb := sess.tabs[1]
-		seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+		seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Idle, done: true})
 		timer := requireReceived(t, clkTimers, "animator never armed its pulse timer")
 		// Frame 1 is the first visible beat: the check appears.
 		timer.fire()
@@ -399,7 +399,7 @@ func TestAttentionAnimatorPulsesDoneUntilAcknowledged(t *testing.T) {
 		timer.fire()
 		_ = mustOutputData(t, sends)
 		d.agents.step(d.daemonNow())
-		require.Equal(t, agentactivity.IndicatorIdle, tb.agentIndicator())
+		require.Equal(t, muxagent.IndicatorIdle, tb.agentIndicator())
 		require.False(t, d.animatorActive())
 		// The republish pokes the animator, which parks and resets the tick.
 		synctest.Wait()
@@ -420,7 +420,7 @@ func TestAnimationTargetsRepaintOnlyAnimatingSessions(t *testing.T) {
 	}{
 		{name: "nothing animates", wantPaint: [2]bool{false, false}},
 		{name: "working agent repaints its session only", seed: func() {
-			seedAgentStatus(d, sess, sess.tabs[0], sess.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Working})
+			seedAgentStatus(d, sess, sess.tabs[0], sess.tabs[0].focusedPane(), agentPaneStatus{state: muxagent.Working})
 		}, wantSess: []*session{sess}, wantPaint: [2]bool{true, false}},
 		{name: "a bell repaints every session", seed: func() {
 			other.mu.Lock()
@@ -470,7 +470,7 @@ func TestApplyConfigAgentSpinnerLiveReload(t *testing.T) {
 				defer releases[1]()
 				selectTestAttachmentTab(sess, 0)
 				tb := sess.tabs[1]
-				seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Working})
+				seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Working})
 				cfg := domain.Defaults()
 				cfg.Agents = tt.agents
 				d.ApplyConfig(cfg)
@@ -509,16 +509,16 @@ func TestPaintAcknowledgesDoneOnShownTab(t *testing.T) {
 				defer releases[0]()
 				defer releases[1]()
 				tb := sess.tabs[1]
-				seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+				seedAgentStatus(d, sess, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Idle, done: true})
 				selectTestAttachmentTab(sess, tt.shownTab)
 				ac.setTerminalFocus(tt.focus)
 				_ = drainAllFrames(sends)
 				d.setAttentionFrame(1) // a visible pulse beat
 				d.paint(sess, ac, true, nil)
 				data := string(mustOutputData(t, sends))
-				require.Equal(t, agentactivity.IndicatorDone, tb.agentIndicator(), "paint only requests the acknowledgement")
+				require.Equal(t, muxagent.IndicatorDone, tb.agentIndicator(), "paint only requests the acknowledgement")
 				d.agents.step(d.daemonNow())
-				require.Equal(t, tt.wantDone, tb.agentIndicator() == agentactivity.IndicatorDone)
+				require.Equal(t, tt.wantDone, tb.agentIndicator() == muxagent.IndicatorDone)
 				if tt.shownTab == 0 {
 					require.Contains(t, data, string(ui.DoneGlyph))
 				}

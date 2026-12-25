@@ -8,11 +8,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/protocol"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	themeui "bnema.dev/vev/internal/usecase/theme"
 	"bnema.dev/vev/internal/usecase/ui"
 )
@@ -35,15 +35,15 @@ func TestSessionAgentAggregation(t *testing.T) {
 	tests := []struct {
 		name string
 		tabs [2]*agentPaneStatus
-		want agentactivity.Indicator
+		want muxagent.Indicator
 	}{
-		{name: "nothing published", want: agentactivity.IndicatorNone},
-		{name: "idle is absent", tabs: [2]*agentPaneStatus{{state: agentactivity.Idle}}, want: agentactivity.IndicatorNone},
-		{name: "done", tabs: [2]*agentPaneStatus{{state: agentactivity.Idle, done: true}}, want: agentactivity.IndicatorDone},
-		{name: "done beats working", tabs: [2]*agentPaneStatus{{state: agentactivity.Idle, done: true}, {state: agentactivity.Working}}, want: agentactivity.IndicatorDone},
-		{name: "working beats idle", tabs: [2]*agentPaneStatus{{state: agentactivity.Working}, {state: agentactivity.Idle}}, want: agentactivity.IndicatorWorking},
-		{name: "blocked beats working", tabs: [2]*agentPaneStatus{{state: agentactivity.Working}, {state: agentactivity.Blocked}}, want: agentactivity.IndicatorBlocked},
-		{name: "blocked beats done", tabs: [2]*agentPaneStatus{{state: agentactivity.Blocked}, {state: agentactivity.Idle, done: true}}, want: agentactivity.IndicatorBlocked},
+		{name: "nothing published", want: muxagent.IndicatorNone},
+		{name: "idle is absent", tabs: [2]*agentPaneStatus{{state: muxagent.Idle}}, want: muxagent.IndicatorNone},
+		{name: "done", tabs: [2]*agentPaneStatus{{state: muxagent.Idle, done: true}}, want: muxagent.IndicatorDone},
+		{name: "done beats working", tabs: [2]*agentPaneStatus{{state: muxagent.Idle, done: true}, {state: muxagent.Working}}, want: muxagent.IndicatorDone},
+		{name: "working beats idle", tabs: [2]*agentPaneStatus{{state: muxagent.Working}, {state: muxagent.Idle}}, want: muxagent.IndicatorWorking},
+		{name: "blocked beats working", tabs: [2]*agentPaneStatus{{state: muxagent.Working}, {state: muxagent.Blocked}}, want: muxagent.IndicatorBlocked},
+		{name: "blocked beats done", tabs: [2]*agentPaneStatus{{state: muxagent.Blocked}, {state: muxagent.Idle, done: true}}, want: muxagent.IndicatorBlocked},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,18 +64,18 @@ func TestSessionEntryCellPriority(t *testing.T) {
 	tests := []struct {
 		name      string
 		bell      bool
-		indicator agentactivity.Indicator
+		indicator muxagent.Indicator
 		spinner   bool
 		want      statusActivity
 	}{
 		{name: "nothing", spinner: true, want: activityNone},
-		{name: "idle", indicator: agentactivity.IndicatorIdle, spinner: true, want: activityNone},
-		{name: "done", indicator: agentactivity.IndicatorDone, spinner: true, want: activityDone},
-		{name: "working", indicator: agentactivity.IndicatorWorking, spinner: true, want: activityWorking},
-		{name: "working without spinner", indicator: agentactivity.IndicatorWorking, want: activityNone},
-		{name: "blocked", indicator: agentactivity.IndicatorBlocked, want: activityBell},
-		{name: "bell beats working", bell: true, indicator: agentactivity.IndicatorWorking, spinner: true, want: activityBell},
-		{name: "bell beats done", bell: true, indicator: agentactivity.IndicatorDone, want: activityBell},
+		{name: "idle", indicator: muxagent.IndicatorIdle, spinner: true, want: activityNone},
+		{name: "done", indicator: muxagent.IndicatorDone, spinner: true, want: activityDone},
+		{name: "working", indicator: muxagent.IndicatorWorking, spinner: true, want: activityWorking},
+		{name: "working without spinner", indicator: muxagent.IndicatorWorking, want: activityNone},
+		{name: "blocked", indicator: muxagent.IndicatorBlocked, want: activityBell},
+		{name: "bell beats working", bell: true, indicator: muxagent.IndicatorWorking, spinner: true, want: activityBell},
+		{name: "bell beats done", bell: true, indicator: muxagent.IndicatorDone, want: activityBell},
 		{name: "plain bell", bell: true, want: activityBell},
 	}
 	for _, tt := range tests {
@@ -93,11 +93,11 @@ func TestBottomBarShowsOtherSessionAgent(t *testing.T) {
 		attention bool
 		want      rune
 	}{
-		{name: "working spinner", status: agentPaneStatus{state: agentactivity.Working}, want: spinner[1]},
-		{name: "blocked bell", status: agentPaneStatus{state: agentactivity.Blocked}, want: ui.AttentionGlyph},
-		{name: "done check", status: agentPaneStatus{state: agentactivity.Idle, done: true}, want: ui.DoneGlyph},
-		{name: "plain bell beats spinner", status: agentPaneStatus{state: agentactivity.Working}, attention: true, want: ui.AttentionGlyph},
-		{name: "idle draws nothing", status: agentPaneStatus{state: agentactivity.Idle}, want: ' '},
+		{name: "working spinner", status: agentPaneStatus{state: muxagent.Working}, want: spinner[1]},
+		{name: "blocked bell", status: agentPaneStatus{state: muxagent.Blocked}, want: ui.AttentionGlyph},
+		{name: "done check", status: agentPaneStatus{state: muxagent.Idle, done: true}, want: ui.DoneGlyph},
+		{name: "plain bell beats spinner", status: agentPaneStatus{state: muxagent.Working}, attention: true, want: ui.AttentionGlyph},
+		{name: "idle draws nothing", status: agentPaneStatus{state: muxagent.Idle}, want: ' '},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -125,7 +125,7 @@ func TestRankedSessionEntryShowsAgent(t *testing.T) {
 	other, _ := addAgentTestSession(t, d, "other")
 	other.name = "other"
 	viewOtherSession(ac, other, false)
-	seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+	seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: muxagent.Idle, done: true})
 
 	hints := recentRouteHints(historyRouteSnapshot(ac.routeSnapshotCopy(), true), nil)
 	d.setAttentionFrame(1) // a visible pulse beat
@@ -168,7 +168,7 @@ func TestAnimatorRepaintsAttachmentViewingAgentSession(t *testing.T) {
 			<-done
 		}()
 
-		seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Working})
+		seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: muxagent.Working})
 		targets := d.animationTargets()
 		require.False(t, targets.all)
 		// Compare identities: formatting a live session would race the animator.
@@ -205,10 +205,10 @@ func TestRepublishRepaintsOtherSessionViewers(t *testing.T) {
 		status  agentPaneStatus
 		repaint bool
 	}{
-		{name: "working repaints the viewer", status: agentPaneStatus{state: agentactivity.Working}, repaint: true},
-		{name: "same aggregate does not", status: agentPaneStatus{state: agentactivity.Working}},
-		{name: "blocked repaints", status: agentPaneStatus{state: agentactivity.Blocked}, repaint: true},
-		{name: "idle clears the entry and repaints", status: agentPaneStatus{state: agentactivity.Idle}, repaint: true},
+		{name: "working repaints the viewer", status: agentPaneStatus{state: muxagent.Working}, repaint: true},
+		{name: "same aggregate does not", status: agentPaneStatus{state: muxagent.Working}},
+		{name: "blocked repaints", status: agentPaneStatus{state: muxagent.Blocked}, repaint: true},
+		{name: "idle clears the entry and repaints", status: agentPaneStatus{state: muxagent.Idle}, repaint: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -230,7 +230,7 @@ func TestSessionEntryDoneClearsOnlyWhenTabViewed(t *testing.T) {
 		otherAC := testAttachment(other)
 		// The agent's own client is unfocused, so nothing has seen the tab.
 		otherAC.setTerminalFocus(domain.TerminalFocusUnfocused)
-		seedAgentStatus(d, other, tb, tb.focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+		seedAgentStatus(d, other, tb, tb.focusedPane(), agentPaneStatus{state: muxagent.Idle, done: true})
 		d.setAttentionFrame(1) // a visible pulse beat
 
 		entryCellRune := func() rune {
@@ -245,7 +245,7 @@ func TestSessionEntryDoneClearsOnlyWhenTabViewed(t *testing.T) {
 		d.paint(sess, ac, true, nil)
 		require.Contains(t, string(mustOutputData(t, sends)), string(ui.DoneGlyph))
 		d.agents.step(d.daemonNow())
-		require.Equal(t, agentactivity.IndicatorDone, d.agents.sessionIndicator(other.incarnation))
+		require.Equal(t, muxagent.IndicatorDone, d.agents.sessionIndicator(other.incarnation))
 		require.Equal(t, ui.DoneGlyph, entryCellRune())
 
 		// An unfocused paint of the tab does not clear it either.
@@ -258,7 +258,7 @@ func TestSessionEntryDoneClearsOnlyWhenTabViewed(t *testing.T) {
 		otherAC.setTerminalFocus(domain.TerminalFocusFocused)
 		d.paint(other, otherAC, true, nil)
 		d.agents.step(d.daemonNow())
-		require.Equal(t, agentactivity.IndicatorNone, d.agents.sessionIndicator(other.incarnation))
+		require.Equal(t, muxagent.IndicatorNone, d.agents.sessionIndicator(other.incarnation))
 		require.Equal(t, ' ', entryCellRune())
 	})
 }
@@ -307,17 +307,17 @@ func TestPickerSessionLabelShowsAgent(t *testing.T) {
 		glyphs    ui.GlyphSet
 		spinner   []rune
 		attention bool
-		indicator agentactivity.Indicator
+		indicator muxagent.Indicator
 		want      string
 	}{
-		{name: "idle", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: agentactivity.IndicatorIdle, want: "work"},
-		{name: "working", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: agentactivity.IndicatorWorking, want: "work " + string(spinner[0])},
-		{name: "working without spinner", glyphs: ui.NerdGlyphs(), indicator: agentactivity.IndicatorWorking, want: "work"},
-		{name: "blocked", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: agentactivity.IndicatorBlocked, want: "work " + string(ui.AttentionGlyph)},
-		{name: "done ascii", glyphs: ui.ASCIIGlyphs(), spinner: ui.ASCIIGlyphs().Spinner, indicator: agentactivity.IndicatorDone, want: "work *"},
-		{name: "done nerd is the static bell-check", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: agentactivity.IndicatorDone, want: "work " + string(ui.DoneGlyph)},
-		{name: "bell beats done", glyphs: ui.ASCIIGlyphs(), attention: true, indicator: agentactivity.IndicatorDone, want: "work !"},
-		{name: "bell beats working", glyphs: ui.ASCIIGlyphs(), spinner: ui.ASCIIGlyphs().Spinner, attention: true, indicator: agentactivity.IndicatorWorking, want: "work !"},
+		{name: "idle", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: muxagent.IndicatorIdle, want: "work"},
+		{name: "working", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: muxagent.IndicatorWorking, want: "work " + string(spinner[0])},
+		{name: "working without spinner", glyphs: ui.NerdGlyphs(), indicator: muxagent.IndicatorWorking, want: "work"},
+		{name: "blocked", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: muxagent.IndicatorBlocked, want: "work " + string(ui.AttentionGlyph)},
+		{name: "done ascii", glyphs: ui.ASCIIGlyphs(), spinner: ui.ASCIIGlyphs().Spinner, indicator: muxagent.IndicatorDone, want: "work *"},
+		{name: "done nerd is the static bell-check", glyphs: ui.NerdGlyphs(), spinner: spinner, indicator: muxagent.IndicatorDone, want: "work " + string(ui.DoneGlyph)},
+		{name: "bell beats done", glyphs: ui.ASCIIGlyphs(), attention: true, indicator: muxagent.IndicatorDone, want: "work !"},
+		{name: "bell beats working", glyphs: ui.ASCIIGlyphs(), spinner: ui.ASCIIGlyphs().Spinner, attention: true, indicator: muxagent.IndicatorWorking, want: "work !"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -333,7 +333,7 @@ func TestLocalPickerViewsCarryAgentMark(t *testing.T) {
 	defer releases[0]()
 	other, _ := addAgentTestSession(t, d, "other")
 	other.name = "other"
-	seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Blocked})
+	seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: muxagent.Blocked})
 	views := d.localPickerViews(sess, ac)
 	names := map[string]bool{}
 	for _, view := range views.recentLive {
@@ -360,7 +360,7 @@ func TestSessionEntryDonePulses(t *testing.T) {
 			other, _ := addAgentTestSession(t, d, "other")
 			other.name = "other"
 			viewOtherSession(ac, other, false)
-			seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+			seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: muxagent.Idle, done: true})
 			d.setAttentionFrame(tt.frame)
 
 			styles := resolveStyles(nil)
@@ -386,7 +386,7 @@ func TestAnimatorTicksForDoneInListedSession(t *testing.T) {
 	other, _ := addAgentTestSession(t, d, "other")
 	bystander, _ := addAgentTestSession(t, d, "bystander")
 	viewOtherSession(ac, other, false)
-	seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: agentactivity.Idle, done: true})
+	seedAgentStatus(d, other, other.tabs[0], other.tabs[0].focusedPane(), agentPaneStatus{state: muxagent.Idle, done: true})
 
 	require.True(t, d.animatorActive(), "Done alone keeps the animator ticking")
 	targets := d.animationTargets()
@@ -411,10 +411,10 @@ func TestSessionEntryDoneBeatsWorkingTabs(t *testing.T) {
 			other := newJumpTestSession(t, d, "other", 3)
 			other.name = "other"
 			viewOtherSession(ac, other, false)
-			for i, status := range []agentPaneStatus{{state: agentactivity.Working}, {state: agentactivity.Idle, done: true}, {state: agentactivity.Working}} {
+			for i, status := range []agentPaneStatus{{state: muxagent.Working}, {state: muxagent.Idle, done: true}, {state: muxagent.Working}} {
 				seedAgentStatus(d, other, other.tabs[i], other.tabs[i].focusedPane(), status)
 			}
-			require.Equal(t, agentactivity.IndicatorDone, d.agents.sessionIndicator(other.incarnation))
+			require.Equal(t, muxagent.IndicatorDone, d.agents.sessionIndicator(other.incarnation))
 			d.setAttentionFrame(tt.frame)
 
 			styles := resolveStyles(nil)

@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"time"
 
+	muxagent "bnema.dev/libnefer/mux/agent"
 	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	"bnema.dev/vev/internal/usecase/agentactivity"
 	"bnema.dev/vev/internal/usecase/command"
 	"bnema.dev/vev/internal/usecase/palette"
 	themeui "bnema.dev/vev/internal/usecase/theme"
@@ -38,25 +38,25 @@ const (
 )
 
 // tabActivity selects one cell for a tab: bell/Blocked > Done > Working,
-// following agentactivity.Indicator. A Blocked agent keeps the bell pulsing
+// following muxagent.Indicator. A Blocked agent keeps the bell pulsing
 // while it lasts, even after its attention event was acknowledged. Done is
 // never shown for the tab an attachment that may be seen displays, unless it
 // comes from a pane that tab does not draw (the caller passes seen false);
 // that tab shows its Working spinner instead while another of its agents
 // runs.
-func tabActivity(bell bool, indicator agentactivity.Indicator, active, seen bool) statusActivity {
+func tabActivity(bell bool, indicator muxagent.Indicator, active, seen bool) statusActivity {
 	return tabActivityWith(bell, indicator, false, active, seen)
 }
 
 // tabActivityWith is tabActivity for a tab whose Done may hide a running
 // agent: working reports that one of its panes is Working.
-func tabActivityWith(bell bool, indicator agentactivity.Indicator, working, active, seen bool) statusActivity {
+func tabActivityWith(bell bool, indicator muxagent.Indicator, working, active, seen bool) statusActivity {
 	switch {
-	case bell || indicator == agentactivity.IndicatorBlocked:
+	case bell || indicator == muxagent.IndicatorBlocked:
 		return activityBell
-	case indicator == agentactivity.IndicatorDone && (!active || !seen):
+	case indicator == muxagent.IndicatorDone && (!active || !seen):
 		return activityDone
-	case indicator == agentactivity.IndicatorWorking, indicator == agentactivity.IndicatorDone && working:
+	case indicator == muxagent.IndicatorWorking, indicator == muxagent.IndicatorDone && working:
 		return activityWorking
 	}
 	return activityNone
@@ -210,7 +210,7 @@ type sessionCellPaint struct {
 // aggregate indicator of its tabs. Working draws nothing without a spinner.
 // Done shows until the agent's tab itself is viewed: seeing the entry does
 // not acknowledge it.
-func sessionEntryActivity(indicator agentactivity.Indicator, spinner bool) statusActivity {
+func sessionEntryActivity(indicator muxagent.Indicator, spinner bool) statusActivity {
 	activity := tabActivity(false, indicator, false, false)
 	if activity == activityWorking && !spinner {
 		return activityNone
@@ -396,7 +396,7 @@ func (s *session) statusSegmentsWithAgents(ac *attachedClient, includeTerminalTi
 		name := tabDisplayName(tb, i)
 		active := i == activeIndex
 		attention := tb.attention && (!active || !seen || tb.attentionVisiblePaint)
-		indicator := agentactivity.IndicatorNone
+		indicator := muxagent.IndicatorNone
 		working := false
 		// A Done on a pane the tab does not draw (a hidden floating pane
 		// or a collapsed stack member) is unseen even in the viewed tab.
@@ -463,7 +463,7 @@ func rankedRecentForHints(hints *palette.ContextualHints, formatted []recentRout
 
 // resolveSessionActivity fills each entry's agent cell (see
 // routeAgentLookup). A nil lookup leaves every entry without one.
-func resolveSessionActivity(entries []recentRouteDisplay, lookup func(domain.SessionLifecycleID, domain.AgentActivity) agentactivity.Indicator, spinner bool) {
+func resolveSessionActivity(entries []recentRouteDisplay, lookup func(domain.SessionLifecycleID, domain.AgentActivity) muxagent.Indicator, spinner bool) {
 	if lookup == nil {
 		return
 	}

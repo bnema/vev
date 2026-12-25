@@ -76,6 +76,7 @@ var externalDependencyOwners = map[string][]packageLayer{
 	"github.com/quic-go/quic-go": {},
 	// vev's shared terminal building blocks, confined like other technology
 	// imports. A mux package without an entry here is refused everywhere.
+	"bnema.dev/libnefer/mux/agent":    {layerUsecase},
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
 	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase, layerSnapshot},
 	"bnema.dev/libnefer/mux/pty":      {layerAdapter},
@@ -139,9 +140,6 @@ func TestImportBoundaryNegativeFixtures(t *testing.T) {
 		// Shared color-profile policy is a leaf use case both sides may import.
 		{"client accepts colorprofile", modulePath + "/internal/usecase/client", modulePath + "/internal/usecase/colorprofile", false, true},
 		{"daemon accepts colorprofile", modulePath + "/internal/usecase/daemon", modulePath + "/internal/usecase/colorprofile", false, true},
-		// Agent activity detection is a pure leaf use case the daemon consumes.
-		{"daemon accepts agentactivity", modulePath + "/internal/usecase/daemon", modulePath + "/internal/usecase/agentactivity", false, true},
-		{"agentactivity rejects adapter", modulePath + "/internal/usecase/agentactivity", modulePath + "/internal/adapters/pty", false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
