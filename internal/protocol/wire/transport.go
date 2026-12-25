@@ -1,7 +1,5 @@
 package wire
 
-import "context"
-
 // Envelope is the unit of exchange over a Transport: one complete
 // serialized Protobuf envelope (client, server, or preamble), without any
 // legacy type byte. The payload is owned by the caller on Send and by the
@@ -52,11 +50,6 @@ type OwnedSynchronousTransport interface {
 type BoundedTransport interface {
 	Transport
 	RecvBounded(limit uint64) (Envelope, error)
-}
-
-// Dialer establishes outbound raw carriage connections.
-type Dialer interface {
-	Dial(context.Context) (Transport, error)
 }
 
 // Listener accepts incoming raw carriage connections.

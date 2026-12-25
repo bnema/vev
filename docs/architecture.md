@@ -20,7 +20,7 @@ Every result keeps its request ID for strict correlation.
 - `internal/protocol/wire`: Protobuf wire contract. Sources of truth are
   `schema/*.proto` (generated `*.pb.go` is never edited); `scan.go` owns
   strict protowire inspection, `preamble.go` owns limits/magic/epoch, and
-  `transport.go` owns raw `Transport`, `Dialer`, and `Listener` contracts
+  `transport.go` owns raw `Transport` and `Listener` contracts
   carrying `Envelope{Payload}` (one complete serialized directional
   envelope, no type byte).
 - `internal/ports`: application-facing interfaces and the values required by those interfaces. It contains no codecs, raw frames, environment policy, or worker implementations.
