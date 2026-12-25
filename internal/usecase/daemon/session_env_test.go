@@ -8,7 +8,6 @@ import (
 
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 func TestRefreshSessionEnvironment(t *testing.T) {
@@ -334,7 +333,7 @@ func TestAttachedClientEnvironment(t *testing.T) {
 func TestNewRestoredSessionEnvironmentIsProvisional(t *testing.T) {
 	d := newTestDaemon(t, nil, newStubClock(t))
 	d.baseEnv = []string{"SHELL=/bin/sh", "PATH=/daemon"}
-	sess := d.newRestoredSession(snapcodec.Session{Name: "work"}, d.serveCtx, func() {}, nil, liveState{})
+	sess := d.newRestoredSession(checkpointSession{Name: "work"}, d.serveCtx, func() {}, nil, liveState{})
 	require.Equal(t, d.baseEnv, sess.env)
 	require.True(t, sess.envProvisional, "the first client-owned attach must replace the daemon's environment")
 }

@@ -390,7 +390,7 @@ func (d *Daemon) logRejectedRestoreCandidate(record domain.CatalogueRecord, cand
 	)
 }
 
-func sessionFromGeneration(generation ports.SnapshotGeneration) (snapcodec.Session, error) {
+func sessionFromGeneration(generation ports.SnapshotGeneration) (checkpointSession, error) {
 	// Objects are compressed, so the on-disk read budget no longer bounds the
 	// inflated generation; budget its payloads as one uncompressed checkpoint.
 	return sessionFromGenerationBudget(generation, snapcodec.MaxGenerationPayloadBytes)
@@ -398,15 +398,15 @@ func sessionFromGeneration(generation ports.SnapshotGeneration) (snapcodec.Sessi
 
 // sessionFromGenerationBudget decodes a generation whose inflated object
 // payloads total at most budget bytes.
-func sessionFromGenerationBudget(generation ports.SnapshotGeneration, budget int) (snapcodec.Session, error) {
+func sessionFromGenerationBudget(generation ports.SnapshotGeneration, budget int) (checkpointSession, error) {
 	manifest, err := snapcodec.UnmarshalManifest(generation.Manifest)
 	if err != nil {
-		return snapcodec.Session{}, err
+		return checkpointSession{}, err
 	}
 	if manifest.IncarnationID != generation.IncarnationID || manifest.Name != generation.Name || manifest.Generation != generation.Generation {
-		return snapcodec.Session{}, fmt.Errorf("snapshot: generation identity mismatch")
+		return checkpointSession{}, fmt.Errorf("snapshot: generation identity mismatch")
 	}
-	result := snapcodec.Session{Name: manifest.Name, CreatedAt: manifest.CreatedAt, Active: manifest.Active, Tabs: make([]snapcodec.Tab, 0, len(manifest.Tabs))}
+	result := checkpointSession{Name: manifest.Name, CreatedAt: manifest.CreatedAt, Active: manifest.Active, Tabs: make([]checkpointTab, 0, len(manifest.Tabs))}
 	object := func(ref snapcodec.ObjectRef, kind snapcodec.ObjectKind) ([]byte, error) {
 		data, err := generationObject(generation, ref, kind)
 		if err != nil {
@@ -419,21 +419,21 @@ func sessionFromGenerationBudget(generation ports.SnapshotGeneration, budget int
 		return data, nil
 	}
 	for _, tab := range manifest.Tabs {
-		outTab := snapcodec.Tab{StableID: tab.StableID, Cols: tab.Cols, Rows: tab.Rows, NextPaneID: tab.NextPaneID, Focus: tab.Focus, Tree: tab.Tree, Panes: make([]snapcodec.Pane, 0, len(tab.Panes))}
+		outTab := checkpointTab{StableID: tab.StableID, Cols: tab.Cols, Rows: tab.Rows, NextPaneID: tab.NextPaneID, Focus: tab.Focus, Tree: tab.Tree, Panes: make([]checkpointPane, 0, len(tab.Panes))}
 		for _, pane := range tab.Panes {
-			outPane := snapcodec.Pane{ID: pane.ID, StableID: pane.StableID, Cwd: pane.Cwd, Process: pane.Process}
+			outPane := checkpointPane{ID: pane.ID, StableID: pane.StableID, Cwd: pane.Cwd, Process: pane.Process}
 			for _, ref := range pane.Sealed {
 				data, err := object(ref, snapcodec.HistoryChunk)
 				if err != nil {
-					return snapcodec.Session{}, err
+					return checkpointSession{}, err
 				}
 				outPane.SealedChunks = append(outPane.SealedChunks, data)
 			}
 			if outPane.Tail, err = object(pane.Tail, snapcodec.HistoryTail); err != nil {
-				return snapcodec.Session{}, err
+				return checkpointSession{}, err
 			}
 			if outPane.Transcript, err = object(pane.Transcript, snapcodec.RecoveryTranscript); err != nil {
-				return snapcodec.Session{}, err
+				return checkpointSession{}, err
 			}
 			outTab.Panes = append(outTab.Panes, outPane)
 		}

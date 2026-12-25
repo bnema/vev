@@ -8,7 +8,7 @@ import (
 	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
-func acceptancePublication(snapshot snapcodec.Session) (ports.SnapshotPublication, error) {
+func acceptancePublication(snapshot checkpointSession) (ports.SnapshotPublication, error) {
 	// acceptancePublication converts a restore fixture to repository form.
 	incarnation := domain.IncarnationID{1}
 	manifest := snapcodec.Manifest{Generation: 1, IncarnationID: incarnation, Name: snapshot.Name, CreatedAt: snapshot.CreatedAt, Active: snapshot.Active, Tabs: make([]snapcodec.ManifestTab, 0, len(snapshot.Tabs))}

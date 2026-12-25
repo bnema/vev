@@ -11,7 +11,6 @@ import (
 	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 func (d *Daemon) closeRestoreDone() {
@@ -90,7 +89,7 @@ func (d *Daemon) restoreSnapshots(ctx context.Context) {
 
 }
 
-func validateRestoreSessionSnapshot(snap snapcodec.Session) error {
+func validateRestoreSessionSnapshot(snap checkpointSession) error {
 	if len(snap.Tabs) == 0 {
 		if snap.Active != 0 {
 			return fmt.Errorf("snapshot: active tab out of range")
@@ -109,7 +108,7 @@ func validateRestoreSessionSnapshot(snap snapcodec.Session) error {
 
 // restoreSession owns the restored tabs until registration succeeds. Every
 // unsuccessful path closes their PTYs and cancels their shared session context.
-func (d *Daemon) restoreSession(ctx context.Context, snap snapcodec.Session, repositoryGeneration uint64, checkpoint domain.CheckpointRef, epoch uint64) error {
+func (d *Daemon) restoreSession(ctx context.Context, snap checkpointSession, repositoryGeneration uint64, checkpoint domain.CheckpointRef, epoch uint64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -166,7 +165,7 @@ func (d *Daemon) restoredSessionAlreadyExists(name string) bool {
 
 // restoreSnapshotTabs opens the panes of snap and returns the live state
 // published for them, which the restored session keeps.
-func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap snapcodec.Session) ([]*tab, liveState, error) {
+func (d *Daemon) restoreSnapshotTabs(ctx, sctx context.Context, snap checkpointSession) ([]*tab, liveState, error) {
 	// Restore runs before client Hello. Pane terminal identity is stable and does
 	// not depend on the daemon's startup environment.
 	restoreEnv := copyEnvironment(d.baseEnv)
@@ -222,7 +221,7 @@ type restoreLaunch struct {
 	allowlist   map[string]struct{}
 }
 
-func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, restore restoreLaunch, tabName string, tabSnap snapcodec.Tab) (*tab, error) {
+func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, restore restoreLaunch, tabName string, tabSnap checkpointTab) (*tab, error) {
 	tbSize := domain.Size{Cols: int(tabSnap.Cols), Rows: int(tabSnap.Rows)}
 	if !tbSize.Valid() {
 		return nil, fmt.Errorf("snapshot: invalid tab size")
@@ -268,7 +267,7 @@ func (d *Daemon) restoreSnapshotTab(ctx, sctx context.Context, restore restoreLa
 	return tb, nil
 }
 
-func (d *Daemon) restoreSnapshotPane(ctx, tabCtx context.Context, restore restoreLaunch, tabStableID string, paneSnap snapcodec.Pane, contentRect domain.Rect, tabSize domain.Size) (*pane, error) {
+func (d *Daemon) restoreSnapshotPane(ctx, tabCtx context.Context, restore restoreLaunch, tabStableID string, paneSnap checkpointPane, contentRect domain.Rect, tabSize domain.Size) (*pane, error) {
 	paneStableID := paneSnap.StableID
 	if paneStableID == "" {
 		var err error
@@ -307,7 +306,7 @@ func (d *Daemon) restoreSnapshotPane(ctx, tabCtx context.Context, restore restor
 	return p, nil
 }
 
-func (d *Daemon) newRestoredSession(snap snapcodec.Session, sctx context.Context, cancel context.CancelFunc, tabs []*tab, live liveState) *session {
+func (d *Daemon) newRestoredSession(snap checkpointSession, sctx context.Context, cancel context.CancelFunc, tabs []*tab, live liveState) *session {
 	// Restored sessions keep ordered tabs; attachment repair deterministically
 	// selects the first tab instead of restoring an interactive client view.
 	sess := &session{sessionCore: sessionCore{name: snap.Name, createdAt: int64(snap.CreatedAt)}, ctx: sctx, cancel: cancel, tabs: tabs, env: copyEnvironment(d.baseEnv), envProvisional: true, snapshotWake: d.snapshots.wake, snapshotChunkCache: newSnapshotChunkCache(snapshotChunkCacheLimit)}
@@ -385,7 +384,7 @@ func (d *Daemon) persistAndRegisterRestoredSession(ctx context.Context, sess *se
 	return true, nil
 }
 
-func restorePaneTerminal(p *pane, snap snapcodec.Pane) error {
+func restorePaneTerminal(p *pane, snap checkpointPane) error {
 	if len(snap.Tail) == 0 {
 		return fmt.Errorf("snapshot history: missing tail blob")
 	}

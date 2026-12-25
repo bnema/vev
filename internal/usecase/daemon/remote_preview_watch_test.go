@@ -19,7 +19,6 @@ import (
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 // --- fake clock: distinguishes the watch's own interval/revalidate timers
@@ -594,7 +593,7 @@ func requireRestoredPreview(t *testing.T, lines int) {
 		require.NoError(t, err)
 		transcript, err := before.RecoveryTranscriptSnapshot().Marshal()
 		require.NoError(t, err)
-		require.NoError(t, restorePaneTerminal(p, snapcodec.Pane{SealedChunks: sealed, Tail: tail, Transcript: transcript}))
+		require.NoError(t, restorePaneTerminal(p, checkpointPane{SealedChunks: sealed, Tail: tail, Transcript: transcript}))
 
 		// After the restart: the new shell prints its prompt.
 		writePreviewContent(t, p, "fresh")

@@ -145,7 +145,7 @@ func cloneAcceptanceGeneration(g ports.SnapshotGeneration) ports.SnapshotGenerat
 	return out
 }
 
-func restoreAcceptanceSession(t *testing.T, name string) snapcodec.Session {
+func restoreAcceptanceSession(t *testing.T, name string) checkpointSession {
 	t.Helper()
 	history := vt.NewHistory(vt.HistoryConfig{MaxRows: 8, MaxBytes: 8 * 293 * 32, ChunkRows: 2})
 	for _, ch := range []rune{'a', 'b', 'c', 'd', 'e'} {
@@ -173,12 +173,12 @@ func restoreAcceptanceSession(t *testing.T, name string) snapcodec.Session {
 	require.NoError(t, err)
 
 	paneID := layout.PaneID("pane-7")
-	return snapcodec.Session{
+	return checkpointSession{
 		Name: name, CreatedAt: 77, Active: 0,
-		Tabs: []snapcodec.Tab{{
+		Tabs: []checkpointTab{{
 			StableID: "tab-stable", Cols: 293, Rows: 4, NextPaneID: 8, Focus: paneID,
 			Tree: &layout.Tree{Root: layout.NewLeaf(paneID), Focus: paneID},
-			Panes: []snapcodec.Pane{{
+			Panes: []checkpointPane{{
 				ID: paneID, StableID: "pane-stable", Cwd: "/snapshot/cwd", SealedChunks: sealed, Tail: tail, Transcript: transcript,
 				Process: &snapcodec.Process{Argv: []string{"sleep", "99"}, Strategy: "argv"},
 			}},
@@ -186,7 +186,7 @@ func restoreAcceptanceSession(t *testing.T, name string) snapcodec.Session {
 	}
 }
 
-func acceptanceGeneration(t *testing.T, snapshot snapcodec.Session, generation uint64) ports.SnapshotGeneration {
+func acceptanceGeneration(t *testing.T, snapshot checkpointSession, generation uint64) ports.SnapshotGeneration {
 	t.Helper()
 	publication, err := acceptancePublication(snapshot)
 	require.NoError(t, err)
@@ -204,13 +204,13 @@ func TestValidateRestoreSessionSnapshot(t *testing.T) {
 	valid := restoreAcceptanceSession(t, "restored")
 	for _, test := range []struct {
 		name string
-		snap snapcodec.Session
+		snap checkpointSession
 	}{
 		{"valid", valid},
-		{"empty name", func() snapcodec.Session { snap := valid; snap.Name = ""; return snap }()},
-		{"active without tabs", func() snapcodec.Session { snap := valid; snap.Tabs = nil; snap.Active = 1; return snap }()},
-		{"active beyond tabs", func() snapcodec.Session { snap := valid; snap.Active = 1; return snap }()},
-		{"created at overflow", func() snapcodec.Session { snap := valid; snap.CreatedAt = math.MaxInt64 + 1; return snap }()},
+		{"empty name", func() checkpointSession { snap := valid; snap.Name = ""; return snap }()},
+		{"active without tabs", func() checkpointSession { snap := valid; snap.Tabs = nil; snap.Active = 1; return snap }()},
+		{"active beyond tabs", func() checkpointSession { snap := valid; snap.Active = 1; return snap }()},
+		{"created at overflow", func() checkpointSession { snap := valid; snap.CreatedAt = math.MaxInt64 + 1; return snap }()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := validateRestoreSessionSnapshot(test.snap)
@@ -288,7 +288,7 @@ func TestRestoreIncrementalGenerationAcceptance(t *testing.T) {
 }
 
 type paneLayoutSnapshotFixture struct {
-	snapshot      snapcodec.Session
+	snapshot      checkpointSession
 	tree          *layout.Tree
 	tabStableID   string
 	paneStableIDs map[layout.PaneID]string
@@ -485,7 +485,7 @@ func assertConsumedAndExpelledColumns(t *testing.T, tree *layout.Tree) {
 	require.Equal(t, layout.PaneID("pane-3"), tree.Focus, "expelled pane focus must be preserved")
 }
 
-func snapshotPaneStableIDs(panes []snapcodec.Pane) map[layout.PaneID]string {
+func snapshotPaneStableIDs(panes []checkpointPane) map[layout.PaneID]string {
 	stableIDs := make(map[layout.PaneID]string, len(panes))
 	for _, p := range panes {
 		stableIDs[p.ID] = p.StableID
@@ -566,11 +566,11 @@ func TestRestorePaneTerminalRequiresCompleteRecoveryAndInstallsAtomically(t *tes
 	base := restoreAcceptanceSession(t, "restored").Tabs[0].Panes[0]
 	for _, tt := range []struct {
 		name   string
-		mutate func(*snapcodec.Pane)
+		mutate func(*checkpointPane)
 	}{
-		{name: "missing tail", mutate: func(snap *snapcodec.Pane) { snap.Tail = nil }},
-		{name: "missing transcript", mutate: func(snap *snapcodec.Pane) { snap.Transcript = nil }},
-		{name: "invalid transcript", mutate: func(snap *snapcodec.Pane) { snap.Transcript = []byte("invalid") }},
+		{name: "missing tail", mutate: func(snap *checkpointPane) { snap.Tail = nil }},
+		{name: "missing transcript", mutate: func(snap *checkpointPane) { snap.Transcript = nil }},
+		{name: "invalid transcript", mutate: func(snap *checkpointPane) { snap.Transcript = []byte("invalid") }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			snap := base

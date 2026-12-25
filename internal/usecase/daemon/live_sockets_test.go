@@ -14,7 +14,6 @@ import (
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 const (
@@ -238,7 +237,7 @@ func TestRestoredPanesReceiveLiveAddresses(t *testing.T) {
 	require.NoError(t, err)
 	defer closeRestoredTabs(tabs)
 	// The restored session keeps what its panes got, without publishing again.
-	sess := d.newRestoredSession(snapcodec.Session{Name: "work"}, d.serveCtx, func() {}, tabs, live)
+	sess := d.newRestoredSession(checkpointSession{Name: "work"}, d.serveCtx, func() {}, tabs, live)
 	require.Equal(t, liveState{sshAgent: liveAgent, fishHook: "source hook"}, sess.live)
 	require.NotEmpty(t, factory.Calls)
 	for _, call := range factory.Calls {
