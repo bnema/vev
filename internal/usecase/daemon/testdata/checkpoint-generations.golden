@@ -1,0 +1,65 @@
+generation=1 parent=0 name="demo" incarnation=11223344556677880102030405060708 created=1700000000 active=0
+tab id="t-demo-1" size=41x4 next=3 focus="pane-2" tree=kind1/dir0*0(pane-1*2 pane-2*1)
+ pane id="pane-1" stable="p-demo-1" cwd="/demo/dir-1" argv=["less" "notes.txt"] strategy="generic" agent=""
+  sealed     new  kind=1 2c80eb195a48d96e
+  sealed     new  kind=1 e00d6c3576acfba5
+  sealed     new  kind=1 1fdbb3da728eb36a
+  sealed     new  kind=1 9835e32c3d4eb692
+  tail       new  kind=2 58c33791c4584313
+  transcript new  kind=3 a8d459a5154590c0
+ pane id="pane-2" stable="p-demo-2" cwd="/demo/dir-2"
+  sealed     new  kind=1 dac15a9938c3321f
+  sealed     new  kind=1 67d71e78430c72f8
+  tail       new  kind=2 3341efb17bc16ecf
+  transcript new  kind=3 1aa244025fc6fe82
+tab id="t-demo-2" size=20x4 next=2 focus="pane-1" tree=pane-1*0
+ pane id="pane-1" stable="p-demo-3" cwd="/demo/dir-3" argv=["claude" "--resume" "demo-agent-session"] strategy="claude" agent="demo-agent-session"
+  sealed     new  kind=1 636c67915d2d85b4
+  tail       new  kind=2 4f76a2429e2c9503
+  transcript new  kind=3 46fffc8d9e93930c
+generation=2 parent=1 name="demo" incarnation=11223344556677880102030405060708 created=1700000000 active=0
+tab id="t-demo-1" size=41x4 next=3 focus="pane-2" tree=kind1/dir0*0(pane-1*2 pane-2*1)
+ pane id="pane-1" stable="p-demo-1" cwd="/demo/dir-1" argv=["less" "notes.txt"] strategy="generic" agent=""
+  sealed     new  kind=1 36808dad790686f8
+  sealed     kept kind=1 1fdbb3da728eb36a
+  sealed     kept kind=1 9835e32c3d4eb692
+  sealed     new  kind=1 e78a003e4c762672
+  sealed     new  kind=1 0cb9133a42ff739a
+  tail       new  kind=2 30c8c61e0d716de7
+  transcript new  kind=3 70e75dcfa50e953f
+ pane id="pane-2" stable="p-demo-2" cwd="/demo/dir-2"
+  sealed     kept kind=1 dac15a9938c3321f
+  sealed     kept kind=1 67d71e78430c72f8
+  tail       new  kind=2 3341efb17bc16ecf
+  transcript new  kind=3 60db1d3c35ad7780
+tab id="t-demo-2" size=20x4 next=2 focus="pane-1" tree=pane-1*0
+ pane id="pane-1" stable="p-demo-3" cwd="/demo/dir-3" argv=["claude" "--resume" "demo-agent-session"] strategy="claude" agent="demo-agent-session"
+  sealed     kept kind=1 636c67915d2d85b4
+  tail       new  kind=2 4f76a2429e2c9503
+  transcript new  kind=3 46fffc8d9e93930c
+generation=3 parent=2 name="demo" incarnation=11223344556677880102030405060708 created=1700000000 active=0
+tab id="t-demo-1" size=41x4 next=3 focus="pane-2" tree=kind1/dir0*0(pane-1*2 pane-2*1)
+ pane id="pane-1" stable="p-demo-1" cwd="/demo/dir-1" argv=["less" "notes.txt"] strategy="generic" agent=""
+  sealed     new  kind=1 bf9a468d1adb4448
+  sealed     new  kind=1 f48ae9049c0ba2bb
+  sealed     new  kind=1 3282f13913b39887
+  sealed     new  kind=1 517d90f0442c4927
+  sealed     new  kind=1 2c6a305c377d434b
+  sealed     new  kind=1 72168fd2faa19c7e
+  tail       new  kind=2 1c7707fda8572673
+  transcript new  kind=3 53a563d6e6e78cfe
+ pane id="pane-2" stable="p-demo-2" cwd="/demo/dir-2"
+  sealed     kept kind=1 dac15a9938c3321f
+  sealed     kept kind=1 67d71e78430c72f8
+  tail       new  kind=2 3341efb17bc16ecf
+  transcript new  kind=3 60db1d3c35ad7780
+tab id="t-demo-2" size=20x4 next=2 focus="pane-1" tree=pane-1*0
+ pane id="pane-1" stable="p-demo-3" cwd="/demo/dir-3" argv=["claude" "--resume" "demo-agent-session"] strategy="claude" agent="demo-agent-session"
+  sealed     new  kind=1 0c5b3f676b1ea015
+  sealed     new  kind=1 86e2d92889c7faa9
+  sealed     new  kind=1 d4b2856736a874e7
+  sealed     new  kind=1 b1c00a7d0db3103f
+  sealed     new  kind=1 afe60b38c3d407cd
+  sealed     new  kind=1 a0f10d40737ec2dc
+  tail       new  kind=2 19775dd1249a47e6
+  transcript new  kind=3 978d0d26a081aabb
