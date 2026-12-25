@@ -194,9 +194,9 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 	// a role working directory: daemon-owned subprocess cleanup may otherwise
 	// treat the evidence directory as its working tree and remove a preallocated
 	// trace while a later repetition is being merged.
-	cmd.Env = append(withoutEnv(os.Environ(), "VEV", "VEV_PERF_TRACE", "VEV_PERF_PROCESS_ID", "VEV_PERF_SCENARIO", "VEV_PERF_RUN", "VEV_PERF_BIN", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME"), traceEnvironment(m)...)
+	cmd.Env = append(withoutEnv(os.Environ(), "VEV", "VEV_PERF_TRACE", "VEV_PERF_PROCESS_ID", "VEV_PERF_SCENARIO", "VEV_PERF_RUN", "VEV_PERF_BIN", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "HISTFILE"), traceEnvironment(m)...)
 	cmd.Env = append(cmd.Env, "XDG_RUNTIME_DIR="+runtimeDir,
-		"XDG_STATE_HOME="+filepath.Join(runDir, "state"), "XDG_CONFIG_HOME="+filepath.Join(runDir, "config"), "TERM=xterm-256color", "SHELL=/bin/sh", "VEV_PERF_BIN="+bin)
+		"XDG_STATE_HOME="+filepath.Join(runDir, "state"), "XDG_CONFIG_HOME="+filepath.Join(runDir, "config"), "TERM=xterm-256color", "SHELL=/bin/sh", noShellHistory, "VEV_PERF_BIN="+bin)
 	l.mu.Lock()
 	peer, routed := l.peers[runDir]
 	l.mu.Unlock()
@@ -237,10 +237,11 @@ func (l *cliLauncher) Launch(m processMapping, role roleCommand) (launchedProces
 			p.configureCommand = exec.Command(bin, "host", "add", "--transport", transportName, "harness@127.0.0.1")
 			p.configureCommand.Env = append(withoutEnv(cmd.Env, "PATH"), "PATH="+runDir+":"+os.Getenv("PATH"))
 			peerStart := exec.Command(bin, "--daemon")
-			peerStart.Env = append(withoutEnv(os.Environ(), "VEV", "VEV_PERF_TRACE", "VEV_PERF_PROCESS_ID", "VEV_PERF_SCENARIO", "VEV_PERF_RUN", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "PATH"),
+			peerStart.Env = append(withoutEnv(os.Environ(), "VEV", "VEV_PERF_TRACE", "VEV_PERF_PROCESS_ID", "VEV_PERF_SCENARIO", "VEV_PERF_RUN", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "HISTFILE", "PATH"),
 				"PATH="+runDir+":"+os.Getenv("PATH"),
 				"XDG_RUNTIME_DIR="+peer.runtimeDir,
 				"XDG_STATE_HOME="+peer.stateDir,
+				noShellHistory,
 				"TERM=xterm-256color")
 			peerStartOutput := &bytes.Buffer{}
 			peerStart.Stdin, peerStart.Stdout, peerStart.Stderr = nil, peerStartOutput, peerStartOutput
@@ -475,6 +476,10 @@ func traceEnvironment(m processMapping) []string {
 		"VEV_PERF_RUN=" + strconv.Itoa(m.Run),
 	}
 }
+
+// noShellHistory keeps what the harness types in its shells out of the history
+// file of the user.
+const noShellHistory = "HISTFILE="
 
 func withoutEnv(env []string, names ...string) []string {
 	remove := make(map[string]bool, len(names))

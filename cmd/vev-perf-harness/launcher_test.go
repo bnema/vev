@@ -425,6 +425,7 @@ func TestCLILauncherIsolatesRoleXDGEnvironmentAcrossRepetitions(t *testing.T) {
 			for _, want := range []string{
 				"XDG_RUNTIME_DIR=" + runtimeDir,
 				"XDG_STATE_HOME=" + filepath.Join(runDir, "state"),
+				"HISTFILE=", // the shells must not write to the history of the user
 			} {
 				name := strings.SplitN(want, "=", 2)[0]
 				if count := bytes.Count(env, []byte(name+"=")); count != 1 {
