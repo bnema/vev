@@ -3,7 +3,7 @@ module bnema.dev/vev
 go 1.27
 
 require (
-	bnema.dev/libnefer/mux v0.2.0
+	bnema.dev/libnefer/mux v0.3.0
 	bnema.dev/libnefer/vt v0.14.0
 	github.com/bnema/kvconf v0.1.2
 	github.com/coder/websocket v1.8.15
