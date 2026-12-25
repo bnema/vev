@@ -162,108 +162,117 @@ func readPreambleFrame(reader io.Reader, message proto.Message) error {
 	return proto.UnmarshalOptions{DiscardUnknown: false}.Unmarshal(raw, message)
 }
 
+// preambleResult is what one preamble exchange produced.
+type preambleResult struct {
+	ceilings protoCeilings
+	err      error
+}
+
+// awaitPreamble waits for the exchange or the deadline, whichever ends first.
+func awaitPreamble(ctx context.Context, done <-chan preambleResult) (protoCeilings, error) {
+	select {
+	case <-ctx.Done():
+	case outcome := <-done:
+		// select picks at random when both are ready: expiry wins.
+		if ctx.Err() == nil {
+			return outcome.ceilings, outcome.err
+		}
+	}
+	return protoCeilings{}, errors.Join(ErrPreambleTimeout, ctx.Err())
+}
+
 // runProtoClientPreamble performs the client side over one raw envelope
 // transport: send PreambleRequest first, then accept exactly one
 // PreambleResponse. The caller owns the absolute deadline via ctx; it is
 // never restarted here.
 func runProtoClientPreamble(ctx context.Context, transport wire.Transport, ceilings protoCeilings) (protoCeilings, error) {
-	type result struct {
-		ceilings protoCeilings
-		err      error
+	// An expired deadline fails before any transport I/O.
+	if err := ctx.Err(); err != nil {
+		return protoCeilings{}, errors.Join(ErrPreambleTimeout, err)
 	}
-	done := make(chan result, 1)
+	done := make(chan preambleResult, 1)
 	go func() {
 		raw, err := (proto.Marshal(preambleRequestToWire(ceilings)))
 		if err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		if err := transport.Send(wire.Envelope{Payload: raw}); err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		envelope, err := transport.Recv()
 		if err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		if uint64(len(envelope.Payload)) > wire.PreambleLimit {
-			done <- result{err: wire.ErrScanLength}
+			done <- preambleResult{err: wire.ErrScanLength}
 			return
 		}
 		var response wire.PreambleResponse
 		if err := wire.ScanEnvelope(&response, envelope.Payload); err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		if err := (proto.UnmarshalOptions{DiscardUnknown: false}.Unmarshal(envelope.Payload, &response)); err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		remote, err := checkPreambleResponse(&response)
 		if err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
-		done <- result{ceilings: effectiveCeilings(ceilings, remote)}
+		done <- preambleResult{ceilings: effectiveCeilings(ceilings, remote)}
 	}()
-	select {
-	case <-ctx.Done():
-		return protoCeilings{}, errors.Join(ErrPreambleTimeout, ctx.Err())
-	case outcome := <-done:
-		return outcome.ceilings, outcome.err
-	}
+	return awaitPreamble(ctx, done)
 }
 
 // runProtoServerPreamble performs the server side: the first envelope must
 // be a valid PreambleRequest, answered with acceptance or typed refusal.
 func runProtoServerPreamble(ctx context.Context, transport wire.Transport, ceilings protoCeilings) (protoCeilings, error) {
-	type result struct {
-		ceilings protoCeilings
-		err      error
+	// An expired deadline fails before any transport I/O.
+	if err := ctx.Err(); err != nil {
+		return protoCeilings{}, errors.Join(ErrPreambleTimeout, err)
 	}
-	done := make(chan result, 1)
+	done := make(chan preambleResult, 1)
 	go func() {
 		envelope, err := transport.Recv()
 		if err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		if uint64(len(envelope.Payload)) > wire.PreambleLimit {
 			_ = sendPreambleResponse(transport, preambleResponseToWire(false, ceilings, 7))
-			done <- result{err: wire.ErrScanLength}
+			done <- preambleResult{err: wire.ErrScanLength}
 			return
 		}
 		var request wire.PreambleRequest
 		if err := wire.ScanEnvelope(&request, envelope.Payload); err != nil {
 			_ = sendPreambleResponse(transport, preambleResponseToWire(false, ceilings, rejectionCodeFor(err)))
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		if err := (proto.UnmarshalOptions{DiscardUnknown: false}.Unmarshal(envelope.Payload, &request)); err != nil {
 			_ = sendPreambleResponse(transport, preambleResponseToWire(false, ceilings, rejectionCodeFor(err)))
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		remote, err := checkPreambleRequest(&request)
 		if err != nil {
 			_ = sendPreambleResponse(transport, preambleResponseToWire(false, ceilings, rejectionCodeFor(err)))
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
 		effective := effectiveCeilings(ceilings, remote)
 		if err := sendPreambleResponse(transport, preambleResponseToWire(true, effective, 0)); err != nil {
-			done <- result{err: err}
+			done <- preambleResult{err: err}
 			return
 		}
-		done <- result{ceilings: effective}
+		done <- preambleResult{ceilings: effective}
 	}()
-	select {
-	case <-ctx.Done():
-		return protoCeilings{}, errors.Join(ErrPreambleTimeout, ctx.Err())
-	case outcome := <-done:
-		return outcome.ceilings, outcome.err
-	}
+	return awaitPreamble(ctx, done)
 }
 
 func sendPreambleResponse(transport wire.Transport, response *wire.PreambleResponse) error {
