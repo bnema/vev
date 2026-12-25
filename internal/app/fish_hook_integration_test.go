@@ -51,7 +51,8 @@ read -l line <'`+loading+`'
 `), 0o600))
 
 	dir := filepath.Join(root, "vev")
-	sockets := livesocket.New(dir)
+	sockets, err := livesocket.New(dir)
+	require.NoError(t, err)
 	require.NoError(t, sockets.WriteFishHook())
 	daemonConfig := domain.Defaults()
 	daemonConfig.Floating.Command = "cat"

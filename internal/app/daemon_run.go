@@ -213,14 +213,17 @@ func runDaemonOwnedWithLogger(ctx context.Context, log *slog.Logger) (retErr err
 	if observer != nil {
 		daemonOpts = append(daemonOpts, daemon.WithRuntimeObserver(observer))
 	}
-	liveSockets := livesocket.New(ipc.SocketDir())
-	if err := liveSockets.Prune(); err != nil {
-		log.Warn("pruning live sockets failed", "err", err)
+	if liveSockets, err := livesocket.New(ipc.SocketDir()); err != nil {
+		log.Warn("setting up live sockets failed", "err", err)
+	} else {
+		if err := liveSockets.Prune(); err != nil {
+			log.Warn("pruning live sockets failed", "err", err)
+		}
+		if err := liveSockets.WriteFishHook(); err != nil {
+			log.Warn("writing fish prompt hook failed", "err", err)
+		}
+		daemonOpts = append(daemonOpts, daemon.WithLiveSockets(liveSockets))
 	}
-	if err := liveSockets.WriteFishHook(); err != nil {
-		log.Warn("writing fish prompt hook failed", "err", err)
-	}
-	daemonOpts = append(daemonOpts, daemon.WithLiveSockets(liveSockets))
 	configPath := platform.ConfigPath()
 	cfg := loadConfigOrDefaults(log, configPath)
 	daemonOpts = append(daemonOpts, daemon.WithConfig(cfg))

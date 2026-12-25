@@ -32,7 +32,9 @@ func TestIntegration_RunningPaneFollowsAttachedDesktop(t *testing.T) {
 	require.NoError(t, os.WriteFile(shell, []byte("#!/bin/sh\nprintf %s \"$WAYLAND_DISPLAY\" >'"+held+"'\nprintf 'SHELL_READY\\n'\nexec /bin/sh\n"), 0o700))
 	sz := domain.Size{Cols: 80, Rows: 24}
 	dir := filepath.Join(root, "vev")
-	startDaemonInDir(t, dir, daemon.WithLiveSockets(livesocket.New(dir)))
+	sockets, err := livesocket.New(dir)
+	require.NoError(t, err)
+	startDaemonInDir(t, dir, daemon.WithLiveSockets(sockets))
 
 	sshEnv := []string{"SHELL=" + shell, "XDG_RUNTIME_DIR=" + root, "SSH_CONNECTION=10.0.0.2 1 10.0.0.1 22"}
 	tr1, p1 := attachWithEnvironment(t, dir, protocol.IntentNew, "live", sz, sshEnv)
