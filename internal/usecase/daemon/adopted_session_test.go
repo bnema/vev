@@ -338,8 +338,12 @@ func TestFailedSwitchKeepsAnAdoptedSession(t *testing.T) {
 		// reaped marks an ephemeral session that the failed creator, the last
 		// to go, leaves to close-on-exit.
 		reaped bool
+		// keepOnExit turns ephemeral.close-on-exit off, so that only the
+		// rollback itself can remove an ephemeral session.
+		keepOnExit bool
 	}{
 		{name: "nobody else used it"},
+		{name: "nobody else used it, close-on-exit off", keepOnExit: true},
 		{name: "a visitor left", visit: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, false) }, kept: true, reaped: true},
 		{name: "a visitor's client ended", visit: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, true) }, kept: true, reaped: true},
 		{name: "a visitor is attached", visit: func(t *testing.T, d *Daemon, name string) {
@@ -353,6 +357,9 @@ func TestFailedSwitchKeepsAnAdoptedSession(t *testing.T) {
 			t.Run(creation.name+"/"+visitor.name, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					d, opened := newAdoptionDaemon(t, newStubClock(t))
+					if visitor.keepOnExit {
+						updateRuntimeConfig(d, func(rc *runtimeConfig) { rc.ephemeral = domain.EphemeralConfig{CloseOnExit: false} })
+					}
 
 					name := failSwitch(t, d, func(name string) {
 						if visitor.visit != nil {
