@@ -63,6 +63,7 @@ read -l line <'`+loading+`'
 			"SHELL=" + fish, "PATH=" + os.Getenv("PATH"), "HOME=" + root, "XDG_RUNTIME_DIR=" + root,
 			"XDG_CONFIG_HOME=" + filepath.Join(root, "config"), "XDG_DATA_HOME=" + filepath.Join(root, "data"),
 			"XDG_CACHE_HOME=" + filepath.Join(root, "cache"), "WAYLAND_DISPLAY=wayland-0",
+			"FISH_UNIT_TESTS_RUNNING=1", // no completions written after the test
 		}, extra...)
 	}
 	var clients []ports.ClientConnection
