@@ -217,6 +217,9 @@ type Daemon struct {
 	// no inspection is available; see WithProcessInspector.
 	proc      ports.ProcessInspector
 	dirOrHome func(string) string
+	// transientLoadError reports whether a later load of a checkpoint may not
+	// meet the error; see WithTransientLoadError.
+	transientLoadError func(error) bool
 	// bindings is read by keys.Router through its own atomic pointer, so it is
 	// published next to (not inside) the runtime config snapshot.
 	bindings atomic.Pointer[keys.Bindings]
@@ -572,6 +575,16 @@ func WithDirOrHome(fn func(string) string) Option {
 	return func(d *Daemon) {
 		if fn != nil {
 			d.dirOrHome = fn
+		}
+	}
+}
+
+// WithTransientLoadError installs the classification of checkpoint load errors
+// that a later load may not meet. Without it, none is.
+func WithTransientLoadError(fn func(error) bool) Option {
+	return func(d *Daemon) {
+		if fn != nil {
+			d.transientLoadError = fn
 		}
 	}
 }

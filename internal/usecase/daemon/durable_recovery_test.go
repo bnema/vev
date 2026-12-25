@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	snapcodec "bnema.dev/libnefer/mux/snapshot"
+	snapshotstore "bnema.dev/libnefer/mux/snapshot/store"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
@@ -69,7 +70,7 @@ func newDurableRecoveryDaemonState(t testing.TB, records []domain.CatalogueRecor
 	t.Helper()
 	catalogue, state := newRecoveryCatalogueMock(t, records)
 	coordinator := recoveryusecase.NewCoordinator(catalogue, repository, bytes.NewReader(bytes.Repeat([]byte{0xa5}, 16)))
-	d := New(nil, newStubClock(t), slog.New(slog.NewTextHandler(io.Discard, nil)), WithCatalogue(catalogue, records), WithSnapshotRepository(repository), WithRecoveryCoordinator(coordinator))
+	d := New(nil, newStubClock(t), slog.New(slog.NewTextHandler(io.Discard, nil)), WithCatalogue(catalogue, records), WithSnapshotRepository(repository), WithRecoveryCoordinator(coordinator), WithTransientLoadError(snapshotstore.Transient))
 	d.serveCtx, d.serveCancel = context.WithCancel(context.Background())
 	t.Cleanup(d.serveCancel)
 	return d, catalogue, state
@@ -421,11 +422,6 @@ func TestSessionRecoveryUsesIncomingCommandContext(t *testing.T) {
 	})
 }
 
-type temporaryRestoreError struct{}
-
-func (temporaryRestoreError) Error() string   { return "temporary restore failure" }
-func (temporaryRestoreError) Temporary() bool { return true }
-
 type badVersionLookalikeError struct{}
 
 func (badVersionLookalikeError) Error() string        { return "bad version lookalike" }
@@ -463,29 +459,19 @@ func TestUnambiguousBadVersionErrorClassification(t *testing.T) {
 	}
 }
 
-func TestRetryableRestoreLoadErrorClassification(t *testing.T) {
-	tests := []struct {
-		name      string
-		err       error
-		retryable bool
-	}{
-		{name: "missing path", err: fmt.Errorf("wrapped: %w", &os.PathError{Op: "open", Path: "/snapshot", Err: syscall.ENOENT})},
-		{name: "permission denied", err: fmt.Errorf("wrapped: %w", &os.PathError{Op: "open", Path: "/snapshot", Err: syscall.EACCES})},
-		{name: "invalid path operation", err: fmt.Errorf("wrapped: %w", &os.PathError{Op: "open", Path: "/snapshot", Err: syscall.EINVAL})},
-		{name: "temporary path failure", err: fmt.Errorf("wrapped: %w", &os.PathError{Op: "open", Path: "/snapshot", Err: syscall.EAGAIN}), retryable: true},
-		{name: "resource exhausted path", err: fmt.Errorf("wrapped: %w", &os.PathError{Op: "open", Path: "/snapshot", Err: syscall.ENOSPC}), retryable: true},
-		{name: "temporary interface", err: fmt.Errorf("wrapped: %w", temporaryRestoreError{}), retryable: true},
-		{name: "corrupt data", err: errors.New("corrupt checkpoint")},
-		{name: "context canceled", err: context.Canceled},
-		{name: "context deadline exceeded", err: context.DeadlineExceeded},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				require.Equal(t, tt.retryable, isRetryableRestoreLoadError(tt.err))
-			})
-		})
-	}
+// The daemon classifies no load error itself.
+func TestRestoreWithoutTransientClassification(t *testing.T) {
+	record := durableRecoveryRecord(0)
+	repository := newRecoveryRepositoryMock(t, &recoveryRepositoryState{errors: map[string]error{record.Name: syscall.ENOSPC}})
+	d, catalogue := newDurableRecoveryDaemon(t, []domain.CatalogueRecord{record}, repository)
+	d.transientLoadError = nil
+
+	d.restoreIncrementalSnapshots(context.Background())
+
+	persisted, ok, err := catalogue.Record(record.Name)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "checkpoint validation failed", persisted.DegradedReason)
 }
 
 func TestFinishRecordRestoreDoesNotDegradeStaleCatalogueAuthority(t *testing.T) {

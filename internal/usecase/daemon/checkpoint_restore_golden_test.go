@@ -224,6 +224,7 @@ func restoreWith(t *testing.T, ref domain.CheckpointRef, load func(context.Cance
 	WithCatalogue(catalogue, []domain.CatalogueRecord{record})(d)
 	WithSnapshotRepository(repository)(d)
 	WithRecoveryCoordinator(recoveryusecase.NewCoordinator(catalogue, repository, rand.Reader))(d)
+	WithTransientLoadError(snapshotstore.Transient)(d)
 
 	d.restoreIncrementalSnapshots(ctx)
 

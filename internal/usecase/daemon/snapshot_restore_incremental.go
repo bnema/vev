@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"reflect"
 	"sync"
-	"syscall"
 
 	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	"bnema.dev/vev/internal/domain"
@@ -251,7 +249,7 @@ func (d *Daemon) restoreRecord(ctx context.Context, record domain.CatalogueRecor
 		if isUnambiguousBadVersionError(err) {
 			return d.resetIncompatibleCheckpoint(ctx, record, selected)
 		}
-		if isRetryableRestoreLoadError(err) {
+		if d.transientLoadError != nil && d.transientLoadError(err) {
 			return fmt.Errorf("%w: %w", errRetryableRestoreLoad, err)
 		}
 		d.logRejectedRestoreCandidate(record, selected, false, "load-failed", err)
@@ -351,27 +349,6 @@ func isUnambiguousBadVersionError(err error) bool {
 		err = unwrapper.Unwrap()
 	}
 	return false
-}
-
-func isRetryableRestoreLoadError(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return false
-	}
-	if errors.Is(err, syscall.ENOSPC) ||
-		errors.Is(err, syscall.ENOMEM) ||
-		errors.Is(err, syscall.EMFILE) ||
-		errors.Is(err, syscall.ENFILE) ||
-		errors.Is(err, syscall.EDQUOT) {
-		return true
-	}
-	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
-		return true
-	}
-	temporary, ok := errors.AsType[interface {
-		error
-		Temporary() bool
-	}](err)
-	return ok && temporary.Temporary()
 }
 
 func (d *Daemon) logRejectedRestoreCandidate(record domain.CatalogueRecord, candidate domain.CheckpointRef, fallback bool, reason string, err error) {

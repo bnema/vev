@@ -234,7 +234,7 @@ func runDaemonOwnedWithLogger(ctx context.Context, log *slog.Logger) (retErr err
 		log.Error("snapshot_repository_open_failed", "path", snapshotDir(), "reason_code", "open-failed")
 		return fmt.Errorf("open durable session state %s: %w", snapshotDir(), err)
 	}
-	daemonOpts = append(daemonOpts, daemon.WithSnapshotRepository(snapshotRepository))
+	daemonOpts = append(daemonOpts, daemon.WithSnapshotRepository(snapshotRepository), daemon.WithTransientLoadError(snapshotstore.Transient))
 	noticeStore := noticefile.New(platform.StateDir())
 	daemonOpts = append(daemonOpts, daemon.WithNoticeStore(noticeStore))
 	stateDir := platform.StateDir()
