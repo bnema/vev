@@ -6,12 +6,13 @@ import (
 	"testing"
 	"testing/synctest"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
@@ -70,7 +71,7 @@ func TestSnapshotWorkerPublishesContentAddressedCapture(t *testing.T) {
 		WithSnapshotRepository(repository)(d)
 		startSnapshotEncodeWorker(t, d)
 
-		repository.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(p ports.SnapshotPublication) bool {
+		repository.EXPECT().Publish(mock.Anything, mock.MatchedBy(func(p snapcodec.Publication) bool {
 			return p.Name == "work" && p.Generation == 1 && len(p.Manifest) > 0 && len(p.Objects) > 0
 		})).Return(nil).Once()
 

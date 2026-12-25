@@ -30,15 +30,14 @@ go test ./internal/adapters/ipc ./internal/usecase/daemon -run '^$' -bench=. -be
 
 The exhaustive production matrix and separate test-import policy are enforced by `boundary_test.go`; package ownership is documented in `docs/architecture.md`.
 
-- Production use cases import only `internal/ports`, semantic `internal/protocol` packages, `internal/domain`, `internal/snapshotcodec` (daemon only), approved sibling use cases, and the pure libraries `bnema.dev/libnefer/vt`, `bnema.dev/libnefer/mux/agent`, `bnema.dev/libnefer/mux/fuzzy`, and `bnema.dev/libnefer/mux/layout`.
+- Production use cases import only `internal/ports`, semantic `internal/protocol` packages, `internal/domain`, approved sibling use cases, and the pure libraries `bnema.dev/libnefer/vt`, `bnema.dev/libnefer/mux/snapshot` (daemon and recovery only), `bnema.dev/libnefer/mux/agent`, `bnema.dev/libnefer/mux/fuzzy`, and `bnema.dev/libnefer/mux/layout`.
 - Production use cases never import `internal/protocol/wire`, concrete adapters, `internal/app`, `internal/persist`, or `internal/platform`.
 - `internal/ports` owns application seams, not codecs, raw frames, environment policy, or worker implementations.
 
 Layer map:
 
 - `main.go` → `internal/app`: CLI parsing, composition, daemon startup, and hidden subcommands.
-- `internal/domain`: pure shared values and terminal capability policy. The pane layout tree comes from `bnema.dev/libnefer/mux/layout`, solved with the daemon's cell metrics.
-- `internal/snapshotcodec`: durable snapshot format, shared by the daemon and the snapshot adapter.
+- `internal/domain`: pure shared values and terminal capability policy. The pane layout tree comes from `bnema.dev/libnefer/mux/layout`, solved with the daemon's cell metrics. Incarnation IDs and checkpoint references are aliases of the types of `bnema.dev/libnefer/mux/snapshot`.
 - `internal/protocol`: typed session messages; `protocol/catalogue` owns remote JSON schema; `protocol/wire` owns binary encoding and raw carriage contracts.
 - `internal/ports`: typed application connections and infrastructure-facing use-case seams.
 - `internal/adapters/sessionwire`: typed message ↔ raw frame adaptation.

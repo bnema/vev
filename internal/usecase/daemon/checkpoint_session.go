@@ -2,7 +2,7 @@ package daemon
 
 import (
 	"bnema.dev/libnefer/mux/layout"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 )
 
 // checkpointSession is a named session as a checkpoint describes it, decoded

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -21,8 +23,8 @@ import (
 type snapshotLifecycleRepository struct {
 	mu          sync.Mutex
 	current     map[domain.IncarnationID]ports.CheckpointRef
-	generations map[domain.IncarnationID]map[ports.CheckpointRef]ports.SnapshotGeneration
-	attempts    []ports.SnapshotPublication
+	generations map[domain.IncarnationID]map[ports.CheckpointRef]snapcodec.Generation
+	attempts    []snapcodec.Publication
 	errors      []error
 }
 
@@ -39,7 +41,7 @@ func (r *snapshotLifecycleRepository) mock(t testing.TB) *portsmocks.MockSnapsho
 	})
 }
 
-func (r *snapshotLifecycleRepository) publishAttempt(ctx context.Context, publication ports.SnapshotPublication) error {
+func (r *snapshotLifecycleRepository) publishAttempt(ctx context.Context, publication snapcodec.Publication) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -49,7 +51,7 @@ func (r *snapshotLifecycleRepository) publishAttempt(ctx context.Context, public
 	return err
 }
 
-func (r *snapshotLifecycleRepository) publish(ctx context.Context, publication ports.SnapshotPublication) error {
+func (r *snapshotLifecycleRepository) publish(ctx context.Context, publication snapcodec.Publication) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -76,11 +78,11 @@ func (r *snapshotLifecycleRepository) publish(ctx context.Context, publication p
 	}
 
 	ref := ports.CheckpointRef{Generation: publication.Generation, ManifestDigest: sha256.Sum256(publication.Manifest)}
-	objects := make(map[ports.SnapshotDigest][]byte, len(publication.Objects))
+	objects := make(map[snapcodec.Digest][]byte, len(publication.Objects))
 	for _, object := range publication.Objects {
 		objects[object.Digest] = append([]byte(nil), object.Data...)
 	}
-	generation := ports.SnapshotGeneration{
+	generation := snapcodec.Generation{
 		IncarnationID:    publication.IncarnationID,
 		Name:             publication.Name,
 		Generation:       publication.Generation,
@@ -89,22 +91,22 @@ func (r *snapshotLifecycleRepository) publish(ctx context.Context, publication p
 		Objects:          objects,
 	}
 	if r.generations[publication.IncarnationID] == nil {
-		r.generations[publication.IncarnationID] = make(map[ports.CheckpointRef]ports.SnapshotGeneration)
+		r.generations[publication.IncarnationID] = make(map[ports.CheckpointRef]snapcodec.Generation)
 	}
 	r.generations[publication.IncarnationID][ref] = generation
 	r.current[publication.IncarnationID] = ref
 	return nil
 }
 
-func (r *snapshotLifecycleRepository) loadCheckpoint(ctx context.Context, id domain.IncarnationID, name string, ref ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+func (r *snapshotLifecycleRepository) loadCheckpoint(ctx context.Context, id domain.IncarnationID, name string, ref ports.CheckpointRef) (snapcodec.Generation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return ports.SnapshotGeneration{}, err
+		return snapcodec.Generation{}, err
 	}
 	generation, ok := r.generations[id][ref]
 	if !ok || generation.Name != name {
-		return ports.SnapshotGeneration{}, fmt.Errorf("checkpoint not found")
+		return snapcodec.Generation{}, fmt.Errorf("checkpoint not found")
 	}
 	return generation, nil
 }
@@ -141,16 +143,16 @@ func (r *snapshotLifecycleRepository) collectIncarnationGarbage(ctx context.Cont
 	return ctx.Err()
 }
 
-func (r *snapshotLifecycleRepository) results() ([]ports.SnapshotPublication, []error) {
+func (r *snapshotLifecycleRepository) results() ([]snapcodec.Publication, []error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]ports.SnapshotPublication(nil), r.attempts...), append([]error(nil), r.errors...)
+	return append([]snapcodec.Publication(nil), r.attempts...), append([]error(nil), r.errors...)
 }
 
 func newSnapshotLifecycleRepository(testing.TB) *snapshotLifecycleRepository {
 	return &snapshotLifecycleRepository{
 		current:     make(map[domain.IncarnationID]ports.CheckpointRef),
-		generations: make(map[domain.IncarnationID]map[ports.CheckpointRef]ports.SnapshotGeneration),
+		generations: make(map[domain.IncarnationID]map[ports.CheckpointRef]snapcodec.Generation),
 	}
 }
 

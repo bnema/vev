@@ -9,11 +9,12 @@ import (
 	"testing"
 	"testing/synctest"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 )
 
@@ -330,7 +331,7 @@ func TestGarbageCollectionFencesNewIncarnationsAndCheckpointPublications(t *test
 
 			published := make(chan error, 1)
 			go func() {
-				_, err := coordinator.PublishCheckpoint(context.Background(), "work", ports.SnapshotPublication{
+				_, err := coordinator.PublishCheckpoint(context.Background(), "work", snapcodec.Publication{
 					Name:             "work",
 					IncarnationID:    record.IncarnationID,
 					Generation:       2,
@@ -406,7 +407,7 @@ func TestDurableMutationWaitsForAtMostOneIncarnation(t *testing.T) {
 			return err
 		}},
 		{name: "checkpoint publication", mutate: func(c *Coordinator) error {
-			_, err := c.PublishCheckpoint(context.Background(), work.Name, ports.SnapshotPublication{
+			_, err := c.PublishCheckpoint(context.Background(), work.Name, snapcodec.Publication{
 				Name: work.Name, IncarnationID: work.IncarnationID, Generation: 2,
 				ParentCheckpoint: &committed, Manifest: []byte("generation two"),
 			})
@@ -746,7 +747,7 @@ func newGarbageCollectionStateMock(t *testing.T, r *garbageCollectionState) *por
 		delete(r.generations, id)
 		return nil
 	}).Maybe()
-	m.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(arg0 context.Context, publication ports.SnapshotPublication) error {
+	m.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(arg0 context.Context, publication snapcodec.Publication) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.generations == nil {

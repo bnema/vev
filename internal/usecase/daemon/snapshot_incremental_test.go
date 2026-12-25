@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
 	renderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 func TestMarshalSnapshotTailSelectsCanonicalEncoder(t *testing.T) {

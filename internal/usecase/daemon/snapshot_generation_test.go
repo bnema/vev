@@ -7,10 +7,11 @@ import (
 	"testing"
 	"testing/synctest"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 )
 
@@ -21,8 +22,8 @@ func TestSnapshotMultipleMutationsPublishNextRepositoryGeneration(t *testing.T) 
 		WithSnapshotRepository(repository)(d)
 		startSnapshotEncodeWorker(t, d)
 
-		publications := make(chan ports.SnapshotPublication, 1)
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		publications := make(chan snapcodec.Publication, 1)
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			publications <- publication
 			return nil
 		}).Once()
@@ -46,9 +47,9 @@ func TestSnapshotRetryKeepsRepositoryGeneration(t *testing.T) {
 		WithSnapshotRepository(repository)(d)
 		startSnapshotEncodeWorker(t, d)
 
-		publications := make(chan ports.SnapshotPublication, 2)
+		publications := make(chan snapcodec.Publication, 2)
 		var attempts atomic.Int32
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			publications <- publication
 			if attempts.Add(1) == 1 {
 				return errors.New("temporary repository failure")

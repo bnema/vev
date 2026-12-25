@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 )
 
 func TestProcessRestorePlan(t *testing.T) {

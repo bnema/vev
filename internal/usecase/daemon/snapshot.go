@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"bnema.dev/libnefer/mux/layout"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 // snapshotQueueCapacity bounds retained immutable captures. A full queue never

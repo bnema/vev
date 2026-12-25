@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -25,8 +27,8 @@ type checkpointCatalogueState struct {
 }
 
 type checkpointRepositoryState struct {
-	publications []ports.SnapshotPublication
-	generations  map[uint64]ports.SnapshotGeneration
+	publications []snapcodec.Publication
+	generations  map[uint64]snapcodec.Generation
 	loadErrors   map[uint64]error
 	loads        []uint64
 	repairs      []domain.CheckpointRef
@@ -41,8 +43,8 @@ func checkpointRecord() domain.CatalogueRecord {
 	}
 }
 
-func checkpointPublication(record domain.CatalogueRecord, generation uint64) ports.SnapshotPublication {
-	return ports.SnapshotPublication{
+func checkpointPublication(record domain.CatalogueRecord, generation uint64) snapcodec.Publication {
+	return snapcodec.Publication{
 		IncarnationID:    record.IncarnationID,
 		Name:             record.Name,
 		Generation:       generation,
@@ -168,21 +170,21 @@ func newCheckpointCatalogueStateMock(t *testing.T, c *checkpointCatalogueState) 
 func newCheckpointRepositoryStateMock(t *testing.T, r *checkpointRepositoryState) *portsmocks.MockSnapshotRepository {
 	t.Helper()
 	m := portsmocks.NewMockSnapshotRepository(t)
-	m.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(arg0 context.Context, publication ports.SnapshotPublication) error {
+	m.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(arg0 context.Context, publication snapcodec.Publication) error {
 		if r.events != nil {
 			*r.events = append(*r.events, "repository")
 		}
 		r.publications = append(r.publications, publication)
 		return nil
 	}).Maybe()
-	m.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(arg0 context.Context, arg1 domain.IncarnationID, arg2 string, ref ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+	m.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(arg0 context.Context, arg1 domain.IncarnationID, arg2 string, ref ports.CheckpointRef) (snapcodec.Generation, error) {
 		r.loads = append(r.loads, ref.Generation)
 		if err := r.loadErrors[ref.Generation]; err != nil {
-			return ports.SnapshotGeneration{}, err
+			return snapcodec.Generation{}, err
 		}
 		generation, ok := r.generations[ref.Generation]
 		if !ok {
-			return ports.SnapshotGeneration{}, errors.New("checkpoint unavailable")
+			return snapcodec.Generation{}, errors.New("checkpoint unavailable")
 		}
 		return generation, nil
 	}).Maybe()

@@ -63,7 +63,7 @@ main → app → usecase → ports
                     carriage adapters
 ```
 
-`internal/app` may import every layer to compose the process. Adapters depend inward on ports, protocol, and domain. `internal/snapshotcodec` owns the durable snapshot format (session codec, manifests, objects, preflight); it depends only on domain and ports, and only the daemon use case and the snapshot adapter consume it. Production dependency rules and the separate test-import policy are executable in `boundary_test.go`.
+`internal/app` may import every layer to compose the process. Adapters depend inward on ports, protocol, and domain. The durable snapshot format (session codec, manifests, objects, preflight) is `bnema.dev/libnefer/mux/snapshot`, and its on-disk repository is `bnema.dev/libnefer/mux/snapshot/store`. Domain aliases its incarnation ID and checkpoint reference, `ports.SnapshotRepository` is expressed in its types, only the daemon and recovery use cases handle it, and only `internal/app` constructs the repository. Production dependency rules and the separate test-import policy are executable in `boundary_test.go`.
 
 ## UI observation and control
 

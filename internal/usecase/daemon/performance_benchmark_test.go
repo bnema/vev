@@ -15,13 +15,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/layout"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	renderer "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
 	"bnema.dev/vev/internal/protocol/wire"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 func TestCountingSnapshotRepositoryPublishCountsAndRetainsManifest(t *testing.T) {
@@ -29,7 +29,7 @@ func TestCountingSnapshotRepositoryPublishCountsAndRetainsManifest(t *testing.T)
 	payload := []byte{0xff, 0x00, 0xfe}
 	object := []byte{0x01, 0x02}
 
-	require.NoError(t, repository.Publish(context.Background(), ports.SnapshotPublication{Name: "session", Manifest: payload, Objects: []ports.SnapshotObject{{Data: object}}}))
+	require.NoError(t, repository.Publish(context.Background(), snapcodec.Publication{Name: "session", Manifest: payload, Objects: []snapcodec.Object{{Data: object}}}))
 	require.Equal(t, countingSnapshotMetrics{writes: 1, manifestBytes: uint64(len(payload)), objectBytes: uint64(len(object)), suppliedObjectBytes: uint64(len(object)), headBytes: snapshotHeadBytes}, repository.metrics())
 	require.Equal(t, payload, repository.lastPayload())
 
@@ -41,7 +41,7 @@ func TestCountingSnapshotRepositoryDoesNotRewriteKnownObjects(t *testing.T) {
 	repository := &countingSnapshotRepository{}
 	object, err := snapcodec.MarshalObject(snapcodec.HistoryChunk, []byte{0x01})
 	require.NoError(t, err)
-	publication := ports.SnapshotPublication{Name: "session", Manifest: []byte("manifest"), Objects: []ports.SnapshotObject{object}}
+	publication := snapcodec.Publication{Name: "session", Manifest: []byte("manifest"), Objects: []snapcodec.Object{object}}
 
 	require.NoError(t, repository.Publish(context.Background(), publication))
 	repository.reset()
@@ -75,7 +75,7 @@ func TestDaemonSnapshotDoesNotResupplyUnchangedTenThousandChunkHistory(t *testin
 
 	var copies atomic.Uint64
 	fixture.sess.snapshotMu.Lock()
-	fixture.sess.snapshotChunkCache.copyObject = func(object ports.SnapshotObject) ports.SnapshotObject {
+	fixture.sess.snapshotChunkCache.copyObject = func(object snapcodec.Object) snapcodec.Object {
 		copies.Add(1)
 		return copySnapshotObject(object)
 	}
@@ -738,12 +738,12 @@ func validBenchmarkCapture(capture *snapshotCapture) bool {
 	return capture != nil && len(capture.tabs) > 0 && len(capture.tabs[0].panes) > 0 && capture.tabs[0].panes[0].sealed.Len() == 10_000 && capture.tabs[0].panes[0].sealed.ChunkCount() > 0
 }
 
-func snapshotGeneration(publication ports.SnapshotPublication) ports.SnapshotGeneration {
-	objects := make(map[ports.SnapshotDigest][]byte, len(publication.Objects))
+func snapshotGeneration(publication snapcodec.Publication) snapcodec.Generation {
+	objects := make(map[snapcodec.Digest][]byte, len(publication.Objects))
 	for _, object := range publication.Objects {
 		objects[object.Digest] = object.Data
 	}
-	return ports.SnapshotGeneration{
+	return snapcodec.Generation{
 		IncarnationID:    publication.IncarnationID,
 		Name:             publication.Name,
 		Generation:       publication.Generation,
@@ -753,7 +753,7 @@ func snapshotGeneration(publication ports.SnapshotPublication) ports.SnapshotGen
 	}
 }
 
-func snapshotObjectBytes(publication ports.SnapshotPublication) uint64 {
+func snapshotObjectBytes(publication snapcodec.Publication) uint64 {
 	var bytes uint64
 	for _, object := range publication.Objects {
 		bytes += uint64(len(object.Data))
@@ -761,7 +761,7 @@ func snapshotObjectBytes(publication ports.SnapshotPublication) uint64 {
 	return bytes
 }
 
-func snapshotPublicationBytes(publication ports.SnapshotPublication) uint64 {
+func snapshotPublicationBytes(publication snapcodec.Publication) uint64 {
 	return uint64(len(publication.Manifest)) + snapshotObjectBytes(publication)
 }
 
@@ -1464,7 +1464,7 @@ type countingSnapshotMetrics struct {
 type countingSnapshotRepository struct {
 	mu sync.Mutex
 	countingSnapshotMetrics
-	objects map[string]map[ports.SnapshotDigest]struct{}
+	objects map[string]map[snapcodec.Digest]struct{}
 	last    []byte
 }
 
@@ -1479,15 +1479,15 @@ func (s *countingSnapshotRepository) mock(t testing.TB) *portsmocks.MockSnapshot
 // VEVO objects are written once per session and each generation writes a VEVM
 // manifest plus the mutable VEVH pointer. It intentionally does not measure
 // directory metadata, temporary files, or fsyncs.
-func (s *countingSnapshotRepository) Publish(_ context.Context, publication ports.SnapshotPublication) error {
+func (s *countingSnapshotRepository) Publish(_ context.Context, publication snapcodec.Publication) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.objects == nil {
-		s.objects = make(map[string]map[ports.SnapshotDigest]struct{})
+		s.objects = make(map[string]map[snapcodec.Digest]struct{})
 	}
 	objects := s.objects[publication.Name]
 	if objects == nil {
-		objects = make(map[ports.SnapshotDigest]struct{})
+		objects = make(map[snapcodec.Digest]struct{})
 		s.objects[publication.Name] = objects
 	}
 	s.writes++

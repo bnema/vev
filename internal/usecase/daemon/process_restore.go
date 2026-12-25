@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 )
 
 const (

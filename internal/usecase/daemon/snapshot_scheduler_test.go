@@ -9,6 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -27,7 +29,7 @@ func TestSnapshotCoordinatorQuarantineCancelsPublicationBeforeDelete(t *testing.
 		startSnapshotEncodeWorker(t, d)
 
 		started := make(chan struct{})
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, _ snapcodec.Publication) error {
 			close(started)
 			<-ctx.Done()
 			return ctx.Err()
@@ -51,7 +53,7 @@ func TestSnapshotCoordinatorQuarantineJoinsInFlightPublication(t *testing.T) {
 
 		started := make(chan struct{})
 		release := make(chan struct{})
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, snapcodec.Publication) error {
 			close(started)
 			<-release // deliberately ignore cancellation
 			return nil
@@ -89,7 +91,7 @@ func TestQuarantineDiscardDoesNotDoubleDecrementPendingCaptures(t *testing.T) {
 		var releaseOnce sync.Once
 		release := func() { releaseOnce.Do(func() { close(releaseBlocker) }) }
 		t.Cleanup(release)
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			if publication.Name == "blocker" {
 				close(blockerStarted)
 				<-releaseBlocker
@@ -175,8 +177,8 @@ func TestForcedSnapshotSchedulesSuccessorAfterRoutineInFlight(t *testing.T) {
 
 		started := make(chan struct{})
 		release := make(chan struct{})
-		publications := make(chan ports.SnapshotPublication, 2)
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		publications := make(chan snapcodec.Publication, 2)
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			publications <- publication
 			if publication.Generation == 1 {
 				close(started)
@@ -212,8 +214,8 @@ func TestForcedSnapshotSchedulesSuccessorForRoutineCaptureQueuedBehindWorker(t *
 
 		blockerStarted := make(chan struct{})
 		releaseBlocker := make(chan struct{})
-		workPublications := make(chan ports.SnapshotPublication, 2)
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		workPublications := make(chan snapcodec.Publication, 2)
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			if publication.Name == "blocker" {
 				close(blockerStarted)
 				<-releaseBlocker
@@ -251,8 +253,8 @@ func TestMultipleForcedSnapshotsCoalesceToOneSuccessor(t *testing.T) {
 
 		started := make(chan struct{})
 		release := make(chan struct{})
-		publications := make(chan ports.SnapshotPublication, 2)
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		publications := make(chan snapcodec.Publication, 2)
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			publications <- publication
 			if publication.Generation == 1 {
 				close(started)
@@ -299,7 +301,7 @@ func TestForcedSnapshotShutdownTimeoutRetainsRetryableStateAndNotice(t *testing.
 		// Register this after newTestDaemon's worker cleanup so the uncooperative
 		// repository call is always released before cleanup asks the worker to join.
 		t.Cleanup(release)
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			require.Equal(t, "blocker", publication.Name)
 			close(blockerStarted)
 			<-releaseBlocker
@@ -371,7 +373,7 @@ func TestServeShutdownDeadlineStillJoinsRetainedSessionWriter(t *testing.T) {
 		releasePublication := make(chan struct{})
 		var releasePublicationOnce sync.Once
 		releaseSnapshot := func() { releasePublicationOnce.Do(func() { close(releasePublication) }) }
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			require.Equal(t, uint64(1), publication.Generation)
 			close(publicationStarted)
 			<-releasePublication
@@ -463,7 +465,7 @@ func TestConcurrentSessionTeardownPublishesOneFinalSnapshot(t *testing.T) {
 	releasePublication := make(chan struct{})
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(releasePublication) }) })
-	repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ ports.SnapshotPublication) error {
+	repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ snapcodec.Publication) error {
 		close(publicationStarted)
 		<-releasePublication
 		return nil
@@ -521,9 +523,9 @@ func TestServeShutdownCheckpointsBeforeStoppingSnapshotWorker(t *testing.T) {
 		repository := portsmocks.NewMockSnapshotRepository(t)
 		WithSnapshotRepository(repository)(d)
 
-		published := make(chan ports.SnapshotPublication, 2)
+		published := make(chan snapcodec.Publication, 2)
 		allowTerminalPublication := make(chan struct{})
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			published <- publication
 			if publication.Generation == 2 {
 				<-allowTerminalPublication
@@ -575,7 +577,7 @@ func TestServeShutdownDeadlineStillJoinsUncooperativeSnapshotRepository(t *testi
 		terminalPublicationStarted := make(chan struct{})
 		releaseTerminalPublication := make(chan struct{})
 		var lastValid atomic.Uint64
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			if publication.Generation == 1 {
 				lastValid.Store(publication.Generation)
 				close(firstPublicationCompleted)
@@ -696,7 +698,7 @@ func TestRoutineSnapshotEligibilityStartsAtCompletionAndForcedDoesNotMoveIt(t *t
 		startSnapshotEncodeWorker(t, d)
 
 		var publishes atomic.Int32
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ snapcodec.Publication) error {
 			publishes.Add(1)
 			return nil
 		}).Times(2)
@@ -842,11 +844,11 @@ func TestSnapshotSchedulerImmediateEligibilityAndStaleCapturesRemainDirty(t *tes
 	t.Run("no prior attempt is immediately eligible", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			d := newDaemon(t)
-			published := make(chan ports.SnapshotPublication, 1)
+			published := make(chan snapcodec.Publication, 1)
 			repository := portsmocks.NewMockSnapshotRepository(t)
 			WithSnapshotRepository(repository)(d)
 			startSnapshotEncodeWorker(t, d)
-			repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+			repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 				published <- publication
 				return nil
 			}).Once()
@@ -905,9 +907,9 @@ func TestSnapshotWorkerQueueIsBoundedAndForcedCapturesCoalesce(t *testing.T) {
 
 		started := make(chan struct{})
 		release := make(chan struct{})
-		publications := make(chan ports.SnapshotPublication, 3)
+		publications := make(chan snapcodec.Publication, 3)
 		var blockFirst sync.Once
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			publications <- publication
 			if publication.Name == "in-flight" {
 				blockFirst.Do(func() {
@@ -963,8 +965,8 @@ func TestSnapshotRepositorySaverUsesEarliestDeadlineAndRecomputes(t *testing.T) 
 		WithSnapshotRepository(repository)(d)
 		startSnapshotEncodeWorker(t, d)
 
-		published := make(chan ports.SnapshotPublication, 1)
-		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication ports.SnapshotPublication) error {
+		published := make(chan snapcodec.Publication, 1)
+		repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, publication snapcodec.Publication) error {
 			published <- publication
 			return nil
 		}).Once()

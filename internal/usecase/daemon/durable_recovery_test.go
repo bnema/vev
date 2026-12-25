@@ -18,11 +18,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
 
@@ -39,7 +39,7 @@ func durableRecoveryRecord(index int) domain.CatalogueRecord {
 	}
 }
 
-func validGeneration(t testing.TB, record domain.CatalogueRecord) ports.SnapshotGeneration {
+func validGeneration(t testing.TB, record domain.CatalogueRecord) snapcodec.Generation {
 	t.Helper()
 	manifest, err := snapcodec.MarshalManifest(snapcodec.Manifest{
 		Generation:    record.Committed.Generation,
@@ -48,12 +48,12 @@ func validGeneration(t testing.TB, record domain.CatalogueRecord) ports.Snapshot
 		CreatedAt:     uint64(record.CreatedAt),
 	})
 	require.NoError(t, err)
-	return ports.SnapshotGeneration{
+	return snapcodec.Generation{
 		IncarnationID: record.IncarnationID,
 		Name:          record.Name,
 		Generation:    record.Committed.Generation,
 		Manifest:      manifest,
-		Objects:       map[ports.SnapshotDigest][]byte{},
+		Objects:       map[snapcodec.Digest][]byte{},
 	}
 }
 
@@ -132,7 +132,7 @@ func TestCatalogueRestoreIndependent(t *testing.T) {
 		healthy := durableRecoveryRecord(0)
 		broken := durableRecoveryRecord(1)
 		repositoryState := &recoveryRepositoryState{
-			generations: map[string]ports.SnapshotGeneration{healthy.Name: validGeneration(t, healthy)},
+			generations: map[string]snapcodec.Generation{healthy.Name: validGeneration(t, healthy)},
 			errors:      map[string]error{broken.Name: errors.New("corrupt checkpoint")},
 			loads:       make(map[string]int),
 			repairs:     make(map[string]domain.CheckpointRef),
@@ -170,7 +170,7 @@ func TestCatalogueRestoreResetsOnlyIncompatibleCheckpoint(t *testing.T) {
 		incompatible := durableRecoveryRecord(0)
 		healthy := durableRecoveryRecord(1)
 		repositoryState := &recoveryRepositoryState{
-			generations: map[string]ports.SnapshotGeneration{healthy.Name: validGeneration(t, healthy)},
+			generations: map[string]snapcodec.Generation{healthy.Name: validGeneration(t, healthy)},
 			errors:      map[string]error{incompatible.Name: fmt.Errorf("load envelope: %w", snapcodec.ErrBadVersion)},
 			loads:       make(map[string]int),
 			repairs:     make(map[string]domain.CheckpointRef),
@@ -316,7 +316,7 @@ func TestCatalogueRestoreAggregateOver4096(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const count = 4200
 		records := make([]domain.CatalogueRecord, count)
-		repositoryState := &recoveryRepositoryState{generations: make(map[string]ports.SnapshotGeneration, count), errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
+		repositoryState := &recoveryRepositoryState{generations: make(map[string]snapcodec.Generation, count), errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
 		repository := newRecoveryRepositoryMock(t, repositoryState)
 		for i := range records {
 			records[i] = durableRecoveryRecord(i)
@@ -337,7 +337,7 @@ func TestCatalogueRestoreAggregateOver4096(t *testing.T) {
 func TestCatalogueRestoreSingleSessionOver4096(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		record := durableRecoveryRecord(0)
-		repositoryState := &recoveryRepositoryState{generations: map[string]ports.SnapshotGeneration{record.Name: validGeneration(t, record)}, errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
+		repositoryState := &recoveryRepositoryState{generations: map[string]snapcodec.Generation{record.Name: validGeneration(t, record)}, errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
 		repository := newRecoveryRepositoryMock(t, repositoryState)
 		d, _ := newDurableRecoveryDaemon(t, []domain.CatalogueRecord{record}, repository)
 
@@ -355,7 +355,7 @@ func TestCatalogueRestoreIncarnationMismatch(t *testing.T) {
 		record := durableRecoveryRecord(0)
 		generation := validGeneration(t, record)
 		generation.IncarnationID = domain.IncarnationID{99}
-		repositoryState := &recoveryRepositoryState{generations: map[string]ports.SnapshotGeneration{record.Name: generation}, errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
+		repositoryState := &recoveryRepositoryState{generations: map[string]snapcodec.Generation{record.Name: generation}, errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
 		repository := newRecoveryRepositoryMock(t, repositoryState)
 		d, catalogue := newDurableRecoveryDaemon(t, []domain.CatalogueRecord{record}, repository)
 
@@ -374,10 +374,10 @@ func newCancellationRecoveryRepository(t testing.TB) (*portsmocks.MockSnapshotRe
 	var once sync.Once
 	return newSnapshotRepositoryMock(t, func(m *portsmocks.MockSnapshotRepository) {
 		m.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-			RunAndReturn(func(ctx context.Context, _ domain.IncarnationID, _ string, _ ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+			RunAndReturn(func(ctx context.Context, _ domain.IncarnationID, _ string, _ ports.CheckpointRef) (snapcodec.Generation, error) {
 				once.Do(func() { close(started) })
 				<-ctx.Done()
-				return ports.SnapshotGeneration{}, ctx.Err()
+				return snapcodec.Generation{}, ctx.Err()
 			}).Maybe()
 	}), started
 }
@@ -890,7 +890,7 @@ func TestCatalogueRestoreDegradedVisible(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		record := durableRecoveryRecord(0)
 		record.DegradedReason = "checkpoint validation failed"
-		repositoryState := &recoveryRepositoryState{generations: make(map[string]ports.SnapshotGeneration), errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
+		repositoryState := &recoveryRepositoryState{generations: make(map[string]snapcodec.Generation), errors: make(map[string]error), loads: make(map[string]int), repairs: make(map[string]domain.CheckpointRef)}
 		repository := newRecoveryRepositoryMock(t, repositoryState)
 		d, _ := newDurableRecoveryDaemon(t, []domain.CatalogueRecord{record}, repository)
 

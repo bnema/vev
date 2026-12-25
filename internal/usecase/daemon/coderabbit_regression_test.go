@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	"bnema.dev/vev/internal/domain"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 	"bnema.dev/vev/internal/usecase/picker"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )

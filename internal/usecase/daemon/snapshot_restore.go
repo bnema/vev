@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"bnema.dev/libnefer/mux/layout"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/protocol"
@@ -342,7 +343,7 @@ func (d *Daemon) persistAndRegisterRestoredSession(ctx context.Context, sess *se
 		sess.incarnation = stopped.incarnation
 		if sess.incarnation == (domain.IncarnationID{}) {
 			var err error
-			sess.incarnation, err = domain.NewIncarnationID(rand.Reader)
+			sess.incarnation, err = snapcodec.NewIncarnationID(rand.Reader)
 			if err != nil {
 				return false, fmt.Errorf("snapshot: generate durable identity: %w", err)
 			}

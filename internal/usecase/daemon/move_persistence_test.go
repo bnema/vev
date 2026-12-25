@@ -7,6 +7,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -95,7 +97,7 @@ func (r *movePersistenceRepository) mock(t testing.TB) *portsmocks.MockSnapshotR
 	})
 }
 
-func (r *movePersistenceRepository) Publish(context.Context, ports.SnapshotPublication) error {
+func (r *movePersistenceRepository) Publish(context.Context, snapcodec.Publication) error {
 	outsideLocks := true
 	unlocks := make([]func(), 0, 7)
 	candidates := make([]struct {

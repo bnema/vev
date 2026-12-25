@@ -7,6 +7,7 @@ package portsmocks
 import (
 	"context"
 
+	"bnema.dev/libnefer/mux/snapshot"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	mock "github.com/stretchr/testify/mock"
@@ -681,22 +682,22 @@ func (_c *MockSnapshotRepository_DeleteIncarnation_Call) RunAndReturn(run func(c
 }
 
 // LoadCheckpoint provides a mock function for the type MockSnapshotRepository
-func (_mock *MockSnapshotRepository) LoadCheckpoint(context1 context.Context, incarnationID domain.IncarnationID, s string, checkpointRef ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+func (_mock *MockSnapshotRepository) LoadCheckpoint(context1 context.Context, incarnationID domain.IncarnationID, s string, checkpointRef ports.CheckpointRef) (snapshot.Generation, error) {
 	ret := _mock.Called(context1, incarnationID, s, checkpointRef)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LoadCheckpoint")
 	}
 
-	var r0 ports.SnapshotGeneration
+	var r0 snapshot.Generation
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.IncarnationID, string, ports.CheckpointRef) (ports.SnapshotGeneration, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.IncarnationID, string, ports.CheckpointRef) (snapshot.Generation, error)); ok {
 		return returnFunc(context1, incarnationID, s, checkpointRef)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.IncarnationID, string, ports.CheckpointRef) ports.SnapshotGeneration); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, domain.IncarnationID, string, ports.CheckpointRef) snapshot.Generation); ok {
 		r0 = returnFunc(context1, incarnationID, s, checkpointRef)
 	} else {
-		r0 = ret.Get(0).(ports.SnapshotGeneration)
+		r0 = ret.Get(0).(snapshot.Generation)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, domain.IncarnationID, string, ports.CheckpointRef) error); ok {
 		r1 = returnFunc(context1, incarnationID, s, checkpointRef)
@@ -748,27 +749,27 @@ func (_c *MockSnapshotRepository_LoadCheckpoint_Call) Run(run func(context1 cont
 	return _c
 }
 
-func (_c *MockSnapshotRepository_LoadCheckpoint_Call) Return(snapshotGeneration ports.SnapshotGeneration, err error) *MockSnapshotRepository_LoadCheckpoint_Call {
-	_c.Call.Return(snapshotGeneration, err)
+func (_c *MockSnapshotRepository_LoadCheckpoint_Call) Return(generation snapshot.Generation, err error) *MockSnapshotRepository_LoadCheckpoint_Call {
+	_c.Call.Return(generation, err)
 	return _c
 }
 
-func (_c *MockSnapshotRepository_LoadCheckpoint_Call) RunAndReturn(run func(context1 context.Context, incarnationID domain.IncarnationID, s string, checkpointRef ports.CheckpointRef) (ports.SnapshotGeneration, error)) *MockSnapshotRepository_LoadCheckpoint_Call {
+func (_c *MockSnapshotRepository_LoadCheckpoint_Call) RunAndReturn(run func(context1 context.Context, incarnationID domain.IncarnationID, s string, checkpointRef ports.CheckpointRef) (snapshot.Generation, error)) *MockSnapshotRepository_LoadCheckpoint_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Publish provides a mock function for the type MockSnapshotRepository
-func (_mock *MockSnapshotRepository) Publish(context1 context.Context, snapshotPublication ports.SnapshotPublication) error {
-	ret := _mock.Called(context1, snapshotPublication)
+func (_mock *MockSnapshotRepository) Publish(context1 context.Context, publication snapshot.Publication) error {
+	ret := _mock.Called(context1, publication)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Publish")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, ports.SnapshotPublication) error); ok {
-		r0 = returnFunc(context1, snapshotPublication)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, snapshot.Publication) error); ok {
+		r0 = returnFunc(context1, publication)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -782,20 +783,20 @@ type MockSnapshotRepository_Publish_Call struct {
 
 // Publish is a helper method to define mock.On call
 //   - context1 context.Context
-//   - snapshotPublication ports.SnapshotPublication
-func (_e *MockSnapshotRepository_Expecter) Publish(context1 any, snapshotPublication any) *MockSnapshotRepository_Publish_Call {
-	return &MockSnapshotRepository_Publish_Call{Call: _e.mock.On("Publish", context1, snapshotPublication)}
+//   - publication snapshot.Publication
+func (_e *MockSnapshotRepository_Expecter) Publish(context1 any, publication any) *MockSnapshotRepository_Publish_Call {
+	return &MockSnapshotRepository_Publish_Call{Call: _e.mock.On("Publish", context1, publication)}
 }
 
-func (_c *MockSnapshotRepository_Publish_Call) Run(run func(context1 context.Context, snapshotPublication ports.SnapshotPublication)) *MockSnapshotRepository_Publish_Call {
+func (_c *MockSnapshotRepository_Publish_Call) Run(run func(context1 context.Context, publication snapshot.Publication)) *MockSnapshotRepository_Publish_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 ports.SnapshotPublication
+		var arg1 snapshot.Publication
 		if args[1] != nil {
-			arg1 = args[1].(ports.SnapshotPublication)
+			arg1 = args[1].(snapshot.Publication)
 		}
 		run(
 			arg0,
@@ -810,7 +811,7 @@ func (_c *MockSnapshotRepository_Publish_Call) Return(err error) *MockSnapshotRe
 	return _c
 }
 
-func (_c *MockSnapshotRepository_Publish_Call) RunAndReturn(run func(context1 context.Context, snapshotPublication ports.SnapshotPublication) error) *MockSnapshotRepository_Publish_Call {
+func (_c *MockSnapshotRepository_Publish_Call) RunAndReturn(run func(context1 context.Context, publication snapshot.Publication) error) *MockSnapshotRepository_Publish_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -13,12 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"bnema.dev/libnefer/mux/layout"
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
 	renderer "bnema.dev/libnefer/vt/ansi"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
 
@@ -28,15 +28,15 @@ import (
 type snapshotAcceptanceRepository struct {
 	mu          sync.Mutex
 	names       []string
-	generations map[string]ports.SnapshotGeneration
+	generations map[string]snapcodec.Generation
 	publishErr  error
 	listErr     error
 	loadErr     error
-	publishes   []ports.SnapshotPublication
-	loadMutate  func(ports.SnapshotGeneration, ports.SnapshotPublication) ports.SnapshotGeneration
+	publishes   []snapcodec.Publication
+	loadMutate  func(snapcodec.Generation, snapcodec.Publication) snapcodec.Generation
 }
 
-func (r *snapshotAcceptanceRepository) Publish(ctx context.Context, p ports.SnapshotPublication) error {
+func (r *snapshotAcceptanceRepository) Publish(ctx context.Context, p snapcodec.Publication) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -69,18 +69,18 @@ func (r *snapshotAcceptanceRepository) List(ctx context.Context) ([]string, erro
 	return append([]string(nil), r.names...), nil
 }
 
-func (r *snapshotAcceptanceRepository) Load(ctx context.Context, name string) (ports.SnapshotGeneration, error) {
+func (r *snapshotAcceptanceRepository) Load(ctx context.Context, name string) (snapcodec.Generation, error) {
 	if err := ctx.Err(); err != nil {
-		return ports.SnapshotGeneration{}, err
+		return snapcodec.Generation{}, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.loadErr != nil {
-		return ports.SnapshotGeneration{}, r.loadErr
+		return snapcodec.Generation{}, r.loadErr
 	}
 	generation, ok := r.generations[name]
 	if !ok {
-		return ports.SnapshotGeneration{}, errors.New("missing generation")
+		return snapcodec.Generation{}, errors.New("missing generation")
 	}
 	generation = cloneAcceptanceGeneration(generation)
 	if r.loadMutate != nil && len(r.publishes) > 0 {
@@ -89,13 +89,13 @@ func (r *snapshotAcceptanceRepository) Load(ctx context.Context, name string) (p
 	return cloneAcceptanceGeneration(generation), nil
 }
 
-func (r *snapshotAcceptanceRepository) LoadCheckpoint(ctx context.Context, id domain.IncarnationID, name string, ref ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+func (r *snapshotAcceptanceRepository) LoadCheckpoint(ctx context.Context, id domain.IncarnationID, name string, ref ports.CheckpointRef) (snapcodec.Generation, error) {
 	generation, err := r.Load(ctx, name)
 	if err != nil {
-		return ports.SnapshotGeneration{}, err
+		return snapcodec.Generation{}, err
 	}
 	if generation.IncarnationID != id || generation.Generation != ref.Generation || snapcodec.ManifestDigest(generation.Manifest) != ref.ManifestDigest {
-		return ports.SnapshotGeneration{}, errors.New("checkpoint unavailable")
+		return snapcodec.Generation{}, errors.New("checkpoint unavailable")
 	}
 	return generation, nil
 }
@@ -112,16 +112,16 @@ func (r *snapshotAcceptanceRepository) mock(t testing.TB) *portsmocks.MockSnapsh
 }
 
 func TestSnapshotAcceptanceRepositoryLoadMutationDoesNotChangeStoredGeneration(t *testing.T) {
-	digest := ports.SnapshotDigest{1}
-	stored := ports.SnapshotGeneration{
+	digest := snapcodec.Digest{1}
+	stored := snapcodec.Generation{
 		Name:     "work",
 		Manifest: []byte("manifest"),
-		Objects:  map[ports.SnapshotDigest][]byte{digest: []byte("object")},
+		Objects:  map[snapcodec.Digest][]byte{digest: []byte("object")},
 	}
 	repository := &snapshotAcceptanceRepository{
-		generations: map[string]ports.SnapshotGeneration{"work": stored},
-		publishes:   []ports.SnapshotPublication{{Name: "work"}},
-		loadMutate: func(g ports.SnapshotGeneration, _ ports.SnapshotPublication) ports.SnapshotGeneration {
+		generations: map[string]snapcodec.Generation{"work": stored},
+		publishes:   []snapcodec.Publication{{Name: "work"}},
+		loadMutate: func(g snapcodec.Generation, _ snapcodec.Publication) snapcodec.Generation {
 			g.Manifest[0] = 'M'
 			g.Objects[digest][0] = 'O'
 			delete(g.Objects, digest)
@@ -135,10 +135,10 @@ func TestSnapshotAcceptanceRepositoryLoadMutationDoesNotChangeStoredGeneration(t
 	require.Equal(t, []byte("object"), repository.generations["work"].Objects[digest])
 }
 
-func cloneAcceptanceGeneration(g ports.SnapshotGeneration) ports.SnapshotGeneration {
+func cloneAcceptanceGeneration(g snapcodec.Generation) snapcodec.Generation {
 	out := g
 	out.Manifest = append([]byte(nil), g.Manifest...)
-	out.Objects = make(map[ports.SnapshotDigest][]byte, len(g.Objects))
+	out.Objects = make(map[snapcodec.Digest][]byte, len(g.Objects))
 	for digest, data := range g.Objects {
 		out.Objects[digest] = append([]byte(nil), data...)
 	}
@@ -186,7 +186,7 @@ func restoreAcceptanceSession(t *testing.T, name string) checkpointSession {
 	}
 }
 
-func acceptanceGeneration(t *testing.T, snapshot checkpointSession, generation uint64) ports.SnapshotGeneration {
+func acceptanceGeneration(t *testing.T, snapshot checkpointSession, generation uint64) snapcodec.Generation {
 	t.Helper()
 	publication, err := acceptancePublication(snapshot)
 	require.NoError(t, err)
@@ -227,7 +227,7 @@ func TestRestoreIncrementalGenerationAcceptance(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		snapshot := restoreAcceptanceSession(t, "restored")
 		generation := acceptanceGeneration(t, snapshot, 9)
-		repository := &snapshotAcceptanceRepository{names: []string{snapshot.Name}, generations: map[string]ports.SnapshotGeneration{snapshot.Name: generation}}
+		repository := &snapshotAcceptanceRepository{names: []string{snapshot.Name}, generations: map[string]snapcodec.Generation{snapshot.Name: generation}}
 		pty, release := newBlockingPTY(t)
 		d := newTestDaemon(t, newFactory(t, pty), newStubClock(t))
 		d.baseEnv = []string{"TERM=xterm-kitty", "COLORTERM=truecolor"}
@@ -509,7 +509,7 @@ func TestRestoredSessionMetadataUpdatePreservesCheckpointLineage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		snapshot := restoreAcceptanceSession(t, "restored")
 		generation := acceptanceGeneration(t, snapshot, 9)
-		repository := &snapshotAcceptanceRepository{names: []string{snapshot.Name}, generations: map[string]ports.SnapshotGeneration{snapshot.Name: generation}}
+		repository := &snapshotAcceptanceRepository{names: []string{snapshot.Name}, generations: map[string]snapcodec.Generation{snapshot.Name: generation}}
 		committed := domain.CheckpointRef{Generation: generation.Generation, ManifestDigest: snapcodec.ManifestDigest(generation.Manifest)}
 		record := domain.CatalogueRecord{
 			Name: snapshot.Name, IncarnationID: generation.IncarnationID, Cwd: "/snapshot/cwd",
@@ -605,15 +605,15 @@ func TestRestoreIncrementalFallbackAndInvalidObjectMappings(t *testing.T) {
 
 	for _, mutate := range []struct {
 		name string
-		fn   func(*ports.SnapshotGeneration)
+		fn   func(*snapcodec.Generation)
 	}{
-		{"missing", func(g *ports.SnapshotGeneration) {
+		{"missing", func(g *snapcodec.Generation) {
 			for digest := range g.Objects {
 				delete(g.Objects, digest)
 				break
 			}
 		}},
-		{"wrong role after digest verification", func(g *ports.SnapshotGeneration) {
+		{"wrong role after digest verification", func(g *snapcodec.Generation) {
 			manifest, err := snapcodec.UnmarshalManifest(g.Manifest)
 			require.NoError(t, err)
 			tailRef := manifest.Tabs[0].Panes[0].Tail
@@ -628,7 +628,7 @@ func TestRestoreIncrementalFallbackAndInvalidObjectMappings(t *testing.T) {
 			delete(g.Objects, tailRef.Digest)
 			g.Objects[replacement.Digest] = replacement.Data
 		}},
-		{"manifest size mismatch", func(g *ports.SnapshotGeneration) {
+		{"manifest size mismatch", func(g *snapcodec.Generation) {
 			manifest, err := snapcodec.UnmarshalManifest(g.Manifest)
 			require.NoError(t, err)
 			manifest.Tabs[0].Panes[0].Tail.Size++

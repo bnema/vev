@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	snapshotadapter "bnema.dev/vev/internal/adapters/snapshot"
+	snapshotstore "bnema.dev/libnefer/mux/snapshot/store"
 
 	"bnema.dev/libnefer/mux/safedir"
 	"bnema.dev/vev/internal/adapters/clock"
@@ -46,6 +46,8 @@ var (
 		return ipc.Listen(dir, ipc.WithRuntimeObserver(observer))
 	}
 )
+
+var _ ports.SnapshotRepository = (*snapshotstore.Repository)(nil)
 
 func snapshotDir() string {
 	return filepath.Join(platform.StateDir(), "snapshots")
@@ -225,7 +227,11 @@ func runDaemonOwnedWithLogger(ctx context.Context, log *slog.Logger) (retErr err
 	daemonOpts = append(daemonOpts, daemon.WithConfig(cfg))
 	daemonOpts = append(daemonOpts, daemon.WithBarScriptCommandRunner(shellcmd.New()))
 	daemonOpts = append(daemonOpts, daemon.WithProcessInspector(platform.NewProcessInspector()), daemon.WithDirOrHome(platform.DirOrHome))
-	snapshotRepository := snapshotadapter.NewRepositoryWithLogger(snapshotDir(), log)
+	snapshotRepository, err := snapshotstore.New(snapshotDir(), log)
+	if err != nil {
+		log.Error("snapshot_repository_open_failed", "path", snapshotDir(), "reason_code", "open-failed")
+		return fmt.Errorf("open durable session state %s: %w", snapshotDir(), err)
+	}
 	daemonOpts = append(daemonOpts, daemon.WithSnapshotRepository(snapshotRepository))
 	noticeStore := noticefile.New(platform.StateDir())
 	daemonOpts = append(daemonOpts, daemon.WithNoticeStore(noticeStore))

@@ -1,7 +1,5 @@
 package ports
 
-import "crypto/sha256"
-
 // Store is a small byte-key/value persistence port.
 //
 // Implementations may buffer writes; Sync is the durability barrier.
@@ -20,12 +18,4 @@ type Store interface {
 	// Callers use it after a rejected durable mutation.
 	CloseWithoutSync() error
 	Close() error
-}
-
-// SnapshotDigest is the SHA-256 content address of a complete snapshot object.
-type SnapshotDigest [sha256.Size]byte
-
-type SnapshotObject struct {
-	Digest SnapshotDigest
-	Data   []byte
 }

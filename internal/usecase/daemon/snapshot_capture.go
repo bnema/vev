@@ -1,6 +1,6 @@
 package daemon
 
-import snapcodec "bnema.dev/vev/internal/snapshotcodec"
+import snapcodec "bnema.dev/libnefer/mux/snapshot"
 
 // captureSnapshotState copies history tails and recovery transcripts while holding
 // each pane lock. The returned capture contains only immutable state; encoding

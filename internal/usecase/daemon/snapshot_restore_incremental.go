@@ -9,10 +9,9 @@ import (
 	"sync"
 	"syscall"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 const catalogueRestoreConcurrency = 8
@@ -390,7 +389,7 @@ func (d *Daemon) logRejectedRestoreCandidate(record domain.CatalogueRecord, cand
 	)
 }
 
-func sessionFromGeneration(generation ports.SnapshotGeneration) (checkpointSession, error) {
+func sessionFromGeneration(generation snapcodec.Generation) (checkpointSession, error) {
 	// Objects are compressed, so the on-disk read budget no longer bounds the
 	// inflated generation; budget its payloads as one uncompressed checkpoint.
 	return sessionFromGenerationBudget(generation, snapcodec.MaxGenerationPayloadBytes)
@@ -398,7 +397,7 @@ func sessionFromGeneration(generation ports.SnapshotGeneration) (checkpointSessi
 
 // sessionFromGenerationBudget decodes a generation whose inflated object
 // payloads total at most budget bytes.
-func sessionFromGenerationBudget(generation ports.SnapshotGeneration, budget int) (checkpointSession, error) {
+func sessionFromGenerationBudget(generation snapcodec.Generation, budget int) (checkpointSession, error) {
 	manifest, err := snapcodec.UnmarshalManifest(generation.Manifest)
 	if err != nil {
 		return checkpointSession{}, err
@@ -442,12 +441,12 @@ func sessionFromGenerationBudget(generation ports.SnapshotGeneration, budget int
 	return result, nil
 }
 
-func generationObject(generation ports.SnapshotGeneration, ref snapcodec.ObjectRef, kind snapcodec.ObjectKind) ([]byte, error) {
+func generationObject(generation snapcodec.Generation, ref snapcodec.ObjectRef, kind snapcodec.ObjectKind) ([]byte, error) {
 	if ref.Kind != kind {
 		return nil, fmt.Errorf("snapshot: object kind mismatch")
 	}
 	// The repository port guarantees every object matches its digest key, so
-	// the content hash is not recomputed here; see ports.SnapshotGeneration.
+	// the content hash is not recomputed here; see snapcodec.Generation.
 	data, ok := generation.Objects[ref.Digest]
 	if !ok {
 		return nil, fmt.Errorf("snapshot: missing object")

@@ -6,8 +6,9 @@ import (
 	"errors"
 	"fmt"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/ports"
 )
 
 var (
@@ -18,7 +19,7 @@ var (
 // PublishCheckpoint publishes repository data before atomically making its
 // reference authoritative in the catalogue. A catalogue failure deliberately
 // leaves the durable publication as a same-incarnation forward orphan.
-func (c *Coordinator) PublishCheckpoint(ctx context.Context, name string, publication ports.SnapshotPublication) (domain.CatalogueRecord, error) {
+func (c *Coordinator) PublishCheckpoint(ctx context.Context, name string, publication snapcodec.Publication) (domain.CatalogueRecord, error) {
 	if c == nil || c.catalogue == nil || c.repository == nil || c.locks == nil {
 		return domain.CatalogueRecord{}, errors.New("recovery: incomplete checkpoint coordinator dependencies")
 	}

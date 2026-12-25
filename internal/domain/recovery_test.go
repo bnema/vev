@@ -1,34 +1,10 @@
 package domain
 
 import (
-	"crypto/rand"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
-
-func TestNewIncarnationID(t *testing.T) {
-	id, err := NewIncarnationID(rand.Reader)
-	require.NoError(t, err)
-	require.NotEqual(t, IncarnationID{}, id)
-	require.Len(t, id.String(), 32)
-}
-
-func TestIncarnationIDText(t *testing.T) {
-	id := IncarnationID{0: 0xab, 15: 0xcd}
-	text, err := id.MarshalText()
-	require.NoError(t, err)
-	require.Equal(t, "ab0000000000000000000000000000cd", string(text))
-	var decoded IncarnationID
-	require.NoError(t, decoded.UnmarshalText(text))
-	require.Equal(t, id, decoded)
-	require.Error(t, decoded.UnmarshalText([]byte("AB0000000000000000000000000000CD")))
-
-	_, err = (IncarnationID{}).MarshalText()
-	require.Error(t, err)
-	require.Error(t, decoded.UnmarshalText([]byte("00000000000000000000000000000000")))
-	require.Equal(t, id, decoded, "rejected zero text must not mutate the receiver")
-}
 
 func TestCatalogueRecordValidate(t *testing.T) {
 	validRef := &CheckpointRef{Generation: 7, ManifestDigest: [32]byte{1}}

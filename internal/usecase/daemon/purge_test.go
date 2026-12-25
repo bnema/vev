@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 	portsmocks "bnema.dev/vev/internal/ports/mocks"
 	"bnema.dev/vev/internal/protocol"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
 
@@ -448,23 +448,23 @@ func killAllSessions(d *Daemon) {
 // observe KillAll admission against it.
 type gatedCheckpointRepository struct {
 	*portsmocks.MockSnapshotRepository
-	generation ports.SnapshotGeneration
+	generation snapcodec.Generation
 	entered    chan struct{}
 	release    chan struct{}
 	once       sync.Once
 }
 
-func newGatedCheckpointRepository(t testing.TB, generation ports.SnapshotGeneration) *gatedCheckpointRepository {
+func newGatedCheckpointRepository(t testing.TB, generation snapcodec.Generation) *gatedCheckpointRepository {
 	t.Helper()
 	r := &gatedCheckpointRepository{generation: generation, entered: make(chan struct{}), release: make(chan struct{})}
 	r.MockSnapshotRepository = newSnapshotRepositoryMock(t, func(m *portsmocks.MockSnapshotRepository) {
 		m.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-			RunAndReturn(func(ctx context.Context, _ domain.IncarnationID, _ string, _ ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+			RunAndReturn(func(ctx context.Context, _ domain.IncarnationID, _ string, _ ports.CheckpointRef) (snapcodec.Generation, error) {
 				r.once.Do(func() { close(r.entered) })
 				select {
 				case <-r.release:
 				case <-ctx.Done():
-					return ports.SnapshotGeneration{}, ctx.Err()
+					return snapcodec.Generation{}, ctx.Err()
 				}
 				return r.generation, nil
 			}).Maybe()
@@ -983,18 +983,18 @@ func TestPurgeAllConcurrentWithExplicitShutdown(t *testing.T) {
 type cancellationIgnoringRepository struct {
 	*portsmocks.MockSnapshotRepository
 
-	generation ports.SnapshotGeneration
+	generation snapcodec.Generation
 	entered    chan struct{}
 	release    chan struct{}
 	once       sync.Once
 }
 
-func newCancellationIgnoringRepository(t testing.TB, generation ports.SnapshotGeneration) *cancellationIgnoringRepository {
+func newCancellationIgnoringRepository(t testing.TB, generation snapcodec.Generation) *cancellationIgnoringRepository {
 	t.Helper()
 	r := &cancellationIgnoringRepository{generation: generation, entered: make(chan struct{}), release: make(chan struct{})}
 	r.MockSnapshotRepository = newSnapshotRepositoryMock(t, func(m *portsmocks.MockSnapshotRepository) {
 		m.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-			RunAndReturn(func(context.Context, domain.IncarnationID, string, ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+			RunAndReturn(func(context.Context, domain.IncarnationID, string, ports.CheckpointRef) (snapcodec.Generation, error) {
 				r.once.Do(func() { close(r.entered) })
 				<-r.release
 				return r.generation, nil
@@ -2039,7 +2039,7 @@ func newBlockingPublicationRepository(t testing.TB) *blockingPublicationReposito
 	t.Helper()
 	r := &blockingPublicationRepository{entered: make(chan struct{}), release: make(chan struct{})}
 	r.MockSnapshotRepository = newSnapshotRepositoryMock(t, func(m *portsmocks.MockSnapshotRepository) {
-		m.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, ports.SnapshotPublication) error {
+		m.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, snapcodec.Publication) error {
 			r.once.Do(func() { close(r.entered) })
 			<-r.release
 			return nil

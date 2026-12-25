@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,13 +22,13 @@ import (
 
 	"bnema.dev/libnefer/mux/frame"
 	"bnema.dev/libnefer/mux/safedir"
+	snapshotstore "bnema.dev/libnefer/mux/snapshot/store"
 	"bnema.dev/vev/internal/adapters/brokeripc"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/daemonidentity"
 	"bnema.dev/vev/internal/adapters/daemonmux"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/pty"
-	"bnema.dev/vev/internal/adapters/snapshot"
 	"bnema.dev/vev/internal/adapters/uiterm"
 	"bnema.dev/vev/internal/adapters/webterm"
 	"bnema.dev/vev/internal/domain"
@@ -124,7 +125,8 @@ func startPersistentOfflineClientFixture(t *testing.T, shell string, shellArgs [
 		stateDir := platform.StateDir()
 		opened, err := persist.OpenOrCreate(stateDir)
 		require.NoError(t, err)
-		repository := snapshot.NewRepository(filepath.Join(stateDir, "snapshots"))
+		repository, err := snapshotstore.New(filepath.Join(stateDir, "snapshots"), slog.Default())
+		require.NoError(t, err)
 		coordinator := recovery.NewCoordinator(opened.Catalogue, repository, rand.Reader)
 		daemonOpts = append(daemonOpts,
 			daemon.WithCatalogue(opened.Catalogue, opened.Records),

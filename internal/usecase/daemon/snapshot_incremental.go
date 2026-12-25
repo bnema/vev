@@ -3,10 +3,9 @@ package daemon
 import (
 	"fmt"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/internal/ports"
-	snapcodec "bnema.dev/vev/internal/snapshotcodec"
 )
 
 // snapshotChunkCacheLimit is deliberately small: history chunks remain owned
@@ -14,7 +13,7 @@ import (
 const snapshotChunkCacheLimit = 16 << 20
 
 type snapshotChunkCacheEntry struct {
-	object ports.SnapshotObject
+	object snapcodec.Object
 }
 
 // snapshotChunkCache is keyed by immutable HistoryChunk identity. Its owner
@@ -29,7 +28,7 @@ type snapshotChunkCache struct {
 	// marshalChunk makes cache admission measurable without coupling the cache
 	// policy test to VT's wire encoding implementation.
 	marshalChunk func(*vt.HistoryChunk) ([]byte, error)
-	copyObject   func(ports.SnapshotObject) ports.SnapshotObject
+	copyObject   func(snapcodec.Object) snapcodec.Object
 }
 
 func newSnapshotChunkCache(limit int) *snapshotChunkCache {
@@ -45,7 +44,7 @@ func newSnapshotChunkCache(limit int) *snapshotChunkCache {
 // objectLocked returns a complete manifest reference and, when the repository
 // does not already retain it, an independently owned object to supply. Caller
 // holds the owning session's snapshotMu.
-func (c *snapshotChunkCache) objectLocked(chunk *vt.HistoryChunk) (snapcodec.ObjectRef, *ports.SnapshotObject, error) {
+func (c *snapshotChunkCache) objectLocked(chunk *vt.HistoryChunk) (snapcodec.ObjectRef, *snapcodec.Object, error) {
 	if chunk == nil {
 		return snapcodec.ObjectRef{}, nil, fmt.Errorf("snapshot: nil history chunk")
 	}
@@ -97,7 +96,7 @@ func (c *snapshotChunkCache) pruneLocked(referenced map[*vt.HistoryChunk]struct{
 	}
 }
 
-func copySnapshotObject(object ports.SnapshotObject) ports.SnapshotObject {
+func copySnapshotObject(object snapcodec.Object) snapcodec.Object {
 	object.Data = append([]byte(nil), object.Data...)
 	return object
 }
@@ -107,15 +106,15 @@ func copySnapshotObject(object ports.SnapshotObject) ports.SnapshotObject {
 // Sealed history uses this capture's named-session pointer identity cache.
 // Tails and recovery transcripts are generation-specific copied mutable state
 // and are intentionally never admitted to that cache.
-func (d *Daemon) incrementalPublication(capture *snapshotCapture) (ports.SnapshotPublication, error) {
+func (d *Daemon) incrementalPublication(capture *snapshotCapture) (snapcodec.Publication, error) {
 	if capture == nil || capture.session == nil || capture.name == "" {
-		return ports.SnapshotPublication{}, fmt.Errorf("snapshot: empty capture")
+		return snapcodec.Publication{}, fmt.Errorf("snapshot: empty capture")
 	}
 	if err := prepareSnapshotChunkCache(capture); err != nil {
-		return ports.SnapshotPublication{}, err
+		return snapcodec.Publication{}, err
 	}
 	manifest := snapcodec.Manifest{Generation: capture.generation, IncarnationID: capture.incarnation, ParentCheckpoint: capture.parentCheckpoint, Name: capture.name, CreatedAt: capture.createdAt, Active: capture.defaultTab, Tabs: make([]snapcodec.ManifestTab, 0, len(capture.tabs))}
-	objects := make([]ports.SnapshotObject, 0)
+	objects := make([]snapcodec.Object, 0)
 	capture.sealedRefs = make(map[*vt.HistoryChunk]snapcodec.ObjectRef)
 	for _, tab := range capture.tabs {
 		outTab := snapcodec.ManifestTab{StableID: tab.stableID, Cols: tab.cols, Rows: tab.rows, NextPaneID: tab.nextPaneID, Focus: tab.focus, Tree: tab.tree, Panes: make([]snapcodec.ManifestPane, 0, len(tab.panes))}
@@ -124,13 +123,13 @@ func (d *Daemon) incrementalPublication(capture *snapshotCapture) (ports.Snapsho
 			// after all pane and session locks have been released.
 			transcript, err := pane.transcript.Marshal()
 			if err != nil {
-				return ports.SnapshotPublication{}, fmt.Errorf("snapshot recovery transcript: %w", err)
+				return snapcodec.Publication{}, fmt.Errorf("snapshot recovery transcript: %w", err)
 			}
 			outPane := snapcodec.ManifestPane{ID: pane.id, StableID: pane.stableID, Cwd: pane.cwd, Process: pane.process}
 			for i := 0; i < pane.sealed.ChunkCount(); i++ {
 				ref, object, err := snapshotChunkObject(capture, pane.sealed.Chunk(i))
 				if err != nil {
-					return ports.SnapshotPublication{}, fmt.Errorf("snapshot history chunk: %w", err)
+					return snapcodec.Publication{}, fmt.Errorf("snapshot history chunk: %w", err)
 				}
 				outPane.Sealed = append(outPane.Sealed, ref)
 				capture.sealedRefs[pane.sealed.Chunk(i)] = ref
@@ -140,15 +139,15 @@ func (d *Daemon) incrementalPublication(capture *snapshotCapture) (ports.Snapsho
 			}
 			tail, err := marshalSnapshotTail(pane.tail)
 			if err != nil {
-				return ports.SnapshotPublication{}, err
+				return snapcodec.Publication{}, err
 			}
 			tailObject, err := snapcodec.MarshalObject(snapcodec.HistoryTail, tail)
 			if err != nil {
-				return ports.SnapshotPublication{}, err
+				return snapcodec.Publication{}, err
 			}
 			transcriptObject, err := snapcodec.MarshalObject(snapcodec.RecoveryTranscript, transcript)
 			if err != nil {
-				return ports.SnapshotPublication{}, err
+				return snapcodec.Publication{}, err
 			}
 			outPane.Tail = objectRef(snapcodec.HistoryTail, tailObject)
 			outPane.Transcript = objectRef(snapcodec.RecoveryTranscript, transcriptObject)
@@ -159,10 +158,10 @@ func (d *Daemon) incrementalPublication(capture *snapshotCapture) (ports.Snapsho
 	}
 	encoded, err := snapcodec.MarshalManifest(manifest)
 	if err != nil {
-		return ports.SnapshotPublication{}, err
+		return snapcodec.Publication{}, err
 	}
 	capture.checkpoint = domain.CheckpointRef{Generation: capture.generation, ManifestDigest: snapcodec.ManifestDigest(encoded)}
-	return ports.SnapshotPublication{IncarnationID: capture.incarnation, Name: capture.name, Generation: capture.generation, ParentCheckpoint: capture.parentCheckpoint, Manifest: encoded, Objects: objects}, nil
+	return snapcodec.Publication{IncarnationID: capture.incarnation, Name: capture.name, Generation: capture.generation, ParentCheckpoint: capture.parentCheckpoint, Manifest: encoded, Objects: objects}, nil
 }
 
 // marshalSnapshotTail selects the canonical empty-tail encoding before any
@@ -186,7 +185,7 @@ func prepareSnapshotChunkCache(capture *snapshotCapture) error {
 	return nil
 }
 
-func snapshotChunkObject(capture *snapshotCapture, chunk *vt.HistoryChunk) (snapcodec.ObjectRef, *ports.SnapshotObject, error) {
+func snapshotChunkObject(capture *snapshotCapture, chunk *vt.HistoryChunk) (snapcodec.ObjectRef, *snapcodec.Object, error) {
 	sess := capture.session
 	sess.snapshotMu.Lock()
 	defer sess.snapshotMu.Unlock()
@@ -250,6 +249,6 @@ func collectSnapshotCaptureChunks(referenced map[*vt.HistoryChunk]struct{}, capt
 	}
 }
 
-func objectRef(kind snapcodec.ObjectKind, object ports.SnapshotObject) snapcodec.ObjectRef {
+func objectRef(kind snapcodec.ObjectKind, object snapcodec.Object) snapcodec.ObjectRef {
 	return snapcodec.ObjectRef{Kind: kind, Digest: object.Digest, Size: uint32(len(object.Data))}
 }

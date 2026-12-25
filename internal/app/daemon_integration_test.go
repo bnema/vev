@@ -18,16 +18,18 @@ import (
 	"testing/synctest"
 	"time"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	snapshotstore "bnema.dev/libnefer/mux/snapshot/store"
 	vt "bnema.dev/libnefer/vt"
 	"bnema.dev/vev/internal/adapters/clock"
 	"bnema.dev/vev/internal/adapters/ipc"
 	"bnema.dev/vev/internal/adapters/lifecycle"
 	"bnema.dev/vev/internal/adapters/pty"
 	"bnema.dev/vev/internal/adapters/sessionwire"
-	"bnema.dev/vev/internal/adapters/snapshot"
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/domain/terminalcap"
 	"bnema.dev/vev/internal/persist"
@@ -798,7 +800,8 @@ func TestIntegration_KillDaemonPreservesMultipleNamedSessions(t *testing.T) {
 	sz := domain.Size{Cols: 80, Rows: 24}
 	stateDir := filepath.Join(t.TempDir(), "state")
 	dir := filepath.Join(t.TempDir(), "runtime")
-	repository := snapshot.NewRepository(filepath.Join(stateDir, "snapshots"))
+	repository, err := snapshotstore.New(filepath.Join(stateDir, "snapshots"), slog.Default())
+	require.NoError(t, err)
 
 	start := func() <-chan error {
 		opened, err := persist.OpenOrCreate(stateDir)
@@ -894,7 +897,8 @@ func TestIntegration_NamedSessionLastRemovalKeepsDaemonServing(t *testing.T) {
 	sz := domain.Size{Cols: 80, Rows: 24}
 	stateDir := filepath.Join(t.TempDir(), "state")
 	dir := filepath.Join(t.TempDir(), "runtime")
-	repository := snapshot.NewRepository(filepath.Join(stateDir, "snapshots"))
+	repository, err := snapshotstore.New(filepath.Join(stateDir, "snapshots"), slog.Default())
+	require.NoError(t, err)
 	opened, err := persist.OpenOrCreate(stateDir)
 	require.NoError(t, err)
 	coordinator := recovery.NewCoordinator(opened.Catalogue, repository, rand.Reader)
@@ -965,7 +969,8 @@ func TestIntegration_NamedSessionLastRemovalKeepsDaemonServing(t *testing.T) {
 func TestIntegration_NamedSessionRestoresPersistedIdentity(t *testing.T) {
 	sz := domain.Size{Cols: 80, Rows: 24}
 	stateDir := filepath.Join(t.TempDir(), "state")
-	repository := snapshot.NewRepository(filepath.Join(stateDir, "snapshots"))
+	repository, err := snapshotstore.New(filepath.Join(stateDir, "snapshots"), slog.Default())
+	require.NoError(t, err)
 	name := publishRestorableCheckpoint(t, stateDir, repository)
 
 	opened, err := persist.OpenOrCreate(stateDir)
@@ -1094,7 +1099,8 @@ func TestLifecycleOwnershipOutlivesMaintenanceWriter(t *testing.T) {
 		}).Maybe()
 	})
 	require.NoError(t, catalogue.Create(domain.CatalogueRecord{Name: "work", IncarnationID: domain.IncarnationID{1}}))
-	repository := snapshot.NewRepository(filepath.Join(stateDir, "snapshots"))
+	repository, err := snapshotstore.New(filepath.Join(stateDir, "snapshots"), slog.Default())
+	require.NoError(t, err)
 	shutdownClock, _ := newLifecycleShutdownClock(t)
 	maintenance := newBlockingRepositoryState()
 	maintenanceRepository := newForwardingRepository(t, repository, func(r *portsmocks.MockSnapshotRepository) {
@@ -1142,7 +1148,7 @@ func TestLifecycleOwnershipOutlivesMaintenanceWriter(t *testing.T) {
 	}
 	assertLifecycleStagePending(t, catalogueClosed, "catalogue close while maintenance is blocked")
 	assertLifecycleResultPending(t, wrapperReturned, "lifecycle wrapper return while maintenance is blocked")
-	_, err := lifecycle.TryAcquire(runtimeDir)
+	_, err = lifecycle.TryAcquire(runtimeDir)
 	require.ErrorIs(t, err, lifecycle.ErrBusy)
 
 	releaseMaintenance()
@@ -1199,7 +1205,8 @@ func TestFinalCheckpointTimeoutKeepsOwner(t *testing.T) {
 // real I/O: real unix-socket broker/daemon stack, a real PTY, real flock lifecycle locks.
 func TestLifecycleOwnershipOutlivesRestorationWriter(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
-	repository := snapshot.NewRepository(filepath.Join(stateDir, "snapshots"))
+	repository, err := snapshotstore.New(filepath.Join(stateDir, "snapshots"), slog.Default())
+	require.NoError(t, err)
 	checkpointed := publishRestorableCheckpoint(t, stateDir, repository)
 
 	runtimeDir := filepath.Join(t.TempDir(), "runtime")
@@ -1207,7 +1214,7 @@ func TestLifecycleOwnershipOutlivesRestorationWriter(t *testing.T) {
 	var repairedMu sync.Mutex
 	var repaired string
 	blocking := newForwardingRepository(t, repository, func(r *portsmocks.MockSnapshotRepository) {
-		r.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, id domain.IncarnationID, name string, ref domain.CheckpointRef) (ports.SnapshotGeneration, error) {
+		r.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, id domain.IncarnationID, name string, ref domain.CheckpointRef) (snapcodec.Generation, error) {
 			repairedMu.Lock()
 			repaired = name
 			repairedMu.Unlock()
@@ -1268,7 +1275,7 @@ func TestLifecycleOwnershipOutlivesRestorationWriter(t *testing.T) {
 	}
 	assertLifecycleStagePending(t, callbackReturned, "Serve callback return while restoration is blocked")
 	assertLifecycleResultPending(t, wrapperReturned, "lifecycle wrapper return while restoration is blocked")
-	_, err := lifecycle.TryAcquire(runtimeDir)
+	_, err = lifecycle.TryAcquire(runtimeDir)
 	require.ErrorIs(t, err, lifecycle.ErrBusy)
 
 	releaseRestore()
@@ -1283,7 +1290,7 @@ func TestLifecycleOwnershipOutlivesRestorationWriter(t *testing.T) {
 // publishRestorableCheckpoint runs a complete daemon over the real catalogue and
 // repository until one named session owns a committed checkpoint, then shuts it
 // down. The returned name is restorable by any later daemon on the same state.
-func publishRestorableCheckpoint(t *testing.T, stateDir string, repository *snapshot.Repository) string {
+func publishRestorableCheckpoint(t *testing.T, stateDir string, repository *snapshotstore.Repository) string {
 	t.Helper()
 	const name = "restorable"
 	runtimeDir := filepath.Join(t.TempDir(), "seed-runtime")
@@ -1339,7 +1346,7 @@ func runBlockedSnapshotWriterShutdown(t *testing.T) blockedSnapshotWriterShutdow
 	shutdownClock, shutdownTimers := newLifecycleShutdownClock(t)
 	writer := newBlockingRepositoryState()
 	repository := portsmocks.NewMockSnapshotRepository(t)
-	repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, ports.SnapshotPublication) error {
+	repository.EXPECT().Publish(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, snapcodec.Publication) error {
 		writer.park()
 		return nil
 	}).Maybe()

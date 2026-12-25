@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"bnema.dev/libnefer/mux/snapshot"
 )
 
 // SessionLifecycleID is the opaque identity of one session lifecycle.
@@ -19,7 +21,7 @@ type SessionLifecycleID = IncarnationID
 
 // NewSessionLifecycleID allocates a non-zero lifecycle identity.
 func NewSessionLifecycleID(r io.Reader) (SessionLifecycleID, error) {
-	return NewIncarnationID(r)
+	return snapshot.NewIncarnationID(r)
 }
 
 // TabSelectorKind identifies the exact selector form used for a stopped tab.

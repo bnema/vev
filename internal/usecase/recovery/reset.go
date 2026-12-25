@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"bnema.dev/vev/internal/domain"
 )
 
@@ -38,7 +40,7 @@ func (c *Coordinator) ResetIncompatible(ctx context.Context, name string, expect
 // record name's KeyLock.
 func (c *Coordinator) replaceIncarnationLocked(ctx context.Context, record domain.CatalogueRecord, clearTabNames bool, operation string) (domain.CatalogueRecord, bool, error) {
 	old := record.IncarnationID
-	next, err := domain.NewIncarnationID(c.random)
+	next, err := snapcodec.NewIncarnationID(c.random)
 	if err != nil {
 		return domain.CatalogueRecord{}, false, fmt.Errorf("recovery: generate replacement incarnation: %w", err)
 	}

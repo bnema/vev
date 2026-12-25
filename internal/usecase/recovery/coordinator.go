@@ -10,6 +10,8 @@ import (
 	"sort"
 	"sync"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"bnema.dev/vev/internal/domain"
 	"bnema.dev/vev/internal/ports"
 )
@@ -115,7 +117,7 @@ func (c *Coordinator) Create(ctx context.Context, record domain.CatalogueRecord)
 		return domain.CatalogueRecord{}, fmt.Errorf("recovery: session %q already exists", record.Name)
 	}
 	if record.IncarnationID == (domain.IncarnationID{}) {
-		id, err := domain.NewIncarnationID(c.random)
+		id, err := snapcodec.NewIncarnationID(c.random)
 		if err != nil {
 			return domain.CatalogueRecord{}, fmt.Errorf("recovery: generate incarnation: %w", err)
 		}

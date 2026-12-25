@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,7 +31,6 @@ const (
 	layerWire        packageLayer = "wire"
 	layerDomain      packageLayer = "domain"
 	layerPersist     packageLayer = "persist"
-	layerSnapshot    packageLayer = "snapshot-codec"
 	layerPlatform    packageLayer = "platform"
 	layerLogging     packageLayer = "logging"
 	layerTestSupport packageLayer = "test-support"
@@ -40,16 +40,15 @@ var productionDependencies = map[packageLayer]map[packageLayer]bool{
 	layerRoot:      {layerApp: true},
 	layerCommand:   {},
 	layerScript:    {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true},
-	layerApp:       {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerUsecase: true, layerPersist: true, layerSnapshot: true, layerPlatform: true, layerLogging: true},
-	layerAdapter:   {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerSnapshot: true, layerPlatform: true},
-	layerUsecase:   {layerUsecase: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerSnapshot: true},
+	layerApp:       {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerUsecase: true, layerPersist: true, layerPlatform: true, layerLogging: true},
+	layerAdapter:   {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerPlatform: true},
+	layerUsecase:   {layerUsecase: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true},
 	layerPorts:     {layerDomain: true, layerProtocol: true, layerCatalogue: true},
 	layerProtocol:  {layerDomain: true},
 	layerCatalogue: {layerDomain: true, layerProtocol: true},
 	layerWire:      {layerDomain: true, layerProtocol: true},
 	layerDomain:    {layerDomain: true},
 	layerPersist:   {layerDomain: true, layerPorts: true, layerProtocol: true},
-	layerSnapshot:  {layerDomain: true, layerPorts: true},
 	layerPlatform:  {},
 	layerLogging:   {},
 }
@@ -67,7 +66,8 @@ func TestImportBoundaries(t *testing.T) {
 // externalDependencyOwners confines technology imports to their owning
 // layers. Use cases never touch protobuf runtime APIs, generated wire
 // envelopes, QUIC, stream framing, or concrete adapters; the wire package
-// never touches QUIC either (carriage lives in adapters).
+// never touches QUIC either (carriage lives in adapters). The most specific
+// entry that prefixes an import owns it.
 var externalDependencyOwners = map[string][]packageLayer{
 	"google.golang.org/protobuf/": {layerAdapter, layerApp, layerWire, layerTestSupport, layerScript},
 	// Only bnema.dev/libnefer/mux/quic touches quic-go.
@@ -78,15 +78,18 @@ var externalDependencyOwners = map[string][]packageLayer{
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
 	"bnema.dev/libnefer/mux/fuzzy":    {layerUsecase},
 	"bnema.dev/libnefer/mux/kv":       {layerPersist},
-	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase, layerSnapshot},
+	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase},
 	"bnema.dev/libnefer/mux/pty":      {layerAdapter},
 	"bnema.dev/libnefer/mux/quic":     {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/rawterm":  {layerAdapter, layerApp, layerCommand},
 	"bnema.dev/libnefer/mux/safedir":  {layerAdapter, layerApp, layerCommand, layerLogging},
-	"bnema.dev/libnefer/mux/ssh":      {layerAdapter, layerApp},
-	"bnema.dev/libnefer/mux/sshquic":  {layerAdapter, layerApp},
-	"bnema.dev/libnefer/mux/unixsock": {layerAdapter},
-	"bnema.dev/libnefer/vt/copymode":  {layerUsecase},
+	"bnema.dev/libnefer/mux/snapshot": {layerDomain, layerPorts, layerUsecase, layerTestSupport},
+
+	"bnema.dev/libnefer/mux/snapshot/store": {layerApp},
+	"bnema.dev/libnefer/mux/ssh":            {layerAdapter, layerApp},
+	"bnema.dev/libnefer/mux/sshquic":        {layerAdapter, layerApp},
+	"bnema.dev/libnefer/mux/unixsock":       {layerAdapter},
+	"bnema.dev/libnefer/vt/copymode":        {layerUsecase},
 }
 
 func TestExternalDependencyBoundaries(t *testing.T) {
@@ -106,13 +109,6 @@ func TestImportBoundaryNegativeFixtures(t *testing.T) {
 		{"usecase rejects wire", modulePath + "/internal/usecase/daemon", modulePath + "/internal/protocol/wire", false, false},
 		{"usecase rejects adapter", modulePath + "/internal/usecase/client", modulePath + "/internal/adapters/ipc", false, false},
 		{"domain rejects ports", modulePath + "/internal/domain", modulePath + "/internal/ports", false, false},
-		{"snapshot adapter accepts codec", modulePath + "/internal/adapters/snapshot", modulePath + "/internal/snapshotcodec", false, true},
-		{"daemon accepts snapshot codec", modulePath + "/internal/usecase/daemon", modulePath + "/internal/snapshotcodec", false, true},
-		{"other adapter rejects snapshot codec", modulePath + "/internal/adapters/ipc", modulePath + "/internal/snapshotcodec", false, false},
-		{"client rejects snapshot codec", modulePath + "/internal/usecase/client", modulePath + "/internal/snapshotcodec", false, false},
-		{"snapshot codec rejects usecase", modulePath + "/internal/snapshotcodec", modulePath + "/internal/usecase/daemon", false, false},
-		{"snapshot codec rejects adapter", modulePath + "/internal/snapshotcodec", modulePath + "/internal/adapters/snapshot", false, false},
-		{"snapshot adapter rejects usecase", modulePath + "/internal/adapters/snapshot", modulePath + "/internal/usecase/daemon", false, false},
 		{"other adapter rejects usecase", modulePath + "/internal/adapters/ipc", modulePath + "/internal/usecase/client", false, false},
 		{"usecase test may use wire fixture", modulePath + "/internal/usecase/client", modulePath + "/internal/protocol/wire", true, true},
 		// P1.1 broker ownership: broker consumes ports/protocol/domain
@@ -230,9 +226,8 @@ func dependencyAllowed(source, target string, testFile bool) (bool, error) {
 // packageImportDenied encodes ADR 001 ownership at package granularity for
 // production files. Layer rules alone permit any usecase-to-usecase import;
 // this keeps client and daemon from importing each other, keeps the broker
-// free of every sibling use case, and limits the snapshot codec to the daemon
-// and the snapshot adapter. Test files stay exempt so composition tests can
-// wire adapters and orchestrators together.
+// free of every sibling use case. Test files stay exempt so composition tests
+// can wire adapters and orchestrators together.
 func packageImportDenied(source, target string) bool {
 	brokerPkg := modulePath + "/internal/usecase/broker"
 	clientPkg := modulePath + "/internal/usecase/client"
@@ -240,16 +235,6 @@ func packageImportDenied(source, target string) bool {
 	usecasePrefix := modulePath + "/internal/usecase/"
 	under := func(path, root string) bool {
 		return path == root || strings.HasPrefix(path, root+"/")
-	}
-	// The durable snapshot format is shared by the daemon and its one
-	// repository adapter; no other adapter or use case may depend on it.
-	if target == modulePath+"/internal/snapshotcodec" {
-		switch {
-		case strings.HasPrefix(source, modulePath+"/internal/adapters/"):
-			return source != modulePath+"/internal/adapters/snapshot"
-		case strings.HasPrefix(source, usecasePrefix):
-			return !under(source, daemonPkg)
-		}
 	}
 	switch {
 	case under(source, brokerPkg):
@@ -304,8 +289,6 @@ func classifyPackage(path string) (packageLayer, error) {
 		return layerUsecase, nil
 	case path == modulePath+"/internal/persist":
 		return layerPersist, nil
-	case path == modulePath+"/internal/snapshotcodec":
-		return layerSnapshot, nil
 	case path == modulePath+"/internal/platform":
 		return layerPlatform, nil
 	case path == modulePath+"/internal/logging":
@@ -321,6 +304,56 @@ func importPathForFile(path string) string {
 		return modulePath
 	}
 	return modulePath + "/" + strings.TrimPrefix(dir, "./")
+}
+
+// externalDependencyAllowed reports whether target has an owner and, if so,
+// whether source may import it. Among use cases, only the daemon and recovery
+// handle snapshots.
+func externalDependencyAllowed(source string, sourceLayer packageLayer, target string) (owned, allowed bool) {
+	owner := ""
+	for prefix := range externalDependencyOwners {
+		if strings.HasPrefix(target, prefix) && len(prefix) > len(owner) {
+			owner = prefix
+		}
+	}
+	if owner == "" {
+		return false, false
+	}
+	if owner == "bnema.dev/libnefer/mux/snapshot" && sourceLayer == layerUsecase &&
+		source != modulePath+"/internal/usecase/daemon" && source != modulePath+"/internal/usecase/recovery" {
+		return true, false
+	}
+	return true, slices.Contains(externalDependencyOwners[owner], sourceLayer)
+}
+
+func TestExternalDependencyFixtures(t *testing.T) {
+	const snapshot = "bnema.dev/libnefer/mux/snapshot"
+	tests := []struct {
+		name, source, target string
+		want                 bool
+	}{
+		{"daemon accepts snapshot format", "/internal/usecase/daemon", snapshot, true},
+		{"recovery accepts snapshot format", "/internal/usecase/recovery", snapshot, true},
+		{"client rejects snapshot format", "/internal/usecase/client", snapshot, false},
+		{"adapter rejects snapshot format", "/internal/adapters/ipc", snapshot, false},
+		{"port mocks accept snapshot format", "/internal/ports/mocks", snapshot, true},
+		{"port mocks reject snapshot store", "/internal/ports/mocks", snapshot + "/store", false},
+		{"app accepts snapshot store", "/internal/app", snapshot + "/store", true},
+		{"daemon rejects snapshot store", "/internal/usecase/daemon", snapshot + "/store", false},
+		{"ports rejects snapshot store", "/internal/ports", snapshot + "/store", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			layer, err := classifyPackage(modulePath + tt.source)
+			if err != nil {
+				t.Fatalf("classifyPackage: %v", err)
+			}
+			owned, allowed := externalDependencyAllowed(modulePath+tt.source, layer, tt.target)
+			if !owned || allowed != tt.want {
+				t.Fatalf("externalDependencyAllowed(%q, %q) = (%t, %t), want (true, %t)", tt.source, tt.target, owned, allowed, tt.want)
+			}
+		})
+	}
 }
 
 func inspectExternalDependencies(t *testing.T) []string {
@@ -361,24 +394,11 @@ func inspectExternalDependencies(t *testing.T) []string {
 			if err != nil {
 				continue
 			}
-			owned := false
-			for prefix, owners := range externalDependencyOwners {
-				if !strings.HasPrefix(target, prefix) {
-					continue
-				}
-				owned = true
-				allowed := false
-				for _, owner := range owners {
-					if sourceLayer == owner {
-						allowed = true
-						break
-					}
-				}
-				if !allowed {
-					violations = append(violations, fmt.Sprintf("%s: %s may not import %s", path, source, target))
-				}
-			}
-			if !owned && strings.HasPrefix(target, "bnema.dev/libnefer/mux/") {
+			owned, allowed := externalDependencyAllowed(source, sourceLayer, target)
+			switch {
+			case owned && !allowed:
+				violations = append(violations, fmt.Sprintf("%s: %s may not import %s", path, source, target))
+			case !owned && strings.HasPrefix(target, "bnema.dev/libnefer/mux/"):
 				violations = append(violations, fmt.Sprintf("%s: %s has no owner in externalDependencyOwners", path, target))
 			}
 		}

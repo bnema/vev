@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
+
 	"github.com/stretchr/testify/mock"
 
 	"bnema.dev/vev/internal/domain"
@@ -25,7 +27,7 @@ func newSnapshotRepositoryMock(t testing.TB, configure ...func(*portsmocks.MockS
 	}
 	repository.EXPECT().Publish(mock.Anything, mock.Anything).Return(nil).Maybe()
 	repository.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(ports.SnapshotGeneration{}, errors.New("unused")).Maybe()
+		Return(snapcodec.Generation{}, errors.New("unused")).Maybe()
 	repository.EXPECT().ReconcileCheckpoint(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	repository.EXPECT().DeleteIncarnation(mock.Anything, mock.Anything).Return(nil).Maybe()
 	repository.EXPECT().SnapshotIncarnations(mock.Anything).Return(nil, nil).Maybe()
@@ -213,7 +215,7 @@ func mustDurableRecords(t *testing.T, c interface {
 // tests build it as a literal and read its fields after the run.
 type recoveryRepositoryState struct {
 	mu          sync.Mutex
-	generations map[string]ports.SnapshotGeneration
+	generations map[string]snapcodec.Generation
 	errors      map[string]error
 	loads       map[string]int
 	repairs     map[string]domain.CheckpointRef
@@ -224,7 +226,7 @@ type recoveryRepositoryState struct {
 	repairCalls int
 }
 
-func (r *recoveryRepositoryState) load(name string, ref ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+func (r *recoveryRepositoryState) load(name string, ref ports.CheckpointRef) (snapcodec.Generation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.loads == nil {
@@ -235,11 +237,11 @@ func (r *recoveryRepositoryState) load(name string, ref ports.CheckpointRef) (po
 		r.onLoad()
 	}
 	if err := r.errors[name]; err != nil {
-		return ports.SnapshotGeneration{}, err
+		return snapcodec.Generation{}, err
 	}
 	generation, ok := r.generations[name]
 	if !ok || generation.Generation != ref.Generation {
-		return ports.SnapshotGeneration{}, errors.New("checkpoint unavailable")
+		return snapcodec.Generation{}, errors.New("checkpoint unavailable")
 	}
 	return generation, nil
 }
@@ -281,7 +283,7 @@ func newRecoveryRepositoryMock(t testing.TB, state *recoveryRepositoryState, con
 	}
 	overrides = append(overrides, func(m *portsmocks.MockSnapshotRepository) {
 		m.EXPECT().LoadCheckpoint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-			RunAndReturn(func(_ context.Context, _ domain.IncarnationID, name string, ref ports.CheckpointRef) (ports.SnapshotGeneration, error) {
+			RunAndReturn(func(_ context.Context, _ domain.IncarnationID, name string, ref ports.CheckpointRef) (snapcodec.Generation, error) {
 				return state.load(name, ref)
 			}).Maybe()
 		m.EXPECT().ReconcileCheckpoint(mock.Anything, mock.Anything, mock.Anything).
