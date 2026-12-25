@@ -192,11 +192,14 @@ func liveSession(d *Daemon, name string) *session {
 // real I/O: the catalogue is a file.
 func TestFailedRouteAttachKeepsAnAdoptedSession(t *testing.T) {
 	tests := []struct {
-		name    string
-		visited bool
+		name      string
+		ephemeral bool
+		visited   bool
+		kept      bool
 	}{
 		{name: "nobody else used it"},
-		{name: "another client attached and left", visited: true},
+		{name: "another client attached and left", visited: true, kept: true},
+		{name: "ephemeral, another client attached and left", ephemeral: true, visited: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,21 +207,29 @@ func TestFailedRouteAttachKeepsAnAdoptedSession(t *testing.T) {
 				d, opened := newAdoptionDaemon(t, newStubClock(t))
 				creator, _ := newTrackedConnection(t)
 				other, _ := newTrackedConnection(t)
+				hello := adoptionHello(protocol.IntentNew, "work")
+				if tt.ephemeral {
+					hello = adoptionHello(protocol.IntentEphemeral, "")
+				}
+				var name string
 				d.afterAttachmentEffectParticipantsSnapshotted = func(_ string, clients []*attachedClient) {
 					d.afterAttachmentEffectParticipantsSnapshotted = nil
+					name = liveSessions(d)[0].nameSnapshot()
 					if tt.visited {
-						visitAndDetach(t, d, "work", false)
+						visitAndDetach(t, d, name, false)
 					}
 					clients[0].replaceTransport(other)
 				}
 
-				_, _, err := d.route(adoptionHello(protocol.IntentNew, "work"), creator)
+				_, _, err := d.route(hello, creator)
 
 				require.ErrorIs(t, err, errAttachmentTransition)
-				require.Equal(t, tt.visited, liveSession(d, "work") != nil, "live session")
-				_, saved, err := opened.Catalogue.Record("work")
-				require.NoError(t, err)
-				require.Equal(t, tt.visited, saved, "saved record")
+				require.Equal(t, tt.kept, liveSession(d, name) != nil, "live session")
+				if !tt.ephemeral {
+					_, saved, err := opened.Catalogue.Record(name)
+					require.NoError(t, err)
+					require.Equal(t, tt.kept, saved, "saved record")
+				}
 			})
 		})
 	}
@@ -294,9 +305,13 @@ func TestFailedSwitchKeepsAnAdoptedSession(t *testing.T) {
 		name  string
 		visit func(t *testing.T, d *Daemon, name string)
 		kept  bool
+		// reaped marks an ephemeral session that the failed creator, the last
+		// to go, leaves to close-on-exit.
+		reaped bool
 	}{
 		{name: "nobody else used it"},
-		{name: "a visitor left", visit: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, false) }, kept: true},
+		{name: "a visitor left", visit: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, false) }, kept: true, reaped: true},
+		{name: "a visitor's client ended", visit: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, true) }, kept: true, reaped: true},
 		{name: "a visitor is attached", visit: func(t *testing.T, d *Daemon, name string) {
 			tr, _ := newTrackedConnection(t)
 			_, _, err := d.route(adoptionHello(protocol.IntentAttach, name), tr)
@@ -322,7 +337,8 @@ func TestFailedSwitchKeepsAnAdoptedSession(t *testing.T) {
 							require.Nil(t, ac.routeCreatedCore, "a later attach must count as an adoption")
 						}
 					}
-					require.Equal(t, visitor.kept, liveSession(d, name) != nil, "live session")
+					kept := visitor.kept && !(creation.ephemeral && visitor.reaped)
+					require.Equal(t, kept, liveSession(d, name) != nil, "live session")
 					if !creation.ephemeral {
 						_, saved, err := opened.Catalogue.Record(name)
 						require.NoError(t, err)
@@ -352,6 +368,56 @@ func TestSuccessfulSwitchForgetsTheCreation(t *testing.T) {
 
 				require.NotSame(t, sess, ac.currentSession())
 				require.Nil(t, ac.routeCreatedCore)
+			})
+		})
+	}
+}
+
+// TestFailedCreatorReapsAnAbandonedEphemeralSession fails the creator of an
+// ephemeral session after somebody else attached to it.
+//
+// real I/O: the catalogue is a file.
+func TestFailedCreatorReapsAnAbandonedEphemeralSession(t *testing.T) {
+	tests := []struct {
+		name string
+		use  func(t *testing.T, d *Daemon, name string)
+		kept bool
+	}{
+		{name: "nobody else used it"},
+		{name: "a visitor's client ended", use: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, true) }},
+		// The creator is then the last to go, and it does not choose to keep it.
+		{name: "a visitor detached", use: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, false) }},
+		{name: "a visitor is attached", use: func(t *testing.T, d *Daemon, name string) {
+			tr, _ := newTrackedConnection(t)
+			_, _, err := d.route(adoptionHello(protocol.IntentAttach, name), tr)
+			require.NoError(t, err)
+		}, kept: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				clock, timers := newSignalClock(t, 64)
+				d, _ := newAdoptionDaemon(t, clock)
+				creator, creatorLog := newHandshakeBlockingConnection(t, true)
+				done := make(chan struct{})
+				go func() {
+					d.handleHello(creator, adoptionHello(protocol.IntentEphemeral, ""))
+					close(done)
+				}()
+				<-creatorLog.welcome
+				budget := <-timers
+				live := liveSessions(d)
+				require.Len(t, live, 1)
+				name := live[0].nameSnapshot()
+				if tt.use != nil {
+					tt.use(t, d, name)
+				}
+
+				budget.ch <- time.Time{}
+				requireReceived(t, done, "the creator's handshake did not end")
+				d.attachmentCleanupWg.Wait()
+
+				require.Equal(t, tt.kept, liveSession(d, name) != nil, "live session")
 			})
 		})
 	}

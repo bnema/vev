@@ -576,9 +576,13 @@ func (d *Daemon) endSessionCreation(ac *attachedClient) {
 }
 
 // rollBackCreatedSession removes a session on behalf of the client that created
-// it and could not attach to it, unless somebody else used it meanwhile.
+// it and could not attach to it, unless somebody else used it meanwhile. An
+// ephemeral session that stays for that reason alone, with nobody attached,
+// is then left to close-on-exit: the creator was the last to go.
 func (d *Daemon) rollBackCreatedSession(sess *session, purge bool) error {
-	return d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, purge)
+	err := d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, purge)
+	d.reapAbandonedEphemeral(sess)
+	return err
 }
 
 // createSessionAndSwitchForAttachment creates no target until the initiating role
