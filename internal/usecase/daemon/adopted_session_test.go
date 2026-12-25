@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"crypto/rand"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -603,5 +605,22 @@ func TestReapKeepsASessionWithAClientParkedMeanwhile(t *testing.T) {
 
 		require.True(t, parked, "the visitor was not parked during the reap")
 		require.Same(t, sess, liveSession(d, "0"))
+	})
+}
+
+// real I/O: the catalogue is a file.
+func TestRollBackDoesNotReportARemovedSessionAsReaped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, _ := newAdoptionDaemon(t, newStubClock(t))
+		var logs bytes.Buffer
+		d.log = slog.New(slog.NewTextHandler(&logs, nil))
+		sess, err := createSessionForTest(d, "work", false, "/tmp", defaultAdoptionSize, terminalEnv{}, d.baseEnv)
+		require.NoError(t, err)
+
+		require.NoError(t, d.rollBackCreatedSession(sess, true))
+		d.sessWg.Wait()
+
+		require.Nil(t, liveSession(d, "work"))
+		require.NotContains(t, logs.String(), "ephemeral session gone")
 	})
 }

@@ -581,7 +581,9 @@ func (d *Daemon) endSessionCreation(ac *attachedClient) {
 // is then left to close-on-exit: the creator was the last to go.
 func (d *Daemon) rollBackCreatedSession(sess *session, purge bool) error {
 	err := d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, purge)
-	d.reapAbandonedEphemeral(sess)
+	if d.sessionRegistered(sess) {
+		d.reapAbandonedEphemeral(sess)
+	}
 	return err
 }
 
