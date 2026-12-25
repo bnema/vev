@@ -30,7 +30,7 @@ go test ./internal/adapters/ipc ./internal/usecase/daemon -run '^$' -bench=. -be
 
 The exhaustive production matrix and separate test-import policy are enforced by `boundary_test.go`; package ownership is documented in `docs/architecture.md`.
 
-- Production use cases import only `internal/ports`, semantic `internal/protocol` packages, `internal/domain`, `internal/snapshotcodec` (daemon only), approved sibling use cases, and the pure libraries `bnema.dev/libnefer/vt`, `bnema.dev/libnefer/mux/agent`, and `bnema.dev/libnefer/mux/layout`.
+- Production use cases import only `internal/ports`, semantic `internal/protocol` packages, `internal/domain`, `internal/snapshotcodec` (daemon only), approved sibling use cases, and the pure libraries `bnema.dev/libnefer/vt`, `bnema.dev/libnefer/mux/agent`, `bnema.dev/libnefer/mux/fuzzy`, and `bnema.dev/libnefer/mux/layout`.
 - Production use cases never import `internal/protocol/wire`, concrete adapters, `internal/app`, `internal/persist`, or `internal/platform`.
 - `internal/ports` owns application seams, not codecs, raw frames, environment policy, or worker implementations.
 

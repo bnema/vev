@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"bnema.dev/vev/internal/usecase/fuzzy"
+	"bnema.dev/libnefer/mux/fuzzy"
 )
 
 // Match is a fuzzy-matched immutable palette result.

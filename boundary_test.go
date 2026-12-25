@@ -76,6 +76,7 @@ var externalDependencyOwners = map[string][]packageLayer{
 	// imports. A mux package without an entry here is refused everywhere.
 	"bnema.dev/libnefer/mux/agent":    {layerUsecase},
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
+	"bnema.dev/libnefer/mux/fuzzy":    {layerUsecase},
 	"bnema.dev/libnefer/mux/kv":       {layerPersist},
 	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase, layerSnapshot},
 	"bnema.dev/libnefer/mux/pty":      {layerAdapter},
