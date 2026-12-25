@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"bnema.dev/libnefer/mux/kv"
 	"bnema.dev/vev/internal/domain"
-	"bnema.dev/vev/pkg/kv"
 )
 
 const legacyRecordWireVersion = 5

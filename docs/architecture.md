@@ -49,7 +49,6 @@ Every result keeps its request ID for strict correlation.
 - `internal/adapters/uiterm`: owns the immutable VT mirror/snapshot and deterministic headless terminal. The concrete terminal writer (`adapters/term`) taps successful writes and flushes into this sink only when observation is enabled.
 - `internal/adapters`: IPC, SSH and QUIC carriage, PTY, terminal, VT-backed UI terminal/observation, JSONL UI-driver sockets, persistence-facing, broker-wire, and observability implementations. `bnema.dev/libnefer/mux/frame` owns the shared 4-byte big-endian length framing of one complete Protobuf envelope used by every stream carriage.
 - `internal/app`: CLI parsing and composition. It selects local or remote carriage, wraps raw dialers with `sessionwire`, and injects typed ports into use cases. The UI driver keeps no endpoint authority of its own: it composes the process' production broker connector and delegates every transport, daemon, and session decision to the broker.
-- `pkg`: reusable packages that never import `internal`.
 
 ## Dependency direction
 

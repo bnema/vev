@@ -33,27 +33,25 @@ const (
 	layerSnapshot    packageLayer = "snapshot-codec"
 	layerPlatform    packageLayer = "platform"
 	layerLogging     packageLayer = "logging"
-	layerPkg         packageLayer = "pkg"
 	layerTestSupport packageLayer = "test-support"
 )
 
 var productionDependencies = map[packageLayer]map[packageLayer]bool{
 	layerRoot:      {layerApp: true},
-	layerCommand:   {layerPkg: true},
-	layerScript:    {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerPkg: true},
-	layerApp:       {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerUsecase: true, layerPersist: true, layerSnapshot: true, layerPlatform: true, layerLogging: true, layerPkg: true},
-	layerAdapter:   {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerSnapshot: true, layerPlatform: true, layerPkg: true},
+	layerCommand:   {},
+	layerScript:    {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true},
+	layerApp:       {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerUsecase: true, layerPersist: true, layerSnapshot: true, layerPlatform: true, layerLogging: true},
+	layerAdapter:   {layerAdapter: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerWire: true, layerSnapshot: true, layerPlatform: true},
 	layerUsecase:   {layerUsecase: true, layerDomain: true, layerPorts: true, layerProtocol: true, layerCatalogue: true, layerSnapshot: true},
 	layerPorts:     {layerDomain: true, layerProtocol: true, layerCatalogue: true},
 	layerProtocol:  {layerDomain: true},
 	layerCatalogue: {layerDomain: true, layerProtocol: true},
 	layerWire:      {layerDomain: true, layerProtocol: true},
 	layerDomain:    {layerDomain: true},
-	layerPersist:   {layerDomain: true, layerPorts: true, layerProtocol: true, layerPkg: true},
+	layerPersist:   {layerDomain: true, layerPorts: true, layerProtocol: true},
 	layerSnapshot:  {layerDomain: true, layerPorts: true},
 	layerPlatform:  {},
-	layerLogging:   {layerPkg: true},
-	layerPkg:       {layerPkg: true},
+	layerLogging:   {},
 }
 
 func TestImportBoundaries(t *testing.T) {
@@ -78,11 +76,12 @@ var externalDependencyOwners = map[string][]packageLayer{
 	// imports. A mux package without an entry here is refused everywhere.
 	"bnema.dev/libnefer/mux/agent":    {layerUsecase},
 	"bnema.dev/libnefer/mux/frame":    {layerAdapter},
+	"bnema.dev/libnefer/mux/kv":       {layerPersist},
 	"bnema.dev/libnefer/mux/layout":   {layerDomain, layerUsecase, layerSnapshot},
 	"bnema.dev/libnefer/mux/pty":      {layerAdapter},
 	"bnema.dev/libnefer/mux/quic":     {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/rawterm":  {layerAdapter, layerApp, layerCommand},
-	"bnema.dev/libnefer/mux/safedir":  {layerAdapter, layerApp, layerCommand, layerLogging, layerPkg},
+	"bnema.dev/libnefer/mux/safedir":  {layerAdapter, layerApp, layerCommand, layerLogging},
 	"bnema.dev/libnefer/mux/ssh":      {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/sshquic":  {layerAdapter, layerApp},
 	"bnema.dev/libnefer/mux/unixsock": {layerAdapter},
@@ -105,7 +104,6 @@ func TestImportBoundaryNegativeFixtures(t *testing.T) {
 		{"usecase rejects wire", modulePath + "/internal/usecase/daemon", modulePath + "/internal/protocol/wire", false, false},
 		{"usecase rejects adapter", modulePath + "/internal/usecase/client", modulePath + "/internal/adapters/ipc", false, false},
 		{"domain rejects ports", modulePath + "/internal/domain", modulePath + "/internal/ports", false, false},
-		{"pkg rejects internal", modulePath + "/pkg/kv", modulePath + "/internal/domain", false, false},
 		{"snapshot adapter accepts codec", modulePath + "/internal/adapters/snapshot", modulePath + "/internal/snapshotcodec", false, true},
 		{"daemon accepts snapshot codec", modulePath + "/internal/usecase/daemon", modulePath + "/internal/snapshotcodec", false, true},
 		{"other adapter rejects snapshot codec", modulePath + "/internal/adapters/ipc", modulePath + "/internal/snapshotcodec", false, false},
@@ -115,7 +113,6 @@ func TestImportBoundaryNegativeFixtures(t *testing.T) {
 		{"snapshot adapter rejects usecase", modulePath + "/internal/adapters/snapshot", modulePath + "/internal/usecase/daemon", false, false},
 		{"other adapter rejects usecase", modulePath + "/internal/adapters/ipc", modulePath + "/internal/usecase/client", false, false},
 		{"usecase test may use wire fixture", modulePath + "/internal/usecase/client", modulePath + "/internal/protocol/wire", true, true},
-		{"pkg test still rejects internal", modulePath + "/pkg/kv", modulePath + "/internal/domain", true, false},
 		// P1.1 broker ownership: broker consumes ports/protocol/domain
 		// (catalogue counts as protocol family) and no sibling use case.
 		{"broker accepts ports", modulePath + "/internal/usecase/broker", modulePath + "/internal/ports", false, true},
@@ -217,7 +214,7 @@ func dependencyAllowed(source, target string, testFile bool) (bool, error) {
 		return false, err
 	}
 	if testFile {
-		return sourceLayer != layerPkg, nil
+		return true, nil
 	}
 	if sourceLayer == layerTestSupport {
 		return testSupportDependencyAllowed(source, targetLayer), nil
@@ -311,8 +308,6 @@ func classifyPackage(path string) (packageLayer, error) {
 		return layerPlatform, nil
 	case path == modulePath+"/internal/logging":
 		return layerLogging, nil
-	case path == modulePath+"/pkg" || strings.HasPrefix(path, modulePath+"/pkg/"):
-		return layerPkg, nil
 	default:
 		return "", fmt.Errorf("unclassified package %q", path)
 	}
@@ -350,9 +345,9 @@ func inspectExternalDependencies(t *testing.T) []string {
 			violations = append(violations, path+": "+err.Error())
 			return nil
 		}
-		// Test files may use any external dependency except inside pkg,
-		// mirroring the internal test-import policy.
-		if strings.HasSuffix(path, "_test.go") && sourceLayer != layerPkg {
+		// Test files may use any external dependency, mirroring the
+		// internal test-import policy.
+		if strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)

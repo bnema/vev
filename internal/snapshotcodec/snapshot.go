@@ -26,7 +26,7 @@ type Tab struct {
 }
 
 // Pane captures terminal state as opaque, canonical VT blobs. Snapshot owns
-// their length framing and order; pkg/vt owns their contents and validation.
+// their length framing and order; libnefer/vt owns their contents and validation.
 type Pane struct {
 	ID           layout.PaneID
 	StableID     string
