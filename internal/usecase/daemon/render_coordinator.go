@@ -101,6 +101,31 @@ type syncBatch struct {
 	renderable func() bool
 	force      func()
 	lane       timerLane
+	hold       syncHoldTimes
+	// due is the hold deadline the watchdog timer is currently armed for.
+	due time.Time
+	// shortened wakes the watchdog when the deadline moves before due.
+	shortened chan struct{}
+}
+
+// syncHoldTimes dates one held synchronized update. It follows the pane across
+// owners, so a move neither restarts nor shortens the hold.
+type syncHoldTimes struct {
+	started, lastOutput time.Time
+	// restarted records that a read ended the held update and began another:
+	// output no longer belongs to the update that started the hold.
+	restarted bool
+}
+
+func (h syncHoldTimes) deadline() time.Time {
+	if h.restarted {
+		return h.started.Add(syncIdleTimeout)
+	}
+	idle := h.lastOutput.Add(syncIdleTimeout)
+	if ceiling := h.started.Add(maxSyncUpdateDuration); ceiling.Before(idle) {
+		return ceiling
+	}
+	return idle
 }
 
 func detachSyncBatchLocked(batch *syncBatch) *timerToken { return batch.lane.detachLocked() }
@@ -442,6 +467,19 @@ func (c *renderCoordinator) noteSyncBeginWithRenderability(p *pane, gen uint64, 
 // detached while doing so. Callers that already own pane.mu defer finish until
 // after releasing the parsing fence.
 func (c *renderCoordinator) beginSyncBatchWithRenderability(p *pane, gen uint64, renderable func() bool, force ...func()) syncTimerCleanup {
+	return c.resumeSyncBatch(p, gen, syncHoldTimes{}, renderable, force...)
+}
+
+// resumeSyncBatch is beginSyncBatchWithRenderability for an update that is
+// already held since hold.started; a zero hold starts now.
+func (c *renderCoordinator) resumeSyncBatch(p *pane, gen uint64, hold syncHoldTimes, renderable func() bool, force ...func()) syncTimerCleanup {
+	var now time.Time
+	if c.opts.clock != nil {
+		now = c.opts.clock.Now()
+	}
+	if hold == (syncHoldTimes{}) {
+		hold = syncHoldTimes{started: now, lastOutput: now}
+	}
 	var cleanup syncTimerCleanup
 	c.mu.Lock()
 	if c.torndown {
@@ -454,7 +492,8 @@ func (c *renderCoordinator) beginSyncBatchWithRenderability(p *pane, gen uint64,
 	if previous := c.syncBatches[p]; previous != nil {
 		cleanup.add(detachSyncBatchLocked(previous))
 	}
-	batch := &syncBatch{generation: gen, renderable: renderable}
+	batch := &syncBatch{generation: gen, renderable: renderable, hold: hold, due: hold.deadline(), shortened: make(chan struct{}, 1)}
+	delay := batch.due.Sub(now)
 	if len(force) != 0 {
 		batch.force = force[0]
 	}
@@ -468,7 +507,7 @@ func (c *renderCoordinator) beginSyncBatchWithRenderability(p *pane, gen uint64,
 
 	// Both timer operations are external. A reentrant callback may replace or
 	// remove batch; identity validation below rejects this stale timer.
-	timer := clock.NewTimer(maxSyncUpdateDuration)
+	timer := clock.NewTimer(delay)
 	timerC := timer.C()
 	c.mu.Lock()
 	valid := !c.torndown && c.syncBatches[p] == batch && batch.generation == gen && batch.lane.generation == 0
@@ -478,7 +517,12 @@ func (c *renderCoordinator) beginSyncBatchWithRenderability(p *pane, gen uint64,
 		token = batch.lane.publishLocked(gen, timer)
 		valid = token != nil
 		if valid {
-			c.supervisor.startLocked(token, timerC, func() { c.runSyncWatchdog(p, batch, token) })
+			c.supervisor.startTaskLocked(func() {
+				defer close(token.done)
+				if c.awaitSyncDeadline(p, batch, token, timerC) {
+					c.runSyncWatchdog(p, batch, token)
+				}
+			})
 		}
 	}
 	c.mu.Unlock()
@@ -488,33 +532,88 @@ func (c *renderCoordinator) beginSyncBatchWithRenderability(p *pane, gen uint64,
 	return cleanup
 }
 
+// noteSyncOutput records output received inside a held update; restarted
+// reports that it ended an update and left another open. It calls no Timer
+// method: only the watchdog rearms its timer.
+func (c *renderCoordinator) noteSyncOutput(p *pane, gen uint64, restarted bool) {
+	if c.opts.clock == nil {
+		return
+	}
+	now := c.opts.clock.Now()
+	c.mu.Lock()
+	if batch := c.syncBatches[p]; batch != nil && batch.generation == gen {
+		batch.hold.lastOutput = now
+		batch.hold.restarted = batch.hold.restarted || restarted
+		if batch.hold.deadline().Before(batch.due) {
+			select {
+			case batch.shortened <- struct{}{}:
+			default:
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
 // detachSyncBatchGeneration removes only the exact pane generation. It returns
 // timer cleanup to the caller so no Timer method runs under an enclosing pane
-// or coordinator lock.
-func (c *renderCoordinator) detachSyncBatchGeneration(p *pane, gen uint64) syncTimerCleanup {
+// or coordinator lock, and the removed batch's hold times (zero if none).
+func (c *renderCoordinator) detachSyncBatchGeneration(p *pane, gen uint64) (syncTimerCleanup, syncHoldTimes) {
 	var cleanup syncTimerCleanup
+	var hold syncHoldTimes
 	c.mu.Lock()
 	batch := c.syncBatches[p]
 	if batch != nil && batch.generation == gen {
 		delete(c.syncBatches, p)
 		c.syncRegistryVersion++
 		cleanup.add(detachSyncBatchLocked(batch))
+		hold = batch.hold
 	}
 	c.mu.Unlock()
-	return cleanup
+	return cleanup, hold
+}
+
+// awaitSyncDeadline waits until the hold deadline, rearming the watchdog as
+// output postpones or shortens it. It reports false once the batch is obsolete.
+func (c *renderCoordinator) awaitSyncDeadline(p *pane, batch *syncBatch, token *timerToken, timerC <-chan time.Time) bool {
+	rearmed := false
+	for {
+		expired := false
+		select {
+		case <-timerC:
+			expired = true
+		case <-batch.shortened:
+		case <-token.cancel:
+			// Detach stops the timer, possibly before a Reset below.
+			if rearmed {
+				token.timer.Stop()
+			}
+			return false
+		}
+		c.mu.Lock()
+		valid := !c.torndown && c.syncBatches[p] == batch && batch.generation == token.generation && batch.lane.token == token
+		due := batch.hold.deadline()
+		postponed := due.After(batch.due)
+		batch.due = due
+		c.mu.Unlock()
+		if !valid {
+			return false
+		}
+		if expired && !postponed {
+			return true
+		}
+		remaining := due.Sub(c.opts.clock.Now())
+		if remaining <= 0 {
+			return true
+		}
+		token.timer.Reset(remaining)
+		rearmed = true
+	}
 }
 
 func (c *renderCoordinator) runSyncWatchdog(p *pane, batch *syncBatch, token *timerToken) {
 	// Keep the batch registered while force runs. A concurrent render must
 	// continue to observe the synchronized-output gate until the VT has
 	// authoritatively closed the batch.
-	c.mu.Lock()
-	current := c.syncBatches[p]
-	valid := !c.torndown && current == batch && current.generation == token.generation && current.lane.token == token
-	c.mu.Unlock()
-	if !valid {
-		return
-	}
 	if batch.force != nil {
 		batch.force()
 	}
@@ -523,8 +622,8 @@ func (c *renderCoordinator) runSyncWatchdog(p *pane, batch *syncBatch, token *ti
 	// generation, or tear down the coordinator. Remove only the exact
 	// snapshot that expired, then publish one urgent completion wake.
 	c.mu.Lock()
-	current = c.syncBatches[p]
-	valid = !c.torndown && current == batch && current.generation == token.generation && current.lane.token == token
+	current := c.syncBatches[p]
+	valid := !c.torndown && current == batch && current.generation == token.generation && current.lane.token == token
 	var stopped *timerToken
 	if valid {
 		delete(c.syncBatches, p)

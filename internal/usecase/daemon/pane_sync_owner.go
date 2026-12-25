@@ -14,9 +14,12 @@ func (d *Daemon) migratePaneSyncOwnerLocked(p *pane, oldOwner, newOwner paneEffe
 	}
 
 	oldGeneration := p.syncGen
+	var hold syncHoldTimes
 	if oldOwner.owner != nil && oldOwner.owner.session != nil {
 		if coordinator := oldOwner.owner.session.renderCoordinator(); coordinator != nil {
-			cleanup.append(coordinator.detachSyncBatchGeneration(p, oldGeneration))
+			detached, held := coordinator.detachSyncBatchGeneration(p, oldGeneration)
+			cleanup.append(detached)
+			hold = held
 		}
 	}
 	p.syncGen = 0
@@ -42,6 +45,6 @@ func (d *Daemon) migratePaneSyncOwnerLocked(p *pane, oldOwner, newOwner paneEffe
 		}
 		p.mu.Unlock()
 	}
-	cleanup.append(coordinator.beginSyncBatchWithRenderability(p, generation, renderable, forceEnd))
+	cleanup.append(coordinator.resumeSyncBatch(p, generation, hold, renderable, forceEnd))
 	return cleanup
 }

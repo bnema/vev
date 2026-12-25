@@ -51,7 +51,7 @@ func newCoordinatorMockClock(t *testing.T, capacity int) *coordinatorMockClock {
 		return d == protocol.HandshakeTimeout ||
 			d == urgentRenderDeadline ||
 			(d >= minOutputRenderDeadline && d <= maxOutputRenderDeadline) ||
-			d == maxSyncUpdateDuration ||
+			d == syncIdleTimeout ||
 			d == time.Second ||
 			d == 15*time.Minute
 	})).RunAndReturn(func(d time.Duration) ports.Timer {
@@ -139,6 +139,10 @@ func TestRenderCoordinatorTimerCallbacksReenterCoordinator(t *testing.T) {
 			}).Return(true).Once()
 			return timer
 		}).Times(3)
+		clock.EXPECT().Now().Run(func() {
+			_ = rc.resizeSnapshot()
+			_ = rc.burstMetricsSnapshot()
+		}).Return(time.Time{}).Once() // sync begin dates the hold
 		rc = newRenderCoordinator(renderCoordinatorOptions{clock: clock})
 		ac := &attachedClient{}
 		rc.attach(ac)
@@ -686,7 +690,7 @@ func TestRenderCoordinatorSyncGateFollowsDynamicRenderability(t *testing.T) {
 			// is meant to force a wake and would break the gate under test.
 			fired := 0
 			for _, timer := range h.armedTimers(t) {
-				if timer.duration != maxSyncUpdateDuration {
+				if timer.duration != syncIdleTimeout {
 					timer.ch <- time.Time{}
 					fired++
 				}
@@ -767,7 +771,7 @@ func TestRenderCoordinatorSynchronizedOutput(t *testing.T) {
 			h.rc.noteSyncBegin(nil, 1)
 			watchdogs := h.armedTimers(t)
 			require.NotEmpty(t, watchdogs, "sync begin must arm the completion watchdog")
-			require.Equal(t, maxSyncUpdateDuration, watchdogs[len(watchdogs)-1].duration)
+			require.Equal(t, syncIdleTimeout, watchdogs[len(watchdogs)-1].duration)
 
 			h.rc.invalidate(renderInvalidation{class: invalidateOutput, reset: true})
 			timers := h.armedTimers(t)

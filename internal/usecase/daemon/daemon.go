@@ -26,8 +26,14 @@ import (
 // Scheduler debounce bounds. Idle updates use the minimum for low latency;
 // sustained floods step toward the maximum to reduce frame/syscall pressure.
 const (
-	minDebounceInterval   = 2 * time.Millisecond
-	maxSyncUpdateDuration = 500 * time.Millisecond
+	minDebounceInterval = 2 * time.Millisecond
+	// A synchronized update holds rendering while its pane keeps producing
+	// output: syncIdleTimeout of silence releases it, and
+	// maxSyncUpdateDuration from its start releases it in any case. Once a read
+	// ends the update and begins another, the hold ends syncIdleTimeout after
+	// it began, so a stream of short updates keeps refreshing.
+	syncIdleTimeout       = 500 * time.Millisecond
+	maxSyncUpdateDuration = 3 * time.Second
 )
 
 const debounceInterval = minDebounceInterval

@@ -155,6 +155,12 @@ func (d *Daemon) processPanePTYData(p *pane, data []byte, bufferDuringApply bool
 			effects.syncEnded = effects.renderCoordinator != nil && effects.renderCoordinator.removeSyncEnd(p, p.syncGen, true)
 		}
 	}
+	if effects.wasSyncing && effects.isSyncing && effects.renderCoordinator != nil {
+		// An end sequence cut between two reads is missed here, and the next
+		// whole one marks the hold. If all are cut, only the ceiling releases it.
+		restarted := bytes.Contains(data, []byte(renderer.SyncEndCSI))
+		effects.renderCoordinator.noteSyncOutput(p, p.syncGen, restarted)
+	}
 	effects.attention = p.ptyAttention
 	effects.bell = p.ptyBell
 	p.ptyAttention, p.ptyBell = false, false
