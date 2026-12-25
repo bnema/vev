@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	bnema.dev/libnefer/mux v0.2.0
-	bnema.dev/libnefer/vt v0.13.0
+	bnema.dev/libnefer/vt v0.14.0
 	github.com/bnema/kvconf v0.1.2
 	github.com/coder/websocket v1.8.15
 	github.com/rivo/uniseg v0.4.7
