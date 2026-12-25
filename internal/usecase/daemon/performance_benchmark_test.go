@@ -330,13 +330,13 @@ func TestPerformanceFixtureSnapshotCaptureRetainsSealedHistory(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, first.tabs, 1)
 	require.Len(t, first.tabs[0].panes, 2)
-	require.Equal(t, perfHistoryRows, first.tabs[0].panes[0].sealed.Len())
-	require.Positive(t, first.tabs[0].panes[0].sealed.ChunkCount())
+	require.Equal(t, perfHistoryRows, first.tabs[0].panes[0].terminal.History.Len())
+	require.Positive(t, first.tabs[0].panes[0].terminal.History.ChunkCount())
 
 	second, ok := fixture.d.captureSnapshotState(fixture.sess, 2)
 	require.True(t, ok)
 	secondPane := capturePaneByID(second, first.tabs[0].panes[0].id)
-	if secondPane == nil || first.tabs[0].panes[0].sealed.Chunk(0) != secondPane.sealed.Chunk(0) {
+	if secondPane == nil || first.tabs[0].panes[0].terminal.History.Chunk(0) != secondPane.terminal.History.Chunk(0) {
 		t.Fatal("unchanged sealed history chunk was not reused across captures")
 	}
 }
@@ -506,7 +506,7 @@ func benchmarkDaemonSnapshotCapture(b *testing.B) {
 				b.Fatal("invalid snapshot capture fixture")
 			}
 			firstPane := first.tabs[0].panes[0]
-			firstChunk := firstPane.sealed.Chunk(0)
+			firstChunk := firstPane.terminal.History.Chunk(0)
 			captures := 0
 			var last *snapshotCapture
 			b.ReportAllocs()
@@ -520,7 +520,7 @@ func benchmarkDaemonSnapshotCapture(b *testing.B) {
 			}
 			b.StopTimer()
 			lastPane := capturePaneByID(last, firstPane.id)
-			if captures != b.N || !validBenchmarkCapture(last) || lastPane == nil || lastPane.sealed.Chunk(0) != firstChunk {
+			if captures != b.N || !validBenchmarkCapture(last) || lastPane == nil || lastPane.terminal.History.Chunk(0) != firstChunk {
 				b.Fatal("snapshot capture did not preserve immutable sealed history")
 			}
 			b.ReportMetric(float64(capturePaneCount(last)), "capturepanes/op")
@@ -735,7 +735,7 @@ func benchmarkDaemonSnapshotRestore(b *testing.B) {
 }
 
 func validBenchmarkCapture(capture *snapshotCapture) bool {
-	return capture != nil && len(capture.tabs) > 0 && len(capture.tabs[0].panes) > 0 && capture.tabs[0].panes[0].sealed.Len() == 10_000 && capture.tabs[0].panes[0].sealed.ChunkCount() > 0
+	return capture != nil && len(capture.tabs) > 0 && len(capture.tabs[0].panes) > 0 && capture.tabs[0].panes[0].terminal.History.Len() == 10_000 && capture.tabs[0].panes[0].terminal.History.ChunkCount() > 0
 }
 
 func snapshotGeneration(publication snapcodec.Publication) snapcodec.Generation {

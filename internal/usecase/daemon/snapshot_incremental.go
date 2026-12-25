@@ -121,23 +121,23 @@ func (d *Daemon) incrementalPublication(capture *snapshotCapture) (snapcodec.Pub
 		for _, pane := range tab.panes {
 			// transcript was copied under pane.mu. Marshal it here in the worker,
 			// after all pane and session locks have been released.
-			transcript, err := pane.transcript.Marshal()
+			transcript, err := pane.terminal.Screen.Marshal()
 			if err != nil {
 				return snapcodec.Publication{}, fmt.Errorf("snapshot recovery transcript: %w", err)
 			}
 			outPane := snapcodec.ManifestPane{ID: pane.id, StableID: pane.stableID, Cwd: pane.cwd, Process: pane.process}
-			for i := 0; i < pane.sealed.ChunkCount(); i++ {
-				ref, object, err := snapshotChunkObject(capture, pane.sealed.Chunk(i))
+			for i := 0; i < pane.terminal.History.ChunkCount(); i++ {
+				ref, object, err := snapshotChunkObject(capture, pane.terminal.History.Chunk(i))
 				if err != nil {
 					return snapcodec.Publication{}, fmt.Errorf("snapshot history chunk: %w", err)
 				}
 				outPane.Sealed = append(outPane.Sealed, ref)
-				capture.sealedRefs[pane.sealed.Chunk(i)] = ref
+				capture.sealedRefs[pane.terminal.History.Chunk(i)] = ref
 				if object != nil {
 					objects = append(objects, *object)
 				}
 			}
-			tail, err := marshalSnapshotTail(pane.tail)
+			tail, err := marshalSnapshotTail(pane.terminal.History.Tail())
 			if err != nil {
 				return snapcodec.Publication{}, err
 			}
@@ -240,8 +240,8 @@ func collectSnapshotCaptureChunks(referenced map[*vt.HistoryChunk]struct{}, capt
 	}
 	for _, tab := range capture.tabs {
 		for _, pane := range tab.panes {
-			for i := 0; i < pane.sealed.ChunkCount(); i++ {
-				if chunk := pane.sealed.Chunk(i); chunk != nil {
+			for i := 0; i < pane.terminal.History.ChunkCount(); i++ {
+				if chunk := pane.terminal.History.Chunk(i); chunk != nil {
 					referenced[chunk] = struct{}{}
 				}
 			}

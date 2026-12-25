@@ -67,14 +67,10 @@ type snapshotCapturePane struct {
 	id       layout.PaneID
 	stableID string
 	cwd      string
-	// Sealed identities and the copied mutable tail are retained separately, so
-	// capture never rotates a live mutable tail merely to persist it.
-	sealed vt.HistorySnapshotView
-	tail   vt.HistoryView
-	// transcript is an owned copy taken while pane.mu is held. It must be
-	// marshaled only after that lock has been released.
-	transcript vt.RecoveryTranscriptSnapshot
-	process    *snapcodec.Process
+	// terminal is copied while pane.mu is held. It must be encoded only after
+	// that lock has been released.
+	terminal snapcodec.PaneCapture
+	process  *snapcodec.Process
 }
 
 // snapshotFailureSignature classifies a persistence failure without retaining

@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	vt "bnema.dev/libnefer/vt"
 	renderer "bnema.dev/libnefer/vt/ansi"
 )
@@ -72,11 +73,9 @@ func snapshotCacheCapture(sess *session, history vt.HistorySnapshotView, generat
 			cols:     1,
 			rows:     1,
 			panes: []snapshotCapturePane{{
-				id:         "pane",
-				stableID:   "pane",
-				sealed:     history,
-				tail:       history.Tail(),
-				transcript: vt.NewScreen(1, 1).RecoveryTranscriptSnapshot(),
+				id:       "pane",
+				stableID: "pane",
+				terminal: snapcodec.PaneCapture{History: history, Screen: vt.NewScreen(1, 1).RecoveryTranscriptSnapshot()},
 			}},
 		}},
 	}

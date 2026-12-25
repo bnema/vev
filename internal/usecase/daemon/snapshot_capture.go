@@ -203,12 +203,10 @@ func (d *Daemon) captureSnapshotState(sess *session, generation uint64) (*snapsh
 			p.mu.Lock()
 			pty := p.pty
 			paneCapture := snapshotCapturePane{
-				id:         p.id,
-				stableID:   p.stableID,
-				transcript: p.screen.RecoveryTranscriptSnapshot(),
+				id:       p.id,
+				stableID: p.stableID,
+				terminal: snapcodec.CapturePane(p.screen),
 			}
-			paneCapture.sealed = p.history.SnapshotView()
-			paneCapture.tail = paneCapture.sealed.Tail()
 			p.mu.Unlock()
 			facts, retained := p.retainedFacts()
 			if !retained {

@@ -157,7 +157,7 @@ func TestMarkSnapshotCaptureObjectsPublishedReleasesCachedEncoding(t *testing.T)
 		transcript := vt.NewScreen(1, 1).RecoveryTranscriptSnapshot()
 		d := New(nil, nil, nil)
 		sess := newSnapshotTestSession(t, "work", false, "/work")
-		capture := &snapshotCapture{session: sess, name: "work", incarnation: domain.IncarnationID{1}, generation: 1, tabs: []snapshotCaptureTab{{stableID: "t", cols: 1, rows: 1, panes: []snapshotCapturePane{{id: "p", stableID: "p", sealed: view, tail: view.Tail(), transcript: transcript}}}}}
+		capture := &snapshotCapture{session: sess, name: "work", incarnation: domain.IncarnationID{1}, generation: 1, tabs: []snapshotCaptureTab{{stableID: "t", cols: 1, rows: 1, panes: []snapshotCapturePane{{id: "p", stableID: "p", terminal: snapcodec.PaneCapture{History: view, Screen: transcript}}}}}}
 
 		_, err := d.incrementalPublication(capture)
 		require.NoError(t, err)
@@ -191,7 +191,7 @@ func TestIncrementalPublicationReusesSealedChunkObject(t *testing.T) {
 		transcript := vt.NewScreen(1, 1).RecoveryTranscriptSnapshot()
 		d := New(nil, nil, nil)
 		sess := newSnapshotTestSession(t, "work", false, "/work")
-		capture := &snapshotCapture{session: sess, name: "work", incarnation: domain.IncarnationID{1}, generation: 1, tabs: []snapshotCaptureTab{{stableID: "t", cols: 1, rows: 1, panes: []snapshotCapturePane{{id: "p", stableID: "p", sealed: view, tail: view.Tail(), transcript: transcript}}}}}
+		capture := &snapshotCapture{session: sess, name: "work", incarnation: domain.IncarnationID{1}, generation: 1, tabs: []snapshotCaptureTab{{stableID: "t", cols: 1, rows: 1, panes: []snapshotCapturePane{{id: "p", stableID: "p", terminal: snapcodec.PaneCapture{History: view, Screen: transcript}}}}}}
 		first, err := d.incrementalPublication(capture)
 		if err != nil {
 			t.Fatal(err)
