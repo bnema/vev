@@ -547,7 +547,8 @@ func (d *Daemon) dispatchAction(x daemonActionDispatch) (bool, error) {
 		return runner.Run(request)
 	}
 	// Before the mutation, so that a rollback publishing meanwhile cannot miss
-	// it. An unset target belongs to an attachment, which adopted it already.
+	// it. An unset target comes from the input of an attachment, which is read
+	// only once its handshake has completed, when no rollback remains.
 	if sess := request.target.session; sess != nil && !request.kind.addsNoWork() {
 		sess.adopt()
 	}
