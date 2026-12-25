@@ -577,3 +577,31 @@ func TestSuccessfulSwitchToStoppedSessionForgetsTheCreation(t *testing.T) {
 		require.Nil(t, ac.routeCreatedCore)
 	})
 }
+
+// TestReapKeepsASessionWithAClientParkedMeanwhile parks a client between the
+// snapshot of the reap and its publication.
+//
+// real I/O: the catalogue is a file.
+func TestReapKeepsASessionWithAClientParkedMeanwhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, _ := newAdoptionDaemon(t, newStubClock(t))
+		sess, err := createSessionForTest(d, "0", true, "/tmp", defaultAdoptionSize, terminalEnv{}, d.baseEnv)
+		require.NoError(t, err)
+		var parked bool
+		d.afterAttachmentEffectParticipantsSnapshotted = func(string, []*attachedClient) {
+			d.afterAttachmentEffectParticipantsSnapshotted = nil
+			tr, _ := newTrackedConnection(t)
+			_, ac, err := d.route(helloResumeCapable(protocol.IntentAttach, "0", 0), tr)
+			require.NoError(t, err)
+			d.clientGone(sess, ac, tr, false)
+			d.mu.Lock()
+			parked = d.sessionHasPendingResumeLocked(sess)
+			d.mu.Unlock()
+		}
+
+		d.reapAbandonedEphemeral(sess)
+
+		require.True(t, parked, "the visitor was not parked during the reap")
+		require.Same(t, sess, liveSession(d, "0"))
+	})
+}

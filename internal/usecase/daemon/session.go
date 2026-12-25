@@ -1483,6 +1483,9 @@ type sessionKillParticipants struct {
 	// requireUnadopted aborts the kill if somebody else used the target between
 	// the snapshot and publication.
 	requireUnadopted bool
+	// requireEmpty aborts the kill if a client parked, or started parking, to
+	// resume the target between the snapshot and publication.
+	requireEmpty bool
 }
 
 func (d *Daemon) killSessionForAttachment(sess *session, reason uint8, purge bool, effect *attachmentEffect, action string) error {
@@ -1497,7 +1500,7 @@ func (d *Daemon) killSessionForAttachment(sess *session, reason uint8, purge boo
 // drained. The initiator is part of the same deduplicated global gate set even
 // when it belongs to a different source session.
 func (d *Daemon) snapshotSessionKillParticipants(target *session, admission *sessionKillAdmission, condition sessionKillCondition) (sessionKillParticipants, bool) {
-	snapshot := sessionKillParticipants{target: target, requireEphemeral: condition.ephemeral, requireUnadopted: condition.unadopted}
+	snapshot := sessionKillParticipants{target: target, requireEphemeral: condition.ephemeral, requireUnadopted: condition.unadopted, requireEmpty: condition.empty}
 	if admission != nil {
 		token := admission.capability
 		if token.sess == nil || token.ac == nil || token.transport.transport == nil {
@@ -2047,7 +2050,8 @@ func (d *Daemon) killSessionWithSnapshotDeadlineAndCondition(sess *session, reas
 	targetCoordinator := sess.renderCoordinator()
 	unlockSessions := lockAttachmentSessions(source, sess)
 	unlockCoordinators := lockAttachmentCoordinators(source, sourceCoordinator, sess, targetCoordinator)
-	if !sessionKillParticipantsCurrentLocked(participants, sourceCoordinator) {
+	if !sessionKillParticipantsCurrentLocked(participants, sourceCoordinator) ||
+		participants.requireEmpty && d.sessionHasPendingResumeLocked(sess) {
 		unlockCoordinators()
 		unlockSessions()
 		d.notices.routingMu.Unlock()
