@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"crypto/rand"
+	"io"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"bnema.dev/vev/internal/persist"
 	"bnema.dev/vev/internal/ports"
 	"bnema.dev/vev/internal/protocol"
+	"bnema.dev/vev/internal/protocol/wire"
 	recoveryusecase "bnema.dev/vev/internal/usecase/recovery"
 )
 
@@ -216,6 +219,139 @@ func TestFailedRouteAttachKeepsAnAdoptedSession(t *testing.T) {
 				_, saved, err := opened.Catalogue.Record("work")
 				require.NoError(t, err)
 				require.Equal(t, tt.visited, saved, "saved record")
+			})
+		})
+	}
+}
+
+// switchCreations are the four ways an attached client creates a session and
+// switches to it.
+var switchCreations = []struct {
+	name      string
+	ephemeral bool
+	run       func(d *Daemon, sess *session, ac *attachedClient, effect func() *attachmentEffect) error
+}{
+	{name: "named", run: func(d *Daemon, sess *session, ac *attachedClient, _ func() *attachmentEffect) error {
+		return d.createSessionAndSwitch(sess, ac, "work")
+	}},
+	{name: "named, for an attachment", run: func(d *Daemon, _ *session, _ *attachedClient, effect func() *attachmentEffect) error {
+		return d.createSessionAndSwitchForAttachment(effect(), "work")
+	}},
+	{name: "ephemeral", ephemeral: true, run: func(d *Daemon, sess *session, ac *attachedClient, _ func() *attachmentEffect) error {
+		return d.createEphemeralSessionAndSwitch(sess, ac)
+	}},
+	{name: "ephemeral, for an attachment", ephemeral: true, run: func(d *Daemon, _ *session, _ *attachedClient, effect func() *attachmentEffect) error {
+		return d.createEphemeralSessionAndSwitchForAttachment(effect())
+	}},
+}
+
+// failSwitch attaches a client, then runs switchTo with the send of its route
+// identity failing, after during used the destination. It returns the name of
+// that destination.
+func failSwitch(t *testing.T, d *Daemon, during func(name string), switchTo func(*session, *attachedClient, func() *attachmentEffect) error) string {
+	t.Helper()
+	var broken atomic.Bool
+	tr, _ := newTrackedConnection(t, withSendFunc(func(f wire.Envelope, log *connLog) error {
+		if broken.Load() {
+			return io.ErrClosedPipe
+		}
+		log.record(f)
+		return nil
+	}))
+	sess, ac, err := d.route(adoptionHello(protocol.IntentNew, "home"), tr)
+	require.NoError(t, err)
+	ac.setRouteSnapshot(protocol.RecentRouteSnapshot{Generation: 1})
+	var destination string
+	d.beforeAttachmentTransitionIdentityAdmission = func(published attachmentCapability) {
+		d.beforeAttachmentTransitionIdentityAdmission = nil
+		destination = published.sess.nameSnapshot()
+		during(destination)
+		broken.Store(true)
+	}
+	err = switchTo(sess, ac, func() *attachmentEffect {
+		effect, admitted := ac.beginAttachmentEffect(sess.captureAttachmentCapability(ac, tr))
+		require.True(t, admitted)
+		return effect
+	})
+	require.Error(t, err)
+	require.NotEmpty(t, destination, "the switch did not reach the route identity")
+	d.attachmentCleanupWg.Wait()
+	return destination
+}
+
+func liveSessions(d *Daemon) []*session {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return sessionsSnapshot(d.sessions)
+}
+
+// TestFailedSwitchKeepsAnAdoptedSession fails the switch to a session the client
+// has just created.
+//
+// real I/O: the catalogue is a file.
+func TestFailedSwitchKeepsAnAdoptedSession(t *testing.T) {
+	visitors := []struct {
+		name  string
+		visit func(t *testing.T, d *Daemon, name string)
+		kept  bool
+	}{
+		{name: "nobody else used it"},
+		{name: "a visitor left", visit: func(t *testing.T, d *Daemon, name string) { visitAndDetach(t, d, name, false) }, kept: true},
+		{name: "a visitor is attached", visit: func(t *testing.T, d *Daemon, name string) {
+			tr, _ := newTrackedConnection(t)
+			_, _, err := d.route(adoptionHello(protocol.IntentAttach, name), tr)
+			require.NoError(t, err)
+		}, kept: true},
+	}
+	for _, creation := range switchCreations {
+		for _, visitor := range visitors {
+			t.Run(creation.name+"/"+visitor.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					d, opened := newAdoptionDaemon(t, newStubClock(t))
+
+					name := failSwitch(t, d, func(name string) {
+						if visitor.visit != nil {
+							visitor.visit(t, d, name)
+						}
+					}, func(sess *session, ac *attachedClient, effect func() *attachmentEffect) error {
+						return creation.run(d, sess, ac, effect)
+					})
+
+					for _, attached := range liveSessions(d) {
+						for _, ac := range attached.snapshotAttachments() {
+							require.Nil(t, ac.routeCreatedCore, "a later attach must count as an adoption")
+						}
+					}
+					require.Equal(t, visitor.kept, liveSession(d, name) != nil, "live session")
+					if !creation.ephemeral {
+						_, saved, err := opened.Catalogue.Record(name)
+						require.NoError(t, err)
+						require.Equal(t, visitor.kept, saved, "saved record")
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestSuccessfulSwitchForgetsTheCreation(t *testing.T) {
+	for _, creation := range switchCreations {
+		t.Run(creation.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d, _ := newAdoptionDaemon(t, newStubClock(t))
+				tr, _ := newTrackedConnection(t)
+				sess, ac, err := d.route(adoptionHello(protocol.IntentNew, "home"), tr)
+				require.NoError(t, err)
+
+				require.NoError(t, creation.run(d, sess, ac, func() *attachmentEffect {
+					effect, admitted := ac.beginAttachmentEffect(sess.captureAttachmentCapability(ac, tr))
+					require.True(t, admitted)
+					return effect
+				}))
+				d.attachmentCleanupWg.Wait()
+
+				require.NotSame(t, sess, ac.currentSession())
+				require.Nil(t, ac.routeCreatedCore)
 			})
 		})
 	}

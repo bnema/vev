@@ -133,7 +133,7 @@ func (d *Daemon) finishRouteAttach(sess *session, tr ports.ServerConnection, sz 
 	ac, attachErr := d.finishAttach(sess, tr, sz, h, routeCreated)
 	err := attachErr
 	if attachErr != nil && routeCreated {
-		if cleanupErr := d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, purge); cleanupErr != nil {
+		if cleanupErr := d.rollBackCreatedSession(sess, purge); cleanupErr != nil {
 			err = errors.Join(err, cleanupErr)
 		}
 	}

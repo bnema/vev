@@ -536,10 +536,14 @@ func (d *Daemon) createSessionAndSwitch(from *session, ac *attachedClient, name 
 	if err == nil && provisional {
 		markEnvironmentProvisional(newSess)
 	}
+	if err == nil {
+		ac.routeCreatedCore = newSess.core()
+	}
 	d.mu.Unlock()
 	if err != nil {
 		return err
 	}
+	defer d.endSessionCreation(ac)
 	// The newly created target is registered before the attachment transition, but
 	// remains headless. Freeze/drain must occur with no daemon/routing/session
 	// lock held; the transition revalidates both lifecycles before publication.
@@ -552,7 +556,7 @@ func (d *Daemon) createSessionAndSwitch(from *session, ac *attachedClient, name 
 		ready:             true,
 	})
 	if err != nil {
-		_ = d.killSession(newSess, protocol.ReasonSessionKilled, true)
+		_ = d.rollBackCreatedSession(newSess, true)
 		return err
 	}
 
@@ -561,6 +565,20 @@ func (d *Daemon) createSessionAndSwitch(from *session, ac *attachedClient, name 
 	d.deferAttachmentTransitionCleanups(transition)
 	d.firstPaintForTransition(transition.published)
 	return nil
+}
+
+// endSessionCreation makes later attachments of ac count as adoptions again,
+// once a switch to a session it created has succeeded or been rolled back.
+func (d *Daemon) endSessionCreation(ac *attachedClient) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ac.routeCreatedCore = nil
+}
+
+// rollBackCreatedSession removes a session on behalf of the client that created
+// it and could not attach to it, unless somebody else used it meanwhile.
+func (d *Daemon) rollBackCreatedSession(sess *session, purge bool) error {
+	return d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, purge)
 }
 
 // createSessionAndSwitchForAttachment creates no target until the initiating role
@@ -579,6 +597,7 @@ func (d *Daemon) createSessionAndSwitchForAttachment(effect *attachmentEffect, n
 	effect.End()
 	capability := effect.capability()
 
+	defer d.endSessionCreation(capability.ac)
 	var created *session
 	transition, err := d.transitionAttachment(attachmentTransitionRequest{
 		source: capability.sess, next: capability.ac,
@@ -605,6 +624,9 @@ func (d *Daemon) createSessionAndSwitchForAttachment(effect *attachmentEffect, n
 			source.mu.Unlock()
 			var createErr error
 			created, createErr = d.createSessionLockedWithMode(name, false, cwd, capability.ac.geometrySnapshot(), env)
+			if createErr == nil {
+				capability.ac.routeCreatedCore = created.core()
+			}
 			if createErr == nil && provisional {
 				markEnvironmentProvisional(created)
 			}
@@ -613,7 +635,7 @@ func (d *Daemon) createSessionAndSwitchForAttachment(effect *attachmentEffect, n
 	})
 	if err != nil {
 		if created != nil {
-			_ = d.killSession(created, protocol.ReasonSessionKilled, true)
+			_ = d.rollBackCreatedSession(created, true)
 		}
 		return err
 	}
@@ -650,16 +672,20 @@ func (d *Daemon) createEphemeralSessionAndSwitch(from *session, ac *attachedClie
 	if err == nil && provisional {
 		markEnvironmentProvisional(newSess)
 	}
+	if err == nil {
+		ac.routeCreatedCore = newSess.core()
+	}
 	d.mu.Unlock()
 	if err != nil {
 		return err
 	}
+	defer d.endSessionCreation(ac)
 	transition, err := d.transitionAttachment(attachmentTransitionRequest{
 		source: from, target: newSess, next: ac,
 		expectedTransport: ac.transportSnapshot(), ready: true,
 	})
 	if err != nil {
-		_ = d.killSession(newSess, protocol.ReasonSessionKilled, true)
+		_ = d.rollBackCreatedSession(newSess, true)
 		return err
 	}
 	d.touchMRU(newSess)
@@ -677,6 +703,7 @@ func (d *Daemon) createEphemeralSessionAndSwitchForAttachment(effect *attachment
 	effect.End()
 	capability := effect.capability()
 
+	defer d.endSessionCreation(capability.ac)
 	var created *session
 	transition, err := d.transitionAttachment(attachmentTransitionRequest{
 		source: capability.sess, next: capability.ac,
@@ -697,6 +724,9 @@ func (d *Daemon) createEphemeralSessionAndSwitchForAttachment(effect *attachment
 			name := d.allocEphemeralNameLocked()
 			var createErr error
 			created, createErr = d.createSessionLockedWithMode(name, true, cwd, capability.ac.geometrySnapshot(), env)
+			if createErr == nil {
+				capability.ac.routeCreatedCore = created.core()
+			}
 			if createErr == nil && provisional {
 				markEnvironmentProvisional(created)
 			}
@@ -705,7 +735,7 @@ func (d *Daemon) createEphemeralSessionAndSwitchForAttachment(effect *attachment
 	})
 	if err != nil {
 		if created != nil {
-			_ = d.killSession(created, protocol.ReasonSessionKilled, true)
+			_ = d.rollBackCreatedSession(created, true)
 		}
 		return err
 	}

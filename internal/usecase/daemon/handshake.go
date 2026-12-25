@@ -192,6 +192,6 @@ func (d *Daemon) failHandshakeAttachment(sess *session, ac *attachedClient, tr p
 		_ = tr.Close()
 	}
 	if ac.routeCreatedSession {
-		_ = d.killUnadoptedSession(sess, protocol.ReasonSessionKilled, ac.routeSessionPurge)
+		_ = d.rollBackCreatedSession(sess, ac.routeSessionPurge)
 	}
 }
