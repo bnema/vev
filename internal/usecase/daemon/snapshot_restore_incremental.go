@@ -398,65 +398,21 @@ func sessionFromGeneration(generation snapcodec.Generation) (checkpointSession, 
 // sessionFromGenerationBudget decodes a generation whose inflated object
 // payloads total at most budget bytes.
 func sessionFromGenerationBudget(generation snapcodec.Generation, budget int) (checkpointSession, error) {
-	manifest, err := snapcodec.UnmarshalManifest(generation.Manifest)
+	manifest, err := snapcodec.OpenManifest(generation)
 	if err != nil {
 		return checkpointSession{}, err
 	}
-	if manifest.IncarnationID != generation.IncarnationID || manifest.Name != generation.Name || manifest.Generation != generation.Generation {
-		return checkpointSession{}, fmt.Errorf("snapshot: generation identity mismatch")
-	}
 	result := checkpointSession{Name: manifest.Name, CreatedAt: manifest.CreatedAt, Active: manifest.Active, Tabs: make([]checkpointTab, 0, len(manifest.Tabs))}
-	object := func(ref snapcodec.ObjectRef, kind snapcodec.ObjectKind) ([]byte, error) {
-		data, err := generationObject(generation, ref, kind)
-		if err != nil {
-			return nil, err
-		}
-		if len(data) > budget {
-			return nil, fmt.Errorf("snapshot: generation payload too large")
-		}
-		budget -= len(data)
-		return data, nil
-	}
 	for _, tab := range manifest.Tabs {
 		outTab := checkpointTab{StableID: tab.StableID, Cols: tab.Cols, Rows: tab.Rows, NextPaneID: tab.NextPaneID, Focus: tab.Focus, Tree: tab.Tree, Panes: make([]checkpointPane, 0, len(tab.Panes))}
 		for _, pane := range tab.Panes {
-			outPane := checkpointPane{ID: pane.ID, StableID: pane.StableID, Cwd: pane.Cwd, Process: pane.Process}
-			for _, ref := range pane.Sealed {
-				data, err := object(ref, snapcodec.HistoryChunk)
-				if err != nil {
-					return checkpointSession{}, err
-				}
-				outPane.SealedChunks = append(outPane.SealedChunks, data)
-			}
-			if outPane.Tail, err = object(pane.Tail, snapcodec.HistoryTail); err != nil {
+			history, err := generation.History(pane, &budget)
+			if err != nil {
 				return checkpointSession{}, err
 			}
-			if outPane.Transcript, err = object(pane.Transcript, snapcodec.RecoveryTranscript); err != nil {
-				return checkpointSession{}, err
-			}
-			outTab.Panes = append(outTab.Panes, outPane)
+			outTab.Panes = append(outTab.Panes, checkpointPane{ID: pane.ID, StableID: pane.StableID, Cwd: pane.Cwd, Process: pane.Process, History: history})
 		}
 		result.Tabs = append(result.Tabs, outTab)
 	}
 	return result, nil
-}
-
-func generationObject(generation snapcodec.Generation, ref snapcodec.ObjectRef, kind snapcodec.ObjectKind) ([]byte, error) {
-	if ref.Kind != kind {
-		return nil, fmt.Errorf("snapshot: object kind mismatch")
-	}
-	// The repository port guarantees every object matches its digest key, so
-	// the content hash is not recomputed here; see snapcodec.Generation.
-	data, ok := generation.Objects[ref.Digest]
-	if !ok {
-		return nil, fmt.Errorf("snapshot: missing object")
-	}
-	if uint32(len(data)) != ref.Size {
-		return nil, fmt.Errorf("snapshot: object size mismatch")
-	}
-	gotKind, payload, err := snapcodec.UnmarshalObject(data)
-	if err != nil || gotKind != kind {
-		return nil, fmt.Errorf("snapshot: invalid object")
-	}
-	return payload, nil
 }

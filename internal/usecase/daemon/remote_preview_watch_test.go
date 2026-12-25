@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	snapcodec "bnema.dev/libnefer/mux/snapshot"
 	renderer "bnema.dev/libnefer/vt"
 	vtcore "bnema.dev/libnefer/vt/ansi"
 	"github.com/stretchr/testify/mock"
@@ -593,7 +594,7 @@ func requireRestoredPreview(t *testing.T, lines int) {
 		require.NoError(t, err)
 		transcript, err := before.RecoveryTranscriptSnapshot().Marshal()
 		require.NoError(t, err)
-		require.NoError(t, restorePaneTerminal(p, checkpointPane{SealedChunks: sealed, Tail: tail, Transcript: transcript}))
+		require.NoError(t, restorePaneTerminal(p, checkpointPane{History: snapcodec.PaneHistory{Sealed: sealed, Tail: tail, Transcript: transcript}}))
 
 		// After the restart: the new shell prints its prompt.
 		writePreviewContent(t, p, "fresh")

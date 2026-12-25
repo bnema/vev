@@ -179,7 +179,7 @@ func restoreAcceptanceSession(t *testing.T, name string) checkpointSession {
 			StableID: "tab-stable", Cols: 293, Rows: 4, NextPaneID: 8, Focus: paneID,
 			Tree: &layout.Tree{Root: layout.NewLeaf(paneID), Focus: paneID},
 			Panes: []checkpointPane{{
-				ID: paneID, StableID: "pane-stable", Cwd: "/snapshot/cwd", SealedChunks: sealed, Tail: tail, Transcript: transcript,
+				ID: paneID, StableID: "pane-stable", Cwd: "/snapshot/cwd", History: snapcodec.PaneHistory{Sealed: sealed, Tail: tail, Transcript: transcript},
 				Process: &snapcodec.Process{Argv: []string{"sleep", "99"}, Strategy: "argv"},
 			}},
 		}},
@@ -568,9 +568,9 @@ func TestRestorePaneTerminalRequiresCompleteRecoveryAndInstallsAtomically(t *tes
 		name   string
 		mutate func(*checkpointPane)
 	}{
-		{name: "missing tail", mutate: func(snap *checkpointPane) { snap.Tail = nil }},
-		{name: "missing transcript", mutate: func(snap *checkpointPane) { snap.Transcript = nil }},
-		{name: "invalid transcript", mutate: func(snap *checkpointPane) { snap.Transcript = []byte("invalid") }},
+		{name: "missing tail", mutate: func(snap *checkpointPane) { snap.History.Tail = nil }},
+		{name: "missing transcript", mutate: func(snap *checkpointPane) { snap.History.Transcript = nil }},
+		{name: "invalid transcript", mutate: func(snap *checkpointPane) { snap.History.Transcript = []byte("invalid") }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			snap := base
@@ -648,16 +648,19 @@ func TestRestoreIncrementalFallbackAndInvalidObjectMappings(t *testing.T) {
 // TestRestoreIncrementalPayloadBudget bounds the inflated payloads of one
 // generation: compressed objects must not restore past the budget.
 func TestRestoreIncrementalPayloadBudget(t *testing.T) {
-	generation := acceptanceGeneration(t, restoreAcceptanceSession(t, "budget"), 3)
+	// Two tabs: the budget is that of the generation, not of each pane.
+	snapshot := restoreAcceptanceSession(t, "budget")
+	snapshot.Tabs = append(snapshot.Tabs, snapshot.Tabs[0])
+	generation := acceptanceGeneration(t, snapshot, 3)
 	decoded, err := sessionFromGeneration(generation)
 	require.NoError(t, err)
 	total := 0
 	for _, tab := range decoded.Tabs {
 		for _, pane := range tab.Panes {
-			for _, chunk := range pane.SealedChunks {
+			for _, chunk := range pane.History.Sealed {
 				total += len(chunk)
 			}
-			total += len(pane.Tail) + len(pane.Transcript)
+			total += len(pane.History.Tail) + len(pane.History.Transcript)
 		}
 	}
 	require.Positive(t, total)

@@ -25,13 +25,11 @@ type checkpointTab struct {
 	Panes      []checkpointPane
 }
 
-// checkpointPane is a pane's terminal state as opaque, canonical VT blobs.
+// checkpointPane is one pane, with its terminal state as opaque VT blobs.
 type checkpointPane struct {
-	ID           layout.PaneID
-	StableID     string
-	Cwd          string
-	SealedChunks [][]byte // oldest-first, each a self-contained canonical history blob
-	Tail         []byte   // mandatory nonempty canonical history blob
-	Transcript   []byte   // mandatory nonempty canonical history blob
-	Process      *snapcodec.Process
+	ID       layout.PaneID
+	StableID string
+	Cwd      string
+	History  snapcodec.PaneHistory
+	Process  *snapcodec.Process
 }

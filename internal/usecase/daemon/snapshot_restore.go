@@ -386,15 +386,15 @@ func (d *Daemon) persistAndRegisterRestoredSession(ctx context.Context, sess *se
 }
 
 func restorePaneTerminal(p *pane, snap checkpointPane) error {
-	if len(snap.Tail) == 0 {
+	if len(snap.History.Tail) == 0 {
 		return fmt.Errorf("snapshot history: missing tail blob")
 	}
-	if len(snap.Transcript) == 0 {
+	if len(snap.History.Transcript) == 0 {
 		return fmt.Errorf("snapshot recovery transcript: missing transcript blob")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	screen, err := vt.NewScreenWithRecoveryTranscript(p.screen.Columns(), p.screen.Rows(), p.history.Limits(), snap.SealedChunks, snap.Tail, snap.Transcript)
+	screen, err := vt.NewScreenWithRecoveryTranscript(p.screen.Columns(), p.screen.Rows(), p.history.Limits(), snap.History.Sealed, snap.History.Tail, snap.History.Transcript)
 	if err != nil {
 		return fmt.Errorf("snapshot recovery: %w", err)
 	}
