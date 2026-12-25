@@ -33,12 +33,19 @@ func (r *attachmentRenderState) forgetComposition() {
 // forgetAllPanes drops every pane capture snapshot.
 func (r *attachmentRenderState) forgetAllPanes() { r.panes = nil }
 
-// forgetPanes drops the capture snapshots of panes that left this attachment.
+// forgetPanes drops the capture snapshots of panes that left this attachment,
+// and the capture scratch. Like releaseCapture, it must not run inside a
+// capture/emit transaction.
 func (r *attachmentRenderState) forgetPanes(panes ...*pane) {
 	for _, p := range panes {
 		delete(r.panes, p)
 	}
+	r.releaseCapture()
 }
+
+// releaseCapture drops the capture scratch, which still references the tab and
+// panes of the last pass. It must not run inside a capture/emit transaction.
+func (r *attachmentRenderState) releaseCapture() { r.capture = renderCaptureScratch{} }
 
 // paneSnapshot returns the previous capture of p, if any.
 func (r *attachmentRenderState) paneSnapshot(p *pane) capturedPaneRenderState {

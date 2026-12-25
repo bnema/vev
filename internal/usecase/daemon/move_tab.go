@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"slices"
 
 	"bnema.dev/libnefer/mux/layout"
 	"bnema.dev/vev/internal/domain"
@@ -167,7 +168,7 @@ func (c *moveTabCommit) publishTopologyLocked(d *Daemon, fencedPanes []*pane) (m
 	if len(c.source.tabs) > 1 {
 		c.source.prepareAttachmentViewsForRemovedTabLocked(moved, idx)
 	}
-	c.source.tabs = append(c.source.tabs[:idx], c.source.tabs[idx+1:]...)
+	c.source.tabs = slices.Delete(c.source.tabs, idx, idx+1)
 	c.destination.tabs = append(c.destination.tabs, moved)
 	moved.size = c.admission.destinationSize
 	moved.bumpLayoutGenerationLocked()

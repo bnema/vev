@@ -1307,7 +1307,7 @@ func (d *Daemon) closeTabLockedWithEffect(sess *session, tb *tab, repaint bool, 
 	}
 	ringing := tb.attention
 	sess.prepareAttachmentViewsForRemovedTabLocked(tb, idx)
-	sess.tabs = append(sess.tabs[:idx], sess.tabs[idx+1:]...)
+	sess.tabs = slices.Delete(sess.tabs, idx, idx+1)
 	d.notifyCatalogue()
 	d.publishSessionMarkLocked(sess)
 	attachments := sess.snapshotAttachmentsLocked()
@@ -1324,9 +1324,21 @@ func (d *Daemon) closeTabLockedWithEffect(sess *session, tb *tab, repaint bool, 
 
 	tb.mu.Lock()
 	panes := tb.panesSnapshot()
+	floating := tb.floating.pane
 	tb.mu.Unlock()
+	// Every attachment may hold any pane of the tab, its floating pane included:
+	// teardownFloating reaches it for the first attachment only.
+	held := panes
+	if floating != nil {
+		held = append(slices.Clone(panes), floating)
+	}
 	for _, ac := range attachments {
-		ac.pruneCaptureFrames(panes...)
+		if ac.overlays != nil {
+			for _, p := range held {
+				ac.overlays.clearCopyModeForPane(p)
+			}
+		}
+		ac.pruneCaptureFrames(held...)
 	}
 	if tb.cancel != nil {
 		tb.cancel()

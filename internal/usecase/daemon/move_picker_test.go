@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -448,7 +449,13 @@ func TestMovePickerCompositeFollow(t *testing.T) {
 				selection := moveSelectionForDestination(t, ac, destination.id)
 				closedAtCommit := false
 				rebased := make(chan struct{}, 1)
-				ac.renderStages.handoffRebase = func() { rebased <- struct{}{} }
+				stale := damageReceipt{pane: &pane{}}
+				ac.renderStages.handoffRebase = func() {
+					// More receipts than the destination needs: a reused scratch
+					// would keep the last ones.
+					ac.render.capture.receipts = slices.Repeat([]damageReceipt{stale}, 8)
+					rebased <- struct{}{}
+				}
 				hook := func() { closedAtCommit = !ac.overlays.pickerClientActive() }
 				d.beforeMoveTabCommit = hook
 				d.beforeMovePaneCommit = hook
@@ -463,6 +470,12 @@ func TestMovePickerCompositeFollow(t *testing.T) {
 				case <-rebased:
 				default:
 					t.Fatal("composite move skipped transition first-paint rebase")
+				}
+				receipts := ac.render.capture.receipts
+				require.False(t, slices.Contains(receipts[:cap(receipts)], stale), "the scratch retains a pane of the session it left")
+				if tt.retainSource {
+					require.Len(t, source.tabs, 1)
+					require.Nil(t, source.tabs[:2][1], "the unused end of the source tab list retains a tab")
 				}
 				require.True(t, destination.attachmentRegistered(destinationPeer))
 				require.Same(t, destinationTab, destination.tabForAttachment(destinationPeer))

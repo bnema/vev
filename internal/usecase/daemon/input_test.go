@@ -245,23 +245,58 @@ func TestClosePanePrunesAttachedCaptureFrameAndKeepsSurvivor(t *testing.T) {
 	})
 }
 
-func TestCloseTabPrunesAttachedCaptureFrames(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		d, sess, ac, _ := newManualSessionWithPTYs(t, nil, nil)
-		stopOverlayTimersAtCleanup(t, ac)
-		closedTab, survivorTab := sess.tabs[0], sess.tabs[1]
-		closed := closedTab.panes["pane-1"]
-		survivor := survivorTab.panes["pane-1"]
-		cachedSurvivor := capturedPaneRenderState{title: "survivor"}
-		ac.render.panes = map[*pane]capturedPaneRenderState{
-			closed:   {title: "closed"},
-			survivor: cachedSurvivor,
-		}
+func TestCloseTabReleasesItsPanesFromEveryAttachment(t *testing.T) {
+	tests := []struct {
+		name string
+		hold func(*overlayRuntime, *pane)
+	}{
+		{name: "captures only", hold: func(*overlayRuntime, *pane) {}},
+		{name: "clicked pane", hold: func(rt *overlayRuntime, p *pane) { rt.copyClick = copyClickCandidate{valid: true, pane: p} }},
+		{name: "copy mode", hold: func(rt *overlayRuntime, p *pane) { rt.copyMode, rt.copyPane = &copymode.Mode{}, p }},
+	}
+	for _, tt := range tests {
+		for _, holdFloating := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/floating=%t", tt.name, holdFloating), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					d, sess, first, _ := newManualSessionWithPTYs(t, nil, nil)
+					second := &attachedClient{tr: newQuietConnection(t), output: newOutputStateStream(), geometry: first.geometry}
+					second.clientID[0] = 1
+					second.initOverlays()
+					second.setSession(sess)
+					require.True(t, sess.registerAttachment(second))
 
-		require.NoError(t, d.closeTab(sess, closedTab, false))
-		require.NotContains(t, ac.render.panes, closed, "closed tab panes must not remain strongly retained by its attachment")
-		require.Equal(t, cachedSurvivor, ac.render.panes[survivor], "surviving tab pane keeps its incremental capture")
-	})
+					closedTab, survivorTab := sess.tabs[0], sess.tabs[1]
+					closed, survivor := closedTab.panes["pane-1"], survivorTab.panes["pane-1"]
+					floating := newPane("floating", nil, domain.Size{Cols: 20, Rows: 8})
+					closedTab.floating = floatingSlot{state: floatingHidden, pane: floating, generation: 1}
+					held := closed
+					if holdFloating {
+						held = floating
+					}
+					cachedSurvivor := capturedPaneRenderState{title: "survivor"}
+					attachments := []*attachedClient{first, second}
+					for _, ac := range attachments {
+						stopOverlayTimersAtCleanup(t, ac)
+						ac.render.panes = map[*pane]capturedPaneRenderState{closed: {}, floating: {}, survivor: cachedSurvivor}
+						ac.render.capture = renderCaptureScratch{layoutTab: closedTab, receipts: []damageReceipt{{pane: closed}}}
+						tt.hold(ac.overlays, held)
+					}
+
+					require.NoError(t, d.closeTab(sess, closedTab, false))
+
+					require.Equal(t, []*tab{survivorTab}, sess.tabs)
+					require.Nil(t, sess.tabs[:2][1], "the unused end of the tab list retains a tab")
+					for i, ac := range attachments {
+						require.Equal(t, map[*pane]capturedPaneRenderState{survivor: cachedSurvivor}, ac.render.panes, "attachment %d keeps only the surviving capture", i)
+						require.Zero(t, ac.render.capture, "attachment %d retains the closed tab in its scratch", i)
+						require.Nil(t, ac.overlays.copyClick.pane, "attachment %d retains the clicked pane", i)
+						require.Nil(t, ac.overlays.copyPane, "attachment %d retains the copy mode pane", i)
+						require.Nil(t, ac.overlays.copyMode, "attachment %d stays in copy mode", i)
+					}
+				})
+			})
+		}
+	}
 }
 
 func TestAltCForwardsToPTY(t *testing.T) {

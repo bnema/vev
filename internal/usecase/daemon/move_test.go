@@ -80,6 +80,22 @@ func TestMovePaneMutationCrossSession(t *testing.T) {
 	require.NoError(t, moved.ctx.Err(), "retiring the source must not cancel the transferred pane process")
 }
 
+func TestMovePaneReleasesTheEmptiedSourceTab(t *testing.T) {
+	d, source, _, _ := newManualSessionWithPTYs(t, newQuietPTY(t), newQuietPTY(t), newQuietPTY(t))
+	emptied, destination, last := source.tabs[0], source.tabs[1], source.tabs[2]
+
+	require.NoError(t, d.movePane(movePaneRequest{
+		Source:           moveSessionLocator{ID: source.id, Incarnation: source.incarnation},
+		SourceTabID:      domain.TabStableID(emptied.stableID),
+		SourcePaneID:     domain.PaneStableID(emptied.focusedPane().stableID),
+		Destination:      moveSessionLocator{ID: source.id, Incarnation: source.incarnation},
+		DestinationTabID: domain.TabStableID(destination.stableID),
+	}))
+
+	require.Equal(t, []*tab{destination, last}, source.tabs)
+	require.Nil(t, source.tabs[:3][2], "the unused end of the tab list retains a tab")
+}
+
 func TestMovePaneRetiresEmptySourceWithoutClosingTransferredResources(t *testing.T) {
 	movedPTY := newQuietPTY(t)
 	d, source, active, _ := newManualSessionWithPTYs(t, movedPTY)

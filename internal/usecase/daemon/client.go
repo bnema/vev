@@ -312,7 +312,8 @@ func (ac *attachedClient) setSession(sess *session) {
 	}
 }
 
-// pruneCaptureFrames releases snapshots for panes that have left their owner.
+// pruneCaptureFrames releases the capture scratch and the snapshots of panes
+// that have left their owner.
 // Callers must not hold daemon, session, tab, or pane locks.
 func (ac *attachedClient) pruneCaptureFrames(panes ...*pane) {
 	if ac == nil || len(panes) == 0 {
@@ -323,14 +324,15 @@ func (ac *attachedClient) pruneCaptureFrames(panes ...*pane) {
 	ac.sendMu.Unlock()
 }
 
-// clearCaptureFrames releases all pane snapshots when the attachment no longer
-// owns a session.
+// clearCaptureFrames releases the capture scratch and all pane snapshots when
+// the attachment no longer owns a session.
 func (ac *attachedClient) clearCaptureFrames() {
 	if ac == nil {
 		return
 	}
 	ac.sendMu.Lock()
 	ac.render.forgetAllPanes()
+	ac.render.releaseCapture()
 	ac.sendMu.Unlock()
 }
 
@@ -1036,6 +1038,7 @@ func (d *Daemon) firstPaintForTransition(capability attachmentCapability) bool {
 		// Captures belong to the old session even when pane-local IDs happen
 		// to be reused by the destination.
 		effect.ac.render.forgetAllPanes()
+		effect.ac.render.releaseCapture()
 		effect.ac.sendMu.Unlock()
 	}
 	if effect.sess == nil {

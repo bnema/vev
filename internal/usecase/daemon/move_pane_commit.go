@@ -1,6 +1,10 @@
 package daemon
 
-import "bnema.dev/libnefer/mux/layout"
+import (
+	"slices"
+
+	"bnema.dev/libnefer/mux/layout"
+)
 
 // movePaneCommit owns pane-private validation and publication. The shared
 // moveTransaction already holds daemon, routing, ordered Session, and resize
@@ -52,7 +56,7 @@ func (c *movePaneCommit) publishTopologyLocked(d *Daemon) (moveTopologyPublicati
 		if len(c.source.tabs) > 1 {
 			c.source.prepareAttachmentViewsForRemovedTabLocked(c.sourceTab, idx)
 		}
-		c.source.tabs = append(c.source.tabs[:idx], c.source.tabs[idx+1:]...)
+		c.source.tabs = slices.Delete(c.source.tabs, idx, idx+1)
 	} else {
 		c.sourceTab.tree = candidate.sourceTree
 		c.sourceTab.bumpLayoutGenerationLocked()

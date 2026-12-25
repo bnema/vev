@@ -6,6 +6,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestClearCaptureFramesReleasesTheCaptureScratch(t *testing.T) {
+	ac := &attachedClient{}
+	ac.render.storePaneSnapshot(&pane{}, capturedPaneRenderState{})
+	ac.render.capture = renderCaptureScratch{layoutTab: &tab{}}
+
+	ac.clearCaptureFrames()
+
+	require.Empty(t, ac.render.panes)
+	require.Zero(t, ac.render.capture)
+}
+
 func TestAttachmentRenderStateTransitions(t *testing.T) {
 	kept, dropped := &pane{}, &pane{}
 	emitted := composeCacheInput{valid: true}
