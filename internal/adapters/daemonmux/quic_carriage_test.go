@@ -511,7 +511,7 @@ func TestQUICCarriageSetupTimeoutEndsAStuckBootstrap(t *testing.T) {
 		return carriage.NewTransport(conn), nil
 	}, DefaultMuxCeilings())
 	require.NoError(t, err)
-	connector.setupTimeout = 500 * time.Millisecond
+	connector.setupTimeout = 2 * time.Second // time for the command to start on a busy machine
 
 	// This deadline only ends a failing test.
 	ctx, cancel := context.WithTimeout(context.Background(), quicCarriageDeadline)

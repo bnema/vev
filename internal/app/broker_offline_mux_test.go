@@ -319,26 +319,10 @@ func TestSSHMuxCommandSpecPreservesTrustAndNoPTY(t *testing.T) {
 	spec, err := sshMuxCommandSpec(route, ports.BrokerDaemonStartIfNeeded)
 	require.NoError(t, err)
 	require.Equal(t, "ssh", spec.Path)
-	require.Equal(t, "-T", spec.Args[0])
-	require.Contains(t, spec.Args, "--")
-	require.Contains(t, spec.Args, "UserKnownHostsFile=/etc/ssh/known_hosts")
-	require.Contains(t, spec.Args, "ConnectTimeout=30")
 	require.Equal(t, []string{
 		"-T", "-o", "ConnectTimeout=30", "-o", "UserKnownHostsFile=/etc/ssh/known_hosts", "--", "user@host:2222",
 		"'vev' '_broker-mux-stdio' '--production' '--daemon-start' 'if-needed'",
 	}, spec.Args)
-	joined := strings.Join(spec.Args, " ")
-	require.Contains(t, joined, "-- user@host:2222 ")
-	require.Contains(t, joined, ports.BrokerMuxStdioCommand)
-	require.Contains(t, joined, "'"+brokerDaemonStartArg+"' 'if-needed'")
-	require.NotContains(t, joined, "StrictHostKeyChecking")
-	require.NotContains(t, joined, "BatchMode")
-	require.NotContains(t, joined, "ProxyCommand")
-	// The option terminator protects the target, and the -T option comes first.
-	require.Less(t, indexOf(spec.Args, "-T"), indexOf(spec.Args, "--"))
-	for _, arg := range spec.Args {
-		require.NotEqual(t, "no", strings.ToLower(arg))
-	}
 
 	// A route without trust inputs reuses the mux command construction
 	// unchanged (`-T -- target remote`).
@@ -951,15 +935,6 @@ func readPID(t *testing.T, path string) int {
 	pid, convErr := strconv.Atoi(strings.TrimSpace(string(raw)))
 	require.NoError(t, convErr)
 	return pid
-}
-
-func indexOf(values []string, want string) int {
-	for i, value := range values {
-		if value == want {
-			return i
-		}
-	}
-	return -1
 }
 
 // bootstrapDiagnostic is one decoded broker_mux_bootstrap_stderr log record.
